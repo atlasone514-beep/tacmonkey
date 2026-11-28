@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-11-28 12:28",
+ "updated": "2026-11-28 21:18",
  "events": {
   "ADVANCE_ORION_CC": {
    "quests": [
@@ -6387,6 +6387,644 @@
     "Irene"
    ],
    "id": "ADVANCE_SEIKYOU_BASINI_01",
+   "added": "2026-11-28"
+  },
+  "ADVANCE_ALSO_SPRACH_04": {
+   "name": "See You at the Phantom Crossroads",
+   "quests": [
+    {
+     "title": "See You at the Phantom Crossroads [Hard] (Hard Stage 1)",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_04_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AINAN01",
+       "name": "Flowered Boots Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VIER_PIPE",
+       "name": "Aromatic Spell Pipe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_VEST",
+       "name": "Vest Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SABER",
+       "name": "Saber Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_DICE",
+       "name": "Dice of Fate Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VISIONMASK",
+       "name": "Entrancing Mask Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_AINANNA_01",
+       "name": "Fairy Spear Cleanliness Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_EINZ",
+       "name": "Eins Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_AINANNA",
+       "name": "Ainanna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SPE_FLAGSPEAR",
+       "name": "Promised Holy Banner Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "See You at the Phantom Crossroads [Hard] (Hard Stage 2)",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_04_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AINAN01",
+       "name": "Flowered Boots Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VIER_PIPE",
+       "name": "Aromatic Spell Pipe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_HP_CAP",
+       "name": "Thick Hat",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROD",
+       "name": "Skull Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TENBIN",
+       "name": "Gem Seller's Scales Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_AINANNA_01",
+       "name": "Fairy Spear Cleanliness Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_EINZ",
+       "name": "Eins Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_AINANNA",
+       "name": "Ainanna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VISIONMASK",
+       "name": "Entrancing Mask Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SPE_FLAGSPEAR",
+       "name": "Promised Holy Banner Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "See You at the Phantom Crossroads [Hard] (Hard Stage 3)",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_04_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AINAN01",
+       "name": "Flowered Boots Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VIER_PIPE",
+       "name": "Aromatic Spell Pipe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_LUK_SILVERCOIN",
+       "name": "Fortune Coin",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_JACKET",
+       "name": "Cloth Jacket Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_AINANNA_01",
+       "name": "Fairy Spear Cleanliness Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_EINZ",
+       "name": "Eins Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_AINANNA",
+       "name": "Ainanna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VISIONMASK",
+       "name": "Entrancing Mask Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SPE_FLAGSPEAR",
+       "name": "Promised Holy Banner Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "See You at the Phantom Crossroads [Hard] (Hard Stage 4)",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_04_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AINAN01",
+       "name": "Flowered Boots Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VIER_PIPE",
+       "name": "Aromatic Spell Pipe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DEX_TRIANGLE",
+       "name": "Set Square",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SPE_FLAGSPEAR",
+       "name": "Promised Holy Banner Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_AINANNA_01",
+       "name": "Fairy Spear Cleanliness Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_EINZ",
+       "name": "Eins Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_AINANNA",
+       "name": "Ainanna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VISIONMASK",
+       "name": "Entrancing Mask Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "See You at the Phantom Crossroads [Hard] (Hard Stage 5)",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_04_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AINAN01",
+       "name": "Flowered Boots Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VIER_PIPE",
+       "name": "Aromatic Spell Pipe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_GETA",
+       "name": "Single-Tooth Geta Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SPE_FLAGSPEAR",
+       "name": "Promised Holy Banner Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_AINANNA_01",
+       "name": "Fairy Spear Cleanliness Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_04_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_AINANNA",
+       "name": "Ainanna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_VISIONMASK",
+       "name": "Entrancing Mask Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_ALSO_SPRACH_04",
+   "list": "archive",
+   "main": [
+    "Ainanna"
+   ],
+   "id": "ADVANCE_ALSO_SPRACH_04",
    "added": "2026-11-28"
   }
  },
