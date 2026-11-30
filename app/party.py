@@ -99,12 +99,17 @@ class PartyMixin:
             self.first_party = now
         if now == name:
             return
-        if not self.parties:
+        if name not in self.parties:   # none read yet, or it's new since the last read
             self.read_parties()
         if self.parties and name not in self.parties:
             raise RuntimeError(f'the party "{name}" isn\'t in the game\'s list any more '
                                "(renamed?) - pick it again")
         if not self.open_pulldown() or not self.pick_item(name):
+            # the saved names may be old: read the game's list (the menus get it) and say so
+            self.read_parties()
+            if name not in self.parties:
+                raise RuntimeError(f'the party "{name}" isn\'t in the game\'s list any more '
+                                   "(renamed?) - pick it again")
             raise RuntimeError(f'couldn\'t pick the party "{name}"')
         if not self.wait_for(lambda: self.party_now() == name, 4):
             raise RuntimeError(f'the party didn\'t change to "{name}"')

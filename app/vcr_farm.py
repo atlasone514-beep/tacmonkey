@@ -30,10 +30,12 @@ BATTLE_MAX = 30 * 60  # s a single battle may take
 
 
 class VcrFarm(PartyMixin, GenesisFarm):
-    def __init__(self, use_leaves=True, party=KEEP, on_parties=None, **kw):
+    def __init__(self, use_leaves=True, party=KEEP, on_parties=None, parties=(), **kw):
         super().__init__(mode="hard", **kw)
         self.party = party            # switched to on the team screen (KEEP: left alone)
-        self.parties, self.first_party, self.on_parties = [], None, on_parties
+        # the party names saved from an earlier read: the dropdown is read again only when
+        # there are none yet, or a picked party isn't among them (renamed in the game)
+        self.parties, self.first_party, self.on_parties = list(parties), None, on_parties
         self.counter = None
         self.use_leaves = use_leaves
         self.runs = 0

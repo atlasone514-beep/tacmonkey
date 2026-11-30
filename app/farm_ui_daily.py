@@ -375,7 +375,7 @@ class DailyPage:
             log=lambda m, tag=None: put(("log", m, tag)), stop=self.genesis_stop, pause=self.genesis_pause,
             leaves=self.leaf_settings(), status=lambda s: put(("gstatus", s)),
             on_counts=lambda c: put(("daily_counts", c)),
-            on_parties=lambda p: put(("parties", p)), **kw)
+            on_parties=lambda p: put(("parties", p)), parties=list(self.parties), **kw)
 
     def daily_start(self, name, state, work, then=None):
         if self.running() or self.genesis_running():
