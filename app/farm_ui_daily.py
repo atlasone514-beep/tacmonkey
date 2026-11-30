@@ -127,6 +127,7 @@ class DailyPage:
             r, k = 2 + i, spec["key"]
             tick, party = self.daily_vars(spec)
             tk.Checkbutton(grid, variable=tick, command=self.daily_changed, bg=PANEL,
+                           fg="#ffffff", activeforeground="#ffffff",   # the check: white
                            selectcolor=FIELD, activebackground=PANEL, bd=0,
                            highlightthickness=0).grid(row=r, column=0, sticky="w", pady=1)
             cell = tk.Frame(grid, bg=PANEL)
