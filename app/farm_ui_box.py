@@ -658,6 +658,7 @@ class VcrPage:
             try:
                 reason = vcr_farm.VcrFarm(
                     use_leaves=use, party=party, on_parties=lambda p: put(("parties", p)),
+                    parties=list(self.parties),
                     log=lambda m, tag=None: put(("log", m, tag)), stop=self.genesis_stop,
                     pause=self.genesis_pause, leaves=leaves,
                     status=lambda s: put(("gstatus", s))).run()
