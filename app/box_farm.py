@@ -292,17 +292,8 @@ class BoxFarm(genesis_farm.GenesisFarm):
             raise RuntimeError(f"{name}: team screen didn't open")
         self.sleep(1.0)
         got, skipped = self.skip_stage(name)
-        if skipped:
-            self.counter.note(key, most, most)
-            txt = ", ".join(f"{u} x{n}" for u, n in got.items()) or "no shards this time"
-            self.log(f"  {name}: done - {txt}")
-            for u, n in got.items():
-                self.shards[u] = self.shards.get(u, 0) + n
-            self.on_shards(dict(self.shards))
-            self.status(f"{name} done - {self.shard_summary()}")
-        else:
-            self.log(f"  {name}: can't skip - no attempt left, or not cleared by hand yet")
-            self.counter.note(key, most, most)
+        self.counter.note(key, most, most)
+        self.done_quest(name, got, skipped)
         self.tap(genesis_farm.TEAM_BACK)
         if not self.wait_for(lambda: self.nav.on_quest_list() or self.on_team(), 15):
             self.close_popups()
@@ -362,14 +353,10 @@ class BoxFarm(genesis_farm.GenesisFarm):
 
     def done_quest(self, name, got, skipped):
         if skipped:
-            txt = ", ".join(f"{u} x{n}" for u, n in got.items()) or "no shards this time"
-            self.log(f"  {name}: done - {txt}")
-            for u, n in got.items():
-                self.shards[u] = self.shards.get(u, 0) + n
-            self.on_shards(dict(self.shards))
-            self.status(f"{name} done - {self.shard_summary()}")
+            self.got_shards(name, got)
         else:
-            self.log(f"  {name}: can't skip - no attempt left, or not cleared by hand yet")
+            self.miss(name, "couldn't skip",
+                      f"  {name}: can't skip - no attempt left, or not cleared by hand yet")
 
     # ---------- run ----------
     def run(self, units, counts=None, solo=False):
@@ -395,22 +382,27 @@ class BoxFarm(genesis_farm.GenesisFarm):
                     except map_scan.Unavailable as e:   # waiting won't open it
                         self.here = None
                         off[eid] = str(e)
-                        left = sum(1 for e2, _ in todo if e2 == eid)
-                        self.log(f"  {e} - skipping its {left} quest{'s' if left != 1 else ''} "
-                                 "this run")
+                        left = [q2["title"] for e2, q2 in todo if e2 == eid]
+                        self.say(f"  {e} - skipping its {len(left)} "
+                                 f"quest{'s' if len(left) != 1 else ''} this run", "bad")
+                        self.misses += [(t, "event couldn't be opened") for t in left]
                         break
                     except RuntimeError as e:
                         self.here = None
                         if not self.grace(st, e):
                             raise
             self.log(f"Box farm finished. {self.shard_summary()}")
+            self.skip_report()
             return "Finished."
         except (genesis_farm.Stop, event_scan.Stop):
             self.log(f"Box farm stopped. {self.shard_summary()}")
+            self.skip_report()
             return "Stopped."
         except genesis_farm.LeafLimit as e:
             self.log(f"{e}. {self.shard_summary()}")
+            self.skip_report()
             return str(e)
         except Exception:
             self.log(f"Box farm ended early. {self.shard_summary()}")
+            self.skip_report()
             raise

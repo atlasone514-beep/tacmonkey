@@ -513,7 +513,7 @@ class BoxTab:
         self.log(f"--- {name}: {what} ---", "muted")
         self.log(f"Clearing order: {self.order_text(self.box_order_now())}", "muted")
         put = self.q.put
-        common = dict(log=lambda m: put(("log", m)), stop=self.genesis_stop,
+        common = dict(log=lambda m, tag=None: put(("log", m, tag)), stop=self.genesis_stop,
                       pause=self.genesis_pause, leaves=leaves,
                       status=lambda s: put(("gstatus", s)))
 
@@ -549,7 +549,24 @@ class BoxTab:
         import genesis_farm
         put = self.q.put
         used, got, done, failed = 0, {}, [], []
+        gave, misses = 0, []   # the whole run's skip report (each job logs its own too)
         merged = lambda s: {**got, **{u: got.get(u, 0) + n for u, n in s.items()}}
+
+        def report(job):
+            nonlocal gave
+            if job is not None:
+                gave += job.gave
+                misses.extend(job.misses)
+            return job
+
+        def total():
+            if len(jobs) < 2 or not (gave or misses):
+                return
+            if misses:
+                put(("log", f"Skip report, whole run: {gave} gave shards, {len(misses)} didn't",
+                     "bad"))
+            else:
+                put(("log", f"Skip report, whole run: all {gave} gave shards", "good"))
         for kind, eid, units in jobs:
             title = (self.live["events"][eid].get("name") or eid) if kind == "box" else "Genesis"
             put(("log", f"=== {title}: {', '.join(units)} ===", "info"))
@@ -571,6 +588,7 @@ class BoxTab:
                     f.leaves_used = used
                     reason = f.run(units, gcounts, solo)
             except RuntimeError as e:   # stuck even after the grace periods: next job
+                report(f)
                 failed.append(title)
                 put(("log", f"{title}: given up ({e}) - going on with the next one", "warn"))
                 farm.log_error(f"{name}, {title}")
@@ -580,13 +598,18 @@ class BoxTab:
                 saved = farm.log_error(name)
                 put(("log", f"{name} error: {e!r}" + (f" (details saved in {saved})" if saved
                                                       else ""), "bad"))
+                report(f)
+                total()
                 return f"{name} error: {e!r}"
+            report(f)
             used = f.leaves_used
             for u, n in f.shards.items():
                 got[u] = got.get(u, 0) + n
             if reason != "Finished.":
+                total()
                 return reason   # Stopped, or a Leaves limit
             done.append(title)
+        total()
         if failed:
             return f"Finished, but gave up on {', '.join(failed)} (see the log)."
         return "Finished."
@@ -635,7 +658,7 @@ class VcrPage:
             try:
                 reason = vcr_farm.VcrFarm(
                     use_leaves=use, party=party, on_parties=lambda p: put(("parties", p)),
-                    log=lambda m: put(("log", m)), stop=self.genesis_stop,
+                    log=lambda m, tag=None: put(("log", m, tag)), stop=self.genesis_stop,
                     pause=self.genesis_pause, leaves=leaves,
                     status=lambda s: put(("gstatus", s))).run()
             except Exception as e:

@@ -152,9 +152,45 @@ class GenesisFarm:
         self.leaves_left = None   # Alchemy Drops owned, as last read
         self.lag = 1.0            # patience: waits are stretched this much (grows when slow)
         self.recoveries = 0       # stuck stages given a grace period this run
+        self.gave = 0             # stages that gave shards this run
+        self.misses = []          # (stage, why) for stages that gave none: the skip report
         self.skips = SKIPS        # skips per stage (the box farm sets it per quest)
         # daily counter (box_farm.DayCounter): Hard stages done today, until 00:00 GMT
         self.counter = counter if mode == "hard" else None
+
+    # ---------- the skip report ----------
+    def say(self, text, tag):
+        try:
+            self.log(text, tag)
+        except TypeError:   # a plain log(text) callback
+            self.log(text)
+
+    def miss(self, key, why, text=None):
+        """A stage that gave no shards this run: its line in red, and counted for the report."""
+        self.misses.append((key, why))
+        self.say(text or f"  {key}: {why}", "bad")
+
+    def got_shards(self, key, got):
+        """After a skip: its line and the shards added up - or a miss, when it gave none."""
+        if not got:
+            self.miss(key, "no shards this time", f"  {key}: done - no shards this time")
+            return
+        self.gave += 1
+        self.log(f"  {key}: done - " + ", ".join(f"{u} x{n}" for u, n in got.items()))
+        for u, n in got.items():
+            self.shards[u] = self.shards.get(u, 0) + n
+        self.on_shards(dict(self.shards))
+        self.status(f"{key} done - {self.shard_summary()}")
+
+    def skip_report(self):
+        """End of a run: how many stages gave shards, and which didn't (in red)."""
+        if not self.misses:
+            if self.gave:
+                self.say(f"Skip report: all {self.gave} stage{'s' if self.gave != 1 else ''} "
+                         "gave shards", "good")
+            return
+        self.say(f"Skip report: {self.gave} gave shards, {len(self.misses)} didn't - "
+                 + "; ".join(f"{k} ({why})" for k, why in self.misses), "bad")
 
     # ---------- talking to the mod ----------
     def send(self, cmd, timeout=8.0):
@@ -642,7 +678,8 @@ class GenesisFarm:
                     if time.time() - skipped_at < RESULT_WAIT * self.lag:
                         self.sleep(POLL)
                         continue
-                    self.log(f"  {key}: its rewards screen didn't show up - shards not counted")
+                    self.say(f"  {key}: its rewards screen didn't show up - shards not counted",
+                             "bad")
                     return got, did_skip
                 self.press(btn)
                 self.state_left("team", 2.5)   # ignored (still sliding in)? pressed again
@@ -739,11 +776,12 @@ class GenesisFarm:
             text = self.notice()
             self.close_popups()
             why = "locked - clear it by hand once" if "unlock" in text.lower() else text
-            self.log(f"  {key}: {why} - skipped")
+            self.miss(key, why, f"  {key}: {why} - skipped")
             return
         if not title or not re.search(rf"\b{self.title_re}\s*{st['hard']}\s*$", title):
             self.close_popups()
-            self.log(f"  {key}: stage popup didn't open as expected ({title}) - skipped")
+            self.miss(key, "stage popup didn't open",
+                      f"  {key}: stage popup didn't open as expected ({title}) - skipped")
             return
         att = self.popup_attempts()
         if att and att[0] >= att[1]:
@@ -754,21 +792,18 @@ class GenesisFarm:
         self.tap(POPUP_OK)
         if not self.wait_for(self.on_team, 12):
             self.close_popups()
-            self.log(f"  {key}: team screen didn't open - skipped")
+            self.miss(key, "team screen didn't open",
+                      f"  {key}: team screen didn't open - skipped")
             return
         self.sleep(SETTLE)
         got, skipped = self.skip_stage(key)
         self.note_done(st, att[1] if att else SKIPS)   # skipped, or no attempts left
         if not skipped:
-            self.log(f"  {key}: no attempts left today - skipped" if self.mode == "hard" else
-                     f"  {key}: can't skip - no attempt left today, or not cleared by hand yet")
+            self.miss(key, "couldn't skip",
+                      f"  {key}: no attempts left today - skipped" if self.mode == "hard" else
+                      f"  {key}: can't skip - no attempt left today, or not cleared by hand yet")
         else:
-            txt = ", ".join(f"{u} x{n}" for u, n in got.items()) or "no shards this time"
-            self.log(f"  {key}: done - {txt}")
-            for u, n in got.items():
-                self.shards[u] = self.shards.get(u, 0) + n
-            self.on_shards(dict(self.shards))
-            self.status(f"{key} done - {self.shard_summary()}")
+            self.got_shards(key, got)
         self.back_to_map(key, self.on_map, self.close_popups)
 
     def back_to_map(self, key, on_map, close_popups):
@@ -833,7 +868,8 @@ class GenesisFarm:
         err = err[len(key) + 2:] if err.startswith(f"{key}: ") else err
         farm.log_error(f"{self.label} Genesis farm, {key} (grace period {self.recoveries})")
         if self.recoveries > GRACE_TRIES:
-            self.log(f"  {key}: {err} - still stuck after {GRACE_TRIES} grace periods this run")
+            self.miss(key, "stuck",
+                      f"  {key}: {err} - still stuck after {GRACE_TRIES} grace periods this run")
             return False
         wait = round(GRACE_WAIT * self.lag)
         self.log(f"  {key}: {err} - giving the game {wait} s, then trying {key} again "
@@ -921,15 +957,19 @@ class GenesisFarm:
                             raise
             self.go_genesis()
             self.log(f"{name} finished. {self.shard_summary()}")
+            self.skip_report()
             return "Finished."
         except Stop:
             self.log(f"{name} stopped. {self.shard_summary()}")
+            self.skip_report()
             return "Stopped."
         except LeafLimit as e:
             self.log(f"{e}. {self.shard_summary()}")
+            self.skip_report()
             return str(e)
         except Exception:
             self.log(f"{name} ended early. {self.shard_summary()}")
+            self.skip_report()
             raise
 
 

@@ -1323,7 +1323,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                     self.q.put(("gdone", reason))
                     return
                 reason = genesis_farm.GenesisFarm(
-                    log=lambda m: self.q.put(("log", m)), stop=self.genesis_stop, mode=mode,
+                    log=lambda m, tag=None: self.q.put(("log", m, tag)), stop=self.genesis_stop, mode=mode,
                     pause=self.genesis_pause, leaves=leaves,
                     status=lambda t: self.q.put(("gstatus", t)),
                     on_shards=lambda s: self.q.put(("gshards", s))).run(picks, counts, solo)
