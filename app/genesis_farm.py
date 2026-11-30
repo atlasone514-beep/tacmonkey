@@ -42,6 +42,8 @@ GRACE_TRIES = 3
 # game's slide-in animation (a press during it can be ignored - the farms check and press again).
 POLL = 0.12
 SETTLE = 0.25
+RESULT_WAIT = 15            # s: after a skip's OK, how long the team screen may stay before its
+                            # rewards screen shows (slow right after an AP refill)
 
 # window fractions (same at any window size)
 LIST_X, SLOTS = 0.777, (0.365, 0.599, 0.834)    # Genesis chapter list entries
@@ -620,6 +622,7 @@ class GenesisFarm:
         did_skip = False
         refill_fails = 0
         counted = False   # this skip's rewards screen has been read
+        skipped_at = None
         start = time.time()
         for _ in range(400):   # ~50 s, stretched while the game is slow
             if time.time() - start > 50 * self.lag:
@@ -630,7 +633,17 @@ class GenesisFarm:
                 if not btn or not btn["on"]:
                     return got, did_skip     # no attempts left today
                 if did_skip:
-                    return got, did_skip     # one 3x skip per stage
+                    # one 3x skip per stage. The team screen is still there for a moment after
+                    # the skip's OK, before its rewards screen opens (longer when the game is
+                    # slow): leaving then reported "no shards" and pressed Back under the
+                    # rewards screen, which then left the farm stuck on it
+                    if counted:
+                        return got, did_skip
+                    if time.time() - skipped_at < RESULT_WAIT * self.lag:
+                        self.sleep(POLL)
+                        continue
+                    self.log(f"  {key}: its rewards screen didn't show up - shards not counted")
+                    return got, did_skip
                 self.press(btn)
                 self.state_left("team", 2.5)   # ignored (still sliding in)? pressed again
                 self.sleep(SETTLE)
@@ -646,6 +659,7 @@ class GenesisFarm:
                 if not did_skip:
                     self.log(f"  {key}: skipping {n}x")
                 did_skip = True
+                skipped_at = time.time()
                 self.state_left("skipdialog", 3)
             elif state == "popup":
                 if not self.dismiss_popup(els):
@@ -771,12 +785,35 @@ class GenesisFarm:
                     last = time.time()
                 self.sleep(POLL)
                 continue
+            if self.close_result():
+                last = time.time()
+                continue
             close_popups()
             if on_map():
                 self.sleep(SETTLE)
                 return
             self.sleep(0.2)
         raise RuntimeError(f"{key}: didn't get back to the map")
+
+    def close_result(self, timeout=8.0):
+        """A skip's rewards screen left up: its skip / OK pressed until it's gone. True if one
+        was there."""
+        els = [e for e in self.elements() if e["top"]]
+        if not any("RaidResultWindow" in e["path"] for e in els):
+            return False
+        end = time.time() + timeout * self.lag
+        while time.time() < end:
+            els = [e for e in self.elements() if e["top"]]
+            btn = result_button(els, "btn_ok") or result_button(els, "itemskip")
+            if not any("RaidResultWindow" in e["path"] for e in els):
+                break
+            if btn:
+                self.press(btn)
+                self.gone(btn, 2.0)
+            else:
+                self.sleep(0.3)
+        self.log("  (closed a rewards screen that was left up)")
+        return True
 
     def day_key(self, st):
         # Extra stages share their numbers with the Hard ones ("19-1"): kept apart
@@ -807,6 +844,13 @@ class GenesisFarm:
         try:
             self.close_success(0)
             self.close_ap_window()
+            self.close_result()
+            # the navigator doesn't know the team screen: its Back, to the stage popup / map
+            for _ in range(2):
+                if not self.on_team():
+                    break
+                self.tap(TEAM_BACK)
+                self.wait_for(lambda: not self.on_team(), 4)
             self.close_popups()
         except RuntimeError:
             pass
