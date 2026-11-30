@@ -12,6 +12,7 @@ import time
 
 import genesis_farm
 from genesis_farm import GenesisFarm, LeafLimit, Stop
+from party import PartyMixin, KEEP
 
 GO_END = "/w/go"                      # team screen: PartyEditor2(Clone)/.../main/w/go
 RETRY_END = "/buttons/btn_retry"      # result screen: Try Again!
@@ -28,9 +29,11 @@ STUCK = 180          # s on one screen (not the battle) before the farm gives up
 BATTLE_MAX = 30 * 60  # s a single battle may take
 
 
-class VcrFarm(GenesisFarm):
-    def __init__(self, use_leaves=True, **kw):
+class VcrFarm(PartyMixin, GenesisFarm):
+    def __init__(self, use_leaves=True, party=KEEP, on_parties=None, **kw):
         super().__init__(mode="hard", **kw)
+        self.party = party            # switched to on the team screen (KEEP: left alone)
+        self.parties, self.first_party, self.on_parties = [], None, on_parties
         self.counter = None
         self.use_leaves = use_leaves
         self.runs = 0
@@ -128,8 +131,9 @@ class VcrFarm(GenesisFarm):
             if state == "team":
                 if self.wait_if_paused():
                     continue
+                self.set_party(self.party)
                 self.status(f"Run {self.runs + 1}")
-                self.press_end(els, GO_END, "Go")
+                self.press_end(self.state()[1], GO_END, "Go")
                 self.wait_for(lambda: self.state()[0] != "team", 10)
             elif state == "apwindow":
                 self.refill()

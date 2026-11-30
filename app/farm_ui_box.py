@@ -612,6 +612,7 @@ class VcrPage:
                          "Off: it stops when AP runs out.", size=9, color=MUTED, wraplength=500,
                    justify="left", anchor="w", key="vcr.leaves_help").pack(anchor="w",
                                                                          padx=(24, 0))
+        self.vcr_party_row(card)
 
     def vcr_go(self):
         if self.running() or self.genesis_running():
@@ -625,6 +626,7 @@ class VcrPage:
         self.genesis_name = name
         self.last_shards = {}
         use = self.vcr_leaves.get()
+        party = self.vcr_party.get()
         self.set_state(name, t("vcr.state", "until every memento is at 100%"))
         self.log(f"--- {name} ---", "muted")
         put = self.q.put
@@ -632,7 +634,8 @@ class VcrPage:
         def job():
             try:
                 reason = vcr_farm.VcrFarm(
-                    use_leaves=use, log=lambda m: put(("log", m)), stop=self.genesis_stop,
+                    use_leaves=use, party=party, on_parties=lambda p: put(("parties", p)),
+                    log=lambda m: put(("log", m)), stop=self.genesis_stop,
                     pause=self.genesis_pause, leaves=leaves,
                     status=lambda s: put(("gstatus", s))).run()
             except Exception as e:
@@ -742,20 +745,8 @@ class DevPage:
             self.show_page("story")
 
     def daily_on(self):
-        """The Daily tab (1.8, work in progress): the Dev page's switch."""
-        d = live_data.dev_settings()
-        return bool(d.get("enabled") and d.get("daily_tab"))
-
-    def daily_set(self):
-        d = live_data.dev_settings()
-        d["daily_tab"] = bool(self.daily_tab.get())
-        try:
-            live_data.save_dev_settings(d)
-        except OSError as e:
-            self.log(f"Couldn't save the Dev setting: {e}", "bad")
-            return
-        self.dev_show_nav()
-        self.log("Daily tab on (work in progress)" if d["daily_tab"] else "Daily tab off", "info")
+        """The Daily page: shown to everyone since 1.8.1 (it was behind a Dev switch)."""
+        return True
 
     def dev_show_nav(self):
         # the Dev row sits above Settings; the Daily row (when its switch is on) above VCR
@@ -775,12 +766,6 @@ class DevPage:
         self.dev_busy = False
         self.dev_stop = threading.Event()
         page = scroll_area(page, BG)
-        # tabs still being built, shown on this PC only
-        card = self.page_card(page, "Work in progress")
-        self.daily_tab = tk.BooleanVar(value=bool(live_data.dev_settings().get("daily_tab")))
-        self.check(card, "Daily stages tab (1.8)", self.daily_tab, self.daily_set).pack(anchor="w")
-        self.label(card, "Shows the Daily tab in the sidebar. Not finished: it can't run yet.",
-                   size=8, color=MUTED, anchor="w").pack(fill="x", pady=(2, 0))
         # scan: one main button (the event's open map) and the events scanned or live below
         card = self.page_card(page, "Box event: scan")
         self.dev_sel = None          # the event open in the list (its name and units shown)

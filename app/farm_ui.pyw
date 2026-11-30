@@ -23,6 +23,7 @@ except Exception as e:  # e.g. opencv missing - pythonw has no console to show i
                          f"Couldn't load farm.py:\n{e}\n\nSetup: pip install opencv-python numpy")
     raise SystemExit(1)
 import farm_ui_box
+import farm_ui_daily
 import live_data
 import notify
 import texts
@@ -57,10 +58,13 @@ def state_color(state):
 farm_ui_box.use_theme(BG=BG, PANEL=PANEL, FIELD=FIELD, FG=FG, MUTED=MUTED, DARK=DARK, GREY=GREY,
                       BLUE=BLUE, GREEN=GREEN, ORANGE=ORANGE, RED=RED, YELLOW=YELLOW,
                       ACCENT_TEXT=ACCENT_TEXT, NAV_SEL="#1d3857", TILE=TILE, FONT=FONT)
+farm_ui_daily.use_theme(BG=BG, PANEL=PANEL, FIELD=FIELD, FG=FG, MUTED=MUTED, DARK=DARK,
+                        GREY=GREY, BLUE=BLUE, GREEN=GREEN, ORANGE=ORANGE, RED=RED, YELLOW=YELLOW,
+                        ACCENT_TEXT=ACCENT_TEXT, NAV_SEL="#1d3857", TILE=TILE, FONT=FONT)
 
 
 class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
-          farm_ui_box.VcrPage):
+          farm_ui_box.VcrPage, farm_ui_daily.DailyPage):
     def __init__(self, root):
         self.root = root
         self.q = queue.Queue()
@@ -398,7 +402,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
     PAGES = (  # key, icon (Segoe Fluent Icons / MDL2 Assets glyph), label
         ("story", "", "Scripts"),
         ("farms", "", "Box events"),
-        ("daily", "\ue787", "Daily"),   # work in progress: shown when the Dev page's switch is on
+        ("daily", "\ue787", "Daily"),
         ("vcr", "", "VCR"),
         ("leaves", "", "Leaves"),
         ("buttons", "", "Buttons"),
@@ -446,22 +450,6 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.build_daily(self.pages["daily"])
         self.build_dev(self.pages["dev"])
         self.show_page("story")
-
-    def build_daily(self, page):
-        """Daily run (1.8, work in progress): each ticked daily stage until today's attempts are
-        used, with a party per stage. Shown only while the Dev page's switch is on."""
-        card = self.page_card(page, "Daily run")
-        head = tk.Frame(card, bg=PANEL)
-        head.pack(fill="x")
-        for text, width in (("Stage", 34), ("Today", 10), ("Party", 14)):
-            self.label(head, text, size=8, color=MUTED, anchor="w", width=width).pack(side="left")
-        tk.Frame(card, bg=FIELD, height=1).pack(fill="x", pady=(4, 8))
-        self.label(card, "No daily stages yet: they're added with their pictures. Each ticked "
-                         "stage runs until today's attempts are used, then the next, with the "
-                         "party picked for it.", size=9, color=MUTED, anchor="w", justify="left",
-                   wraplength=520).pack(fill="x")
-        self.label(card, "Work in progress (1.8) - turn this tab off on the Dev page.", size=8,
-                   color=ORANGE, anchor="w").pack(fill="x", pady=(10, 0))
 
     def build_farm_tabs(self, page):
         """Box events | Genesis | Ex along the top of the Box events page."""
@@ -1034,9 +1022,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
 
     # ---------- shared Start / Pause / Stop ----------
     def start_any(self):
-        if self.page == "daily":   # work in progress: nothing to run yet
-            return
-        if self.page == "vcr":
+        if self.page == "daily":
+            self.daily_go()
+        elif self.page == "vcr":
             self.vcr_go()
         elif self.page in self.PAGE_MODE:
             self.genesis_go(self.PAGE_MODE[self.page])
@@ -1433,8 +1421,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
             can = not busy and bool(ticked) and not getattr(self, "dev_busy", False)
         elif self.page == "vcr":
             text, can = t("start.vcr", "Start VCR farm"), not busy
-        elif self.page == "daily":   # not built yet
-            text, can = t("start.daily", "Start daily run"), False
+        elif self.page == "daily":
+            text, can = t("start.daily", "Start daily run"), not busy and bool(self.daily_rows())
         else:
             text, can = t("start.script", "Start script"), not busy
         self.start_btn.config(text=text)
@@ -1823,6 +1811,11 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.finish_home.set(s.get("finish_home", True))
         self.archive_unlock.set(s.get("archive_unlock", True))
         self.vcr_leaves.set(s.get("vcr_leaves", True))
+        if isinstance(s.get("parties"), list):
+            self.parties = [p for p in s["parties"] if isinstance(p, str)]
+        if isinstance(s.get("vcr_party"), str):
+            self.vcr_party.set(s["vcr_party"])
+        self.daily_load(s.get("daily"))
         self.editor_view = s.get("editor_view", "flow")
         lw = s.get("log_window") if isinstance(s.get("log_window"), dict) else {}
         self.log_on_top.set(bool(lw.get("on_top", True)))
@@ -1888,6 +1881,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                             "finish_home": self.finish_home.get(),
                                             "archive_unlock": self.archive_unlock.get(),
                                             "vcr_leaves": self.vcr_leaves.get(),
+                                            "vcr_party": self.vcr_party.get(),
+                                            "parties": self.parties,
+                                            "daily": self.daily_settings(),
                                             "editor_view": self.editor_view,
                                             "log_window": self.log_window_settings(),
                                             "genesis_units": self.genesis_selected("hard"),
@@ -1993,6 +1989,12 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 elif self.genesis_mode == "box":
                     self.box_counter = __import__("box_farm").DayCounter()
                     self.box_counts_refresh()
+            elif kind == "daily_counts":
+                self.daily_set_counts(msg[1])
+            elif kind == "parties":
+                self.set_parties(msg[1])
+            elif kind == "daily_found":
+                self.daily_found = msg[1]
             elif kind == "gstatus":
                 if not self.genesis_running():
                     pass
@@ -2014,6 +2016,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 self.notify_end(t("notify.farm", "{farm} finished", farm=self.genesis_name),
                                 msg[1], t("notify.shards", "Shards: {got}", got=got) if got else "")
                 self.update_buttons()
+                if self.genesis_mode == "daily":
+                    self.daily_done(msg[1])
         if self.genesis_running():   # F8 pause / resume and F9 stop work for the Genesis farm too
             keys = (farm.key_down(farm.VK_F8), farm.key_down(farm.VK_F9))
             if keys[0] and not self.genesis_keys_prev[0]:
