@@ -612,6 +612,7 @@ class VcrPage:
                          "Off: it stops when AP runs out.", size=9, color=MUTED, wraplength=500,
                    justify="left", anchor="w", key="vcr.leaves_help").pack(anchor="w",
                                                                          padx=(24, 0))
+        self.vcr_party_row(card)
 
     def vcr_go(self):
         if self.running() or self.genesis_running():
@@ -625,6 +626,7 @@ class VcrPage:
         self.genesis_name = name
         self.last_shards = {}
         use = self.vcr_leaves.get()
+        party = self.vcr_party.get()
         self.set_state(name, t("vcr.state", "until every memento is at 100%"))
         self.log(f"--- {name} ---", "muted")
         put = self.q.put
@@ -632,7 +634,8 @@ class VcrPage:
         def job():
             try:
                 reason = vcr_farm.VcrFarm(
-                    use_leaves=use, log=lambda m: put(("log", m)), stop=self.genesis_stop,
+                    use_leaves=use, party=party, on_parties=lambda p: put(("parties", p)),
+                    log=lambda m: put(("log", m)), stop=self.genesis_stop,
                     pause=self.genesis_pause, leaves=leaves,
                     status=lambda s: put(("gstatus", s))).run()
             except Exception as e:
