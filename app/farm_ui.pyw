@@ -398,6 +398,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
     PAGES = (  # key, icon (Segoe Fluent Icons / MDL2 Assets glyph), label
         ("story", "", "Scripts"),
         ("farms", "", "Box events"),
+        ("daily", "\ue787", "Daily"),   # work in progress: shown when the Dev page's switch is on
         ("vcr", "", "VCR"),
         ("leaves", "", "Leaves"),
         ("buttons", "", "Buttons"),
@@ -442,8 +443,25 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.build_buttons_page(self.pages["buttons"])
         self.build_settings(self.pages["settings"])
         self.build_box(self.pages["box"])     # after the others: it updates their buttons
+        self.build_daily(self.pages["daily"])
         self.build_dev(self.pages["dev"])
         self.show_page("story")
+
+    def build_daily(self, page):
+        """Daily run (1.8, work in progress): each ticked daily stage until today's attempts are
+        used, with a party per stage. Shown only while the Dev page's switch is on."""
+        card = self.page_card(page, "Daily run")
+        head = tk.Frame(card, bg=PANEL)
+        head.pack(fill="x")
+        for text, width in (("Stage", 34), ("Today", 10), ("Party", 14)):
+            self.label(head, text, size=8, color=MUTED, anchor="w", width=width).pack(side="left")
+        tk.Frame(card, bg=FIELD, height=1).pack(fill="x", pady=(4, 8))
+        self.label(card, "No daily stages yet: they're added with their pictures. Each ticked "
+                         "stage runs until today's attempts are used, then the next, with the "
+                         "party picked for it.", size=9, color=MUTED, anchor="w", justify="left",
+                   wraplength=520).pack(fill="x")
+        self.label(card, "Work in progress (1.8) - turn this tab off on the Dev page.", size=8,
+                   color=ORANGE, anchor="w").pack(fill="x", pady=(10, 0))
 
     def build_farm_tabs(self, page):
         """Box events | Genesis | Ex along the top of the Box events page."""
@@ -551,7 +569,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
     def show_page(self, key):
         if key == "farms":
             key = self.farm_tab
-        if key not in self.pages or (key == "dev" and not self.dev_on()):
+        if key not in self.pages or (key == "dev" and not self.dev_on()) or \
+                (key == "daily" and not self.daily_on()):
             key = "story"
         for frame in self.pages.values():
             frame.pack_forget()
@@ -1015,6 +1034,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
 
     # ---------- shared Start / Pause / Stop ----------
     def start_any(self):
+        if self.page == "daily":   # work in progress: nothing to run yet
+            return
         if self.page == "vcr":
             self.vcr_go()
         elif self.page in self.PAGE_MODE:
@@ -1412,6 +1433,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
             can = not busy and bool(ticked) and not getattr(self, "dev_busy", False)
         elif self.page == "vcr":
             text, can = t("start.vcr", "Start VCR farm"), not busy
+        elif self.page == "daily":   # not built yet
+            text, can = t("start.daily", "Start daily run"), False
         else:
             text, can = t("start.script", "Start script"), not busy
         self.start_btn.config(text=text)
