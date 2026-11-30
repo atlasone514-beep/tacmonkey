@@ -127,6 +127,7 @@ class DailyPage:
             r, k = 2 + i, spec["key"]
             tick, party = self.daily_vars(spec)
             tk.Checkbutton(grid, variable=tick, command=self.daily_changed, bg=PANEL,
+                           fg="#ffffff", activeforeground="#ffffff",   # the check: white
                            selectcolor=FIELD, activebackground=PANEL, bd=0,
                            highlightthickness=0).grid(row=r, column=0, sticky="w", pady=1)
             cell = tk.Frame(grid, bg=PANEL)
@@ -371,7 +372,7 @@ class DailyPage:
     def daily_farm(self, **kw):
         put = self.q.put
         return daily_farm.DailyFarm(
-            log=lambda m: put(("log", m)), stop=self.genesis_stop, pause=self.genesis_pause,
+            log=lambda m, tag=None: put(("log", m, tag)), stop=self.genesis_stop, pause=self.genesis_pause,
             leaves=self.leaf_settings(), status=lambda s: put(("gstatus", s)),
             on_counts=lambda c: put(("daily_counts", c)),
             on_parties=lambda p: put(("parties", p)), **kw)
