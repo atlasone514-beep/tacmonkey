@@ -75,7 +75,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-VERSION = "1.7.7.3"   # TACMonkey release (the setup and the window show it)
+VERSION = "1.7.8"   # TACMonkey release (the setup and the window show it)
 MOD_VERSION = "1.3.1"  # TAC Auto Tap version shipped with this release (release/build.py checks it)
 WINDOW_TITLE = "The Alchemist Code"
 # APP_DIR holds your buttons, scripts and settings; RES_DIR the files shipped with the program.
@@ -127,6 +127,8 @@ def log_error(where):
     """Append the current exception's full traceback to errors.log; returns the file's name.
     Call it inside an except block."""
     import traceback
+    if type(sys.exc_info()[1]).__name__ == "Stop":   # Stop pressed: not an error
+        return None
     try:
         with ERROR_LOG.open("a", encoding="utf-8") as f:
             f.write(f"--- {time.strftime('%Y-%m-%d %H:%M:%S')} {where} (TACMonkey {VERSION}) ---\n")

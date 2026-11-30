@@ -40,6 +40,9 @@ ELEMENT_COLORS = {"Fire": "#e5534b", "Water": "#5aa2f0", "Thunder": "#e8b33c",
                   "Wind": "#3fb950", "Light": "#f0e6c0", "Dark": "#b48ce6"}
 FONT = "Segoe UI"
 SETTINGS = farm.APP_DIR / "ui_settings.json"  # remembers script and checkboxes
+LOG_DIR = farm.APP_DIR / "logs"   # the log, one file a day (what the window showed, timed)
+LOG_KEEP_DAYS = 14
+LOG_LINES = 2000                  # kept in the window (older lines drop off; the files keep them)
 BAD_CHARS = set('\\/:*?"<>|')
 
 
@@ -615,9 +618,19 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.label(head, "LOG", size=8, color=MUTED).pack(side="left")
         clear = self.label(head, "clear", size=8, color=MUTED, cursor="hand2")
         clear.pack(side="right")
-        clear.bind("<Button-1>", lambda _: self.log_box.delete("1.0", "end"))
+        clear.bind("<Button-1>", lambda _: self.log_clear())
+        self.log_clear_link = clear
+        self.log_sep = self.label(head, "·", size=8, color=MUTED, key=False)
+        self.log_sep.pack(side="right", padx=6)
+        self.log_pop_link = self.label(head, "pop out", size=8, color=MUTED, cursor="hand2")
+        self.log_pop_link.pack(side="right")
+        self.log_pop_link.bind("<Button-1>", lambda _: self.log_pop_out())
+        self.log_away = self.label(head, "in its own window", size=8, color=MUTED)
+        self.log_dock_link = self.label(head, "dock", size=8, color=MUTED, cursor="hand2")
+        self.log_dock_link.bind("<Button-1>", lambda _: self.log_dock())
         box = tk.Frame(wrap, bg=DARK)
         box.pack(fill="x", padx=12)
+        self.log_body = box
         scroll = tk.Scrollbar(box)
         scroll.pack(side="right", fill="y")
         self.log_box = tk.Text(box, bg=DARK, fg=FG, relief="flat", bd=0, wrap="word",
@@ -625,9 +638,153 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                yscrollcommand=scroll.set, insertbackground=FG)
         self.log_box.pack(side="left", fill="both", expand=True)
         scroll.config(command=self.log_box.yview)
-        for tag, color in (("good", GREEN), ("muted", MUTED), ("warn", ORANGE), ("bad", RED),
-                           ("info", BLUE)):
-            self.log_box.tag_config(tag, foreground=color)
+        self.log_tags(self.log_box)
+        self.log_win = None        # the popped-out log window, while it's open
+        self.log_win_text = None
+        self.log_on_top = tk.BooleanVar(value=True)
+        self.log_geom = None       # its size and place, remembered
+        self.log_tidy()
+
+    LOG_COLORS = (("good", GREEN), ("muted", MUTED), ("warn", ORANGE), ("bad", RED),
+                  ("info", BLUE))
+
+    def log_tags(self, box):
+        for tag, color in self.LOG_COLORS:
+            box.tag_config(tag, foreground=color)
+
+    def log_boxes(self):
+        return [b for b in (self.log_box, self.log_win_text) if b is not None]
+
+    def log_clear(self):
+        for b in self.log_boxes():
+            b.delete("1.0", "end")
+
+    def log_pop_out(self):
+        """The log in a window of its own (resizable, can stay on top of the game). The docked
+        log keeps filling underneath, hidden, and comes back when the window is closed."""
+        if self.log_win is not None:
+            self.log_win.lift()
+            return
+        win = tk.Toplevel(self.root, bg=BG)
+        win.title("TACMonkey log")
+        win.minsize(420, 220)
+        win.geometry(self.log_geom or "640x520")
+        win.attributes("-topmost", self.log_on_top.get())
+        bar = tk.Frame(win, bg=BG)
+        bar.pack(fill="x", padx=10, pady=(8, 6))
+        tk.Checkbutton(bar, text=t(self.auto_key("On top"), "On top"), variable=self.log_on_top,
+                       command=lambda: win.attributes("-topmost", self.log_on_top.get()),
+                       bg=BG, fg=FG, selectcolor=FIELD, activebackground=BG, activeforeground=FG,
+                       font=(FONT, 9), highlightthickness=0, bd=0).pack(side="left")
+        for text, cmd in (("Copy all", self.log_copy), ("Save...", self.log_save),
+                          ("Clear", self.log_clear), ("Logs folder", self.log_folder)):
+            self.small_button(bar, text, cmd).pack(side="left", padx=(8, 0))
+        box = tk.Frame(win, bg=DARK)
+        box.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+        scroll = tk.Scrollbar(box)
+        scroll.pack(side="right", fill="y")
+        text = tk.Text(box, bg=DARK, fg=FG, relief="flat", bd=0, wrap="word",
+                       font=("Consolas", 9), padx=10, pady=8, yscrollcommand=scroll.set,
+                       insertbackground=FG)
+        text.pack(side="left", fill="both", expand=True)
+        scroll.config(command=text.yview)
+        self.log_tags(text)
+        # what the log already says, with its colours
+        tags = []
+        for kind, value, _ in self.log_box.dump("1.0", "end-1c", text=True, tag=True):
+            if kind == "tagon":
+                tags.append(value)
+            elif kind == "tagoff" and value in tags:
+                tags.remove(value)
+            elif kind == "text":
+                text.insert("end", value, tuple(x for x in tags if x != "sel"))
+        text.see("end")
+        text.bind("<Key>", self.log_read_only)
+        self.log_win, self.log_win_text = win, text
+        win.protocol("WM_DELETE_WINDOW", self.log_dock)
+        self.log_body.pack_forget()
+        for w in (self.log_pop_link, self.log_sep, self.log_clear_link):
+            w.pack_forget()
+        self.log_dock_link.pack(side="right")
+        self.log_sep.pack(side="right", padx=6)
+        self.log_away.pack(side="right")
+
+    def log_dock(self):
+        if self.log_win is None:
+            return
+        try:
+            self.log_geom = self.log_win.geometry()
+            self.log_win.destroy()
+        except tk.TclError:
+            pass
+        self.log_win = self.log_win_text = None
+        for w in (self.log_dock_link, self.log_sep, self.log_away):
+            w.pack_forget()
+        self.log_clear_link.pack(side="right")
+        self.log_sep.pack(side="right", padx=6)
+        self.log_pop_link.pack(side="right")
+        self.log_body.pack(fill="x", padx=12)
+        self.log_box.see("end")
+
+    @staticmethod
+    def log_read_only(e):
+        # selecting, copying and moving around work; typing doesn't change the log
+        key = e.keysym.lower()
+        if e.state & 0x4 and key == "a":
+            e.widget.tag_add("sel", "1.0", "end-1c")
+            return "break"
+        if e.state & 0x4 and key == "c":
+            return None
+        if e.keysym in ("Up", "Down", "Left", "Right", "Prior", "Next", "Home", "End"):
+            return None
+        return "break"
+
+    def log_copy(self):
+        box = self.log_win_text or self.log_box
+        self.root.clipboard_clear()
+        self.root.clipboard_append(box.get("1.0", "end-1c"))
+        self.log("Log copied to the clipboard", "muted")
+
+    def log_save(self):
+        box = self.log_win_text or self.log_box
+        path = filedialog.asksaveasfilename(
+            parent=self.log_win or self.root, defaultextension=".txt",
+            initialfile=f"TACMonkey log {time.strftime('%Y-%m-%d %H%M')}.txt",
+            filetypes=[("Text", "*.txt")])
+        if not path:
+            return
+        try:
+            Path(path).write_text(box.get("1.0", "end-1c"), encoding="utf-8")
+            self.log(f"Log saved to {Path(path).name}", "good")
+        except OSError as e:
+            self.log(f"Couldn't save the log: {e}", "bad")
+
+    def log_folder(self):
+        try:
+            LOG_DIR.mkdir(exist_ok=True)
+            os.startfile(LOG_DIR)
+        except OSError as e:
+            self.log(f"Couldn't open the logs folder: {e}", "bad")
+
+    @staticmethod
+    def log_tidy():
+        """Day files older than LOG_KEEP_DAYS removed."""
+        try:
+            cutoff = time.time() - LOG_KEEP_DAYS * 86400
+            for f in LOG_DIR.glob("*.txt"):
+                if f.stat().st_mtime < cutoff:
+                    f.unlink()
+        except OSError:
+            pass
+
+    @staticmethod
+    def log_file(text):
+        try:
+            LOG_DIR.mkdir(exist_ok=True)
+            with (LOG_DIR / f"{time.strftime('%Y-%m-%d')}.txt").open("a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+        except OSError:
+            pass
 
     def page_card(self, page, title, key=None, **pack):
         key = self.auto_key(title) if key is None else (key or None)
@@ -1213,10 +1370,15 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         if m and hasattr(self, "leaf_session"):
             self.leaf_session.config(text=f"{m.group(1)} used" +
                                      (f" · {m.group(2)} left" if m.group(2) else ""))
-        self.log_box.insert("end", text + "\n", tag or ())
-        if int(self.log_box.index("end-1c").split(".")[0]) > 2000:
-            self.log_box.delete("1.0", "500.0")
-        self.log_box.see("end")
+        self.log_file(text)
+        for box in self.log_boxes():
+            # follows the newest line unless it's been scrolled up to read something
+            at_end = box.yview()[1] >= 0.999
+            box.insert("end", text + "\n", tag or ())
+            if int(box.index("end-1c").split(".")[0]) > LOG_LINES:
+                box.delete("1.0", f"{LOG_LINES // 4}.0")
+            if at_end:
+                box.see("end")
 
     def set_state(self, state, detail=None):
         self.state = state
@@ -1319,6 +1481,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
             reason = str(e)
             self.q.put(("log", reason, "bad"))
         except Exception as e:
+            if type(e).__name__ == "Stop":   # Stop pressed inside a refill / popup step
+                self.q.put(("done", "Stopped."))
+                return
             saved = farm.log_error(f"script {script}")
             reason = f"Error: {e!r}"
             self.q.put(("log", reason + (f" (details saved in {saved})" if saved else ""),
@@ -1636,6 +1801,11 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.archive_unlock.set(s.get("archive_unlock", True))
         self.vcr_leaves.set(s.get("vcr_leaves", True))
         self.editor_view = s.get("editor_view", "flow")
+        lw = s.get("log_window") if isinstance(s.get("log_window"), dict) else {}
+        self.log_on_top.set(bool(lw.get("on_top", True)))
+        self.log_geom = lw.get("geometry") if isinstance(lw.get("geometry"), str) else None
+        if lw.get("open"):
+            self.root.after(300, self.log_pop_out)
         self.toggle_merc()
         for mode, prefix in (("hard", "genesis"), ("extra", "ex")):
             for k in s.get(f"{prefix}_units", []):
@@ -1674,6 +1844,15 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.show_page(page if page in self.pages else "story")
         self.genesis_changed()
 
+    def log_window_settings(self):
+        if self.log_win is not None:
+            try:
+                self.log_geom = self.log_win.geometry()
+            except tk.TclError:
+                pass
+        return {"open": self.log_win is not None, "on_top": self.log_on_top.get(),
+                "geometry": self.log_geom}
+
     def save_settings(self):
         try:
             SETTINGS.write_text(json.dumps({"script": self.script.get(),
@@ -1687,6 +1866,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                             "archive_unlock": self.archive_unlock.get(),
                                             "vcr_leaves": self.vcr_leaves.get(),
                                             "editor_view": self.editor_view,
+                                            "log_window": self.log_window_settings(),
                                             "genesis_units": self.genesis_selected("hard"),
                                             "genesis_counts": self.genesis_count_map("hard"),
                                             "ex_units": self.genesis_selected("extra"),

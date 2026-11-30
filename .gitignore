@@ -32,3 +32,7 @@ app/dev.json
 app/box_draft.json
 app/event_scan.json
 app/archive_names_found.json
+
+# the log, one file a day
+app/logs/
+app/errors.log
