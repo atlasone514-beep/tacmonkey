@@ -1,4 +1,4 @@
-"""Daily run (1.8): each ticked once-a-day stage until today's attempts are used, with a party
+"""Daily run (1.8.1): each ticked once-a-day stage until today's attempts are used, with a party
 picked for it.
 
 The stages sit in Quest > Event > Daily Quests (five) and Quest > Event > Event Quest (two); both

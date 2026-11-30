@@ -402,7 +402,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
     PAGES = (  # key, icon (Segoe Fluent Icons / MDL2 Assets glyph), label
         ("story", "", "Scripts"),
         ("farms", "", "Box events"),
-        ("daily", "\ue787", "Daily"),   # work in progress: shown when the Dev page's switch is on
+        ("daily", "\ue787", "Daily"),
         ("vcr", "", "VCR"),
         ("leaves", "", "Leaves"),
         ("buttons", "", "Buttons"),
