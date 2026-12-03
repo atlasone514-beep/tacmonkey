@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-11-28 21:18",
+ "updated": "2026-12-04 00:39",
  "events": {
   "ADVANCE_ORION_CC": {
    "quests": [
@@ -7026,6 +7026,644 @@
    ],
    "id": "ADVANCE_ALSO_SPRACH_04",
    "added": "2026-11-28"
+  },
+  "ADVANCE_BUTAI_01": {
+   "name": "Blade of Oaths",
+   "quests": [
+    {
+     "title": "Blade of Oaths (Hard Stage 1)",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_BUTAI_01_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CIRCLET",
+       "name": "Circlet Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MIRROR",
+       "name": "Crystal Mirror Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ACCS_BUTAI_01",
+       "name": "Greed Dike Jade Dragon Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_KUZA_01",
+       "name": "Kaiko Samonji Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_BUTAI_01_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_KUDHANSTEIN",
+       "name": "Kudanstein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_OTHIMA",
+       "name": "Othima Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MONZEIN",
+       "name": "Monzein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_YAULAS",
+       "name": "Yauras Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_SEIDA",
+       "name": "Seida Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZAYIN",
+       "name": "Zain Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ORION",
+       "name": "Orion Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KUZA",
+       "name": "Kuza Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MND_CAP",
+       "name": "Mage's Hat Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SCOPE",
+       "name": "Wonder Scope Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Blade of Oaths (Hard Stage 2)",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_BUTAI_01_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_JAVELIN",
+       "name": "Javelin Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_LOUPE",
+       "name": "Magnifying Glass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELL",
+       "name": "Silver Bell Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ACCS_BUTAI_01",
+       "name": "Greed Dike Jade Dragon Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_KUZA_01",
+       "name": "Kaiko Samonji Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_PI_KUDHANSTEIN",
+       "name": "Kudanstein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_OTHIMA",
+       "name": "Othima Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MONZEIN",
+       "name": "Monzein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_YAULAS",
+       "name": "Yauras Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_SEIDA",
+       "name": "Seida Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZAYIN",
+       "name": "Zain Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ORION",
+       "name": "Orion Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KUZA",
+       "name": "Kuza Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MND_CAP",
+       "name": "Mage's Hat Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SCOPE",
+       "name": "Wonder Scope Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_BUTAI_01_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Blade of Oaths (Hard Stage 3)",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_BUTAI_01_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_PIECE_TRUMPET",
+       "name": "Trumpet Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MND_CAP",
+       "name": "Mage's Hat Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RADIO",
+       "name": "Alchemic Radio Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ACCS_BUTAI_01",
+       "name": "Greed Dike Jade Dragon Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_KUZA_01",
+       "name": "Kaiko Samonji Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_PI_KUDHANSTEIN",
+       "name": "Kudanstein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_OTHIMA",
+       "name": "Othima Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MONZEIN",
+       "name": "Monzein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_YAULAS",
+       "name": "Yauras Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_SEIDA",
+       "name": "Seida Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZAYIN",
+       "name": "Zain Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ORION",
+       "name": "Orion Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KUZA",
+       "name": "Kuza Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SCOPE",
+       "name": "Wonder Scope Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_BUTAI_01_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Blade of Oaths (Hard Stage 4)",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_BUTAI_01_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_PIECE_TRUMPET",
+       "name": "Trumpet Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MND_CAP",
+       "name": "Mage's Hat Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RADIO",
+       "name": "Alchemic Radio Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ACCS_BUTAI_01",
+       "name": "Greed Dike Jade Dragon Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_KUZA_01",
+       "name": "Kaiko Samonji Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_PI_KUDHANSTEIN",
+       "name": "Kudanstein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_OTHIMA",
+       "name": "Othima Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MONZEIN",
+       "name": "Monzein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_YAULAS",
+       "name": "Yauras Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_SEIDA",
+       "name": "Seida Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZAYIN",
+       "name": "Zain Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ORION",
+       "name": "Orion Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KUZA",
+       "name": "Kuza Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SCOPE",
+       "name": "Wonder Scope Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_BUTAI_01_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Blade of Oaths (Hard Stage 5)",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_BUTAI_01_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_PIECE_HOURGLASS",
+       "name": "Rainbow Hourglass Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURO",
+       "name": "Stamp of Certain Delivery Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AX",
+       "name": "Great Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SCOPE",
+       "name": "Wonder Scope Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ACCS_BUTAI_01",
+       "name": "Greed Dike Jade Dragon Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_KUZA_01",
+       "name": "Kaiko Samonji Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_PI_KUDHANSTEIN",
+       "name": "Kudanstein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_OTHIMA",
+       "name": "Othima Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MONZEIN",
+       "name": "Monzein Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_YAULAS",
+       "name": "Yauras Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_SEIDA",
+       "name": "Seida Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZAYIN",
+       "name": "Zain Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ORION",
+       "name": "Orion Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KUZA",
+       "name": "Kuza Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_BUTAI_01_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_BUTAI_01",
+   "list": "boss battle list",
+   "main": [
+    "Kuza"
+   ],
+   "id": "ADVANCE_BUTAI_01",
+   "added": "2026-12-04"
   }
  },
  "scripts": {},
