@@ -14,7 +14,7 @@ from script_store import (
     ACTIONS, NUMBERED, STEP_OPTIONS, _write_settings, counter_names, every_script_ids, group_key,
     library, list_scripts, load_refs, priority_order, rank_steps, script_dir, script_settings,
     step_map, step_options, step_sort, used_ids)
-from item_goal import goal_image_path, load_goal, set_goal, set_goal_image
+from item_goal import add_goal, goal_image_path, load_goals, set_goal_image
 from flow_data import load_flow, load_spots, press_targets
 
 
@@ -94,9 +94,14 @@ def export_script(script, path):
         manifest["press_as"] = press_as
         manifest["press_images"] = {k: v for k, v in press_images.items()
                                     if any(t.get("image") == k for t in press_as.values())}
-    goal = load_goal(script)
-    if goal and goal["img"] is not None:
-        manifest["goal"] = {"count": goal["count"], "ref": goal["ref"], "name": goal["name"]}
+    goals = [g for g in load_goals(script) if g["name"] or g["img"] is not None]
+    if goals:   # 1.8.4: the list; "goal" (the first with a picture) is for older versions
+        manifest["goals"] = [{"id": g["id"], "count": g["count"], "ref": g["ref"],
+                              "name": g["name"], "image": g["img"] is not None} for g in goals]
+        first = next((g for g in goals if g["img"] is not None), None)
+        if first:
+            manifest["goal"] = {"count": first["count"], "ref": first["ref"],
+                                "name": first["name"], "id": first["id"]}
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.json", json.dumps(manifest, indent=2))
         for name, data in files.items():
@@ -104,8 +109,11 @@ def export_script(script, path):
                 z.writestr(f"images/{name}.png", data)
             elif name in manifest.get("press_images", {}):
                 z.writestr(f"press/{name}.png", data)
+        for g in manifest.get("goals", []):
+            if g["image"]:
+                z.write(goal_image_path(script, g["id"]), f"goals/{g['id']}.png")
         if "goal" in manifest:
-            z.write(goal_image_path(script), "goal/item.png")
+            z.write(goal_image_path(script, manifest["goal"].pop("id")), "goal/item.png")
     return len(images) + len(manifest.get("press_images", {})), renamed, missing
 
 
@@ -174,21 +182,37 @@ def import_script(path, name=None):
                 continue
             if isinstance(key, str) and SHARE_NAME.match(key) and 0 <= x <= 1 and 0 <= y <= 1:
                 spots[key] = [x, y]
-        goal = None   # the item goal: its picture and settings, checked like the buttons
-        raw_goal = manifest.get("goal")
-        if isinstance(raw_goal, dict):
+        goals = []   # the item goals: pictures and settings, checked like the buttons
+
+        def goal_image(member):
             try:
-                info = z.getinfo("goal/item.png")
-                if info.file_size <= SHARE_MAX_IMAGE_BYTES:
-                    img = cv2.imdecode(np.frombuffer(z.read(info), np.uint8), cv2.IMREAD_COLOR)
-                    if img is not None:
-                        count, ref, gname = (raw_goal.get("count"), raw_goal.get("ref"),
-                                             raw_goal.get("name"))
-                        goal = (img, count if isinstance(count, int) and 0 < count < 10**9 else 0,
-                                ref if isinstance(ref, int) and 100 <= ref <= 10000 else None,
-                                gname[:80] if isinstance(gname, str) else None)
+                info = z.getinfo(member)
             except KeyError:
-                notes.append("The item goal's picture is missing from the file - skipped")
+                notes.append("An item goal's picture is missing from the file - skipped")
+                return None
+            if info.file_size > SHARE_MAX_IMAGE_BYTES:
+                return None
+            return cv2.imdecode(np.frombuffer(z.read(info), np.uint8), cv2.IMREAD_COLOR)
+
+        def goal_fields(raw):
+            count, ref, gname = raw.get("count"), raw.get("ref"), raw.get("name")
+            return (count if isinstance(count, int) and 0 < count < 10**9 else 0,
+                    ref if isinstance(ref, int) and 100 <= ref <= 10000 else None,
+                    gname[:80] if isinstance(gname, str) and gname.strip() else None)
+        raw_goals = manifest.get("goals")
+        if isinstance(raw_goals, list):   # 1.8.4 and later
+            for raw in raw_goals[:50]:
+                if not isinstance(raw, dict) or not re.fullmatch(r"[a-z0-9]{1,12}",
+                                                                 str(raw.get("id"))):
+                    continue
+                img = goal_image(f"goals/{raw['id']}.png") if raw.get("image") else None
+                count, ref, gname = goal_fields(raw)
+                if img is not None or gname:
+                    goals.append((img, count, ref, gname))
+        elif isinstance(manifest.get("goal"), dict):   # one goal, before 1.8.4
+            img = goal_image("goal/item.png")
+            if img is not None:
+                goals.append((img, *goal_fields(manifest["goal"])))
         flow = {}
         raw_flow = manifest.get("flow") or {}
         for key, n in (raw_flow.items() if isinstance(raw_flow, dict) else []):
@@ -252,10 +276,10 @@ def import_script(path, name=None):
     if press_as:
         settings["press_as"] = dict(sorted(press_as.items()))
     _write_settings(script, settings)
-    if goal:
-        img, count, ref, gname = goal
-        set_goal_image(script, img, ref or 0)   # (no width: removed again just below)
-        set_goal(script, count=count or None, ref=ref, name=gname or None)
+    for img, count, ref, gname in goals:
+        gid = add_goal(script, name=gname, count=count or None, ref=ref)
+        if img is not None:
+            set_goal_image(script, img, ref or 0, gid)
     if manifest.get("app_version") and manifest["app_version"] != VERSION:
         notes.append(f"made with TACMonkey {manifest['app_version']} (you have {VERSION})")
     return script, len(decoded) + len(press_decoded), notes

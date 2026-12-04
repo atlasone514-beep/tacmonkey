@@ -10,6 +10,7 @@ limits), otherwise the farm stops. Works on any stage: nothing here is tied to o
 import re
 import time
 
+import gamewin
 import genesis_farm
 from genesis_farm import GenesisFarm, LeafLimit, Stop
 from party import PartyMixin, KEEP
@@ -42,8 +43,12 @@ class VcrFarm(PartyMixin, GenesisFarm):
 
     # ---------- what's on screen ----------
     def state(self):
-        """(name, top elements): apwindow, shop, missions, expskip, result, team, battle, other."""
-        els = [e for e in self.elements() if e["top"]]
+        """(name, top elements): apwindow, shop, popup, missions, expskip, result, team, battle,
+        other. popup: a known popup (gamewin.KNOWN_POPUPS - Vision Clear Reward, Level Up ...)
+        over whatever screen; it's checked before the result screen, whose Try Again! still
+        reads as pressable under it."""
+        every = self.elements()
+        els = [e for e in every if e["top"]]
         on = [e for e in els if e["on"]]
         paths = " ".join(e["path"] for e in els)
         ends = lambda end: next((e for e in on if e["path"].endswith(end)), None)
@@ -51,6 +56,8 @@ class VcrFarm(PartyMixin, GenesisFarm):
             return "apwindow", els
         if SHOP in paths:
             return "shop", els
+        if gamewin.known_popup(every):
+            return "popup", every
         if ends(MISSIONS_END):
             return "missions", els
         if ends(EXPSKIP_END):
@@ -59,7 +66,7 @@ class VcrFarm(PartyMixin, GenesisFarm):
             return "result", els
         if "PartyEditor2" in paths and ends(GO_END):
             return "team", els
-        if any("BattleUI" in e["path"] for e in self.elements()):
+        if any("BattleUI" in e["path"] for e in every):
             return "battle", els
         return "other", els
 
@@ -104,7 +111,7 @@ class VcrFarm(PartyMixin, GenesisFarm):
         try:
             state, _ = self.state()
             if state not in ("team", "result", "battle", "missions", "expskip", "shop",
-                             "apwindow"):
+                             "apwindow", "popup"):
                 raise RuntimeError("open the quest's team screen (Go) in the game first")
             self.log(f"VCR farm: until every equipped memento is at 100%"
                      + ("" if self.use_leaves else " (no leaves: stops when AP runs out)"))
@@ -146,6 +153,8 @@ class VcrFarm(PartyMixin, GenesisFarm):
             elif state == "shop":
                 self.press_end(els, SHOP_LATER_END, "View Later")
                 self.sleep(1.0)
+            elif state == "popup":
+                self.dismiss_popup(els)
             elif state == "result":
                 if read_at != since:   # a new result screen: one run done
                     read_at = since
@@ -157,11 +166,19 @@ class VcrFarm(PartyMixin, GenesisFarm):
                     continue
                 self.press_end(els, RETRY_END, "Try Again!")
                 self.wait_for(lambda: self.state()[0] != "result", 10)
-            else:   # a screen in between: give it a moment, then tap empty space once
+            else:   # a screen in between: give it a moment, then nudge it once
                 if stuck_for > 20 and not nudged:
                     nudged = True
-                    self.tap(EMPTY)
+                    self.nudge()
                 self.sleep(1.0)
+
+    def nudge(self):
+        """A screen that hasn't moved for a while: close a game notice or known popup if one is
+        up (close_popups), else tap empty space."""
+        before = self.probe(EMPTY)
+        self.close_popups()
+        if self.probe(EMPTY) == before:
+            self.tap(EMPTY)
 
     def check_mementos(self):
         """After a run: log the mementos' progress; the reason to stop once all are at 100%."""

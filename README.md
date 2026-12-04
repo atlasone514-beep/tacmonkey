@@ -50,16 +50,16 @@ If the game has a different mod version than the app expects, the log says so.
 
 Without the mod, the farm uses touch taps (the game window must stay uncovered).
 
-**Item goal:** under *Stop when*, "Item: I have [N] of [picture]" stops the script once you own
-N of an item. Capture the item's icon on a results screen (just the picture, not the `x12`),
-or load it from a file. On each results screen the farm finds the icon and, through the mod,
-reads how many dropped and the item's "(Owned: N)", then stops there before tapping on. The
-farm matches the top of the picture, since the drop count is drawn over the icon's bottom.
-Where a screen also names its drops (the Genesis rewards), the item is picked by name, so
-look-alike icons (the gear Diagram scrolls) aren't mixed up; a normal quest's results don't
-name them, so pick an icon that doesn't look like another drop. Without the mod it counts the
-runs the item dropped in instead. It only sees the drops showing on screen. The goal is saved with the script and travels in a
-shared `.tacscript`.
+**Item goals:** under *Stop when*, a list of items, each with a number (1.8.4; a script made
+before has its one goal as the list's first entry). Open a results screen and press **Pick from
+results** to add one of its drops (it reads the name, the "(Owned: N)" and cuts the icon). On each
+results screen the farm finds every listed item by name, through the mod, and reads its Owned:
+the listed items that drop there are that stage's goals, the rest are left alone, and the script
+stops on the results screen once all of them have reached their number. So one list covers a
+script that farms several stages (one coin per stage). Without the mod an item needs its picture
+(**Picture...**: capture or a file; the farm matches the top of it, since the drop count is drawn
+over the icon's bottom) and the runs it dropped in are counted instead. The list is saved with
+the script and travels in a shared `.tacscript`.
 
 **Check screen** shows each image's score. "Shape matches, but colours are off" means the
 picture is found but its colours differ, so it isn't tapped (another screen state, or a dimmed

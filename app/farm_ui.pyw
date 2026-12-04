@@ -558,47 +558,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.label(opts, "Needs the mod. Counted on Go: the last quest runs to the end, Go isn't "
                          "pressed again.", size=8, color=MUTED, anchor="w").pack(
             anchor="w", padx=(76, 0))
-        # item goal: "Item  I have [2000] of [icon] Mechanical Wing Piece  Capture  From file  Clear"
-        row = tk.Frame(opts, bg=PANEL)
-        row.pack(fill="x", pady=(6, 0))
-        self.label(row, "Item", width=5, anchor="w").pack(side="left")
-        self.label(row, "I have").pack(side="left")
-        self.goal_count = tk.StringVar(value="")
-        self.goal_spin = self.spinbox(row, self.goal_count, from_=0, to=999999, increment=10,
-                                      width=7)
-        self.goal_spin.pack(side="left", padx=6)
-        self.goal_count.set("")
-        self.label(row, "of").pack(side="left")
-        self.goal_thumb = tk.Label(row, bg=DARK, width=6, height=1, text="none", fg=MUTED,
-                                   font=(FONT, 8))
-        self.goal_thumb.pack(side="left", padx=6)
-        self.goal_name = self.label(row, "", size=9, color=MUTED, key=False)
-        self.goal_name.pack(side="left")
-        self.goal_pick_btn = self.small_button(row, "Pick from results", self.goal_pick)
-        self.goal_pic_btn = self.small_button(row, "Picture...", self.goal_picture_menu)
-        self.goal_buttons = [self.small_button(row, "Clear", self.goal_clear),
-                             self.goal_pic_btn, self.goal_pick_btn]
-        for b in self.goal_buttons:
-            b.pack(side="right", padx=(4, 0))
-        self.goal_count.trace_add("write", lambda *_: self.goal_count_changed())
-        self.goal_loading = False
-        # progress: [bar] Owned 742 / 1000 - 258 to go - last run +12 - read 14:02
-        self.goal_prog = tk.Frame(opts, bg=PANEL)
-        self.goal_bar = tk.Canvas(self.goal_prog, width=160, height=6, bg=DARK,
-                                  highlightthickness=0, bd=0)
-        self.goal_bar.pack(side="left", padx=(0, 8))
-        self.goal_owned = self.label(self.goal_prog, "", size=9, key=False)
-        self.goal_owned.pack(side="left")
-        self.goal_more = self.label(self.goal_prog, "", size=9, color=MUTED, key=False)
-        self.goal_more.pack(side="left")
-        self.goal_hint = self.label(
-            opts, "Item: open a results screen that has the item and press Pick from results. "
-                  "On each results screen the farm then finds the item by name and reads its "
-                  "\"(Owned: N)\", and stops there once you have that many. Without the mod it "
-                  "needs the item's picture (Picture...) and counts drops instead. Saved with the "
-                  "script. Blank or 0 = no item goal.", size=9,
-            color=MUTED, wraplength=520, justify="left")
-        self.goal_hint.pack(anchor="w", pady=(4, 0))
+        # item goals: a list, one row per item (farm_ui_goal)
+        self.build_goals(opts, PANEL)
         self.section(opts, "While running")
         self.act_check = self.check(opts, "Go to the next act when one is finished",
                                     self.act_switch)
@@ -785,10 +746,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.enable(self.stop_btn, busy)
         paused = (run and self.state == "Paused") or (grun and self.genesis_pause.is_set())
         self.pause_btn.config(text="Resume" if paused else "Pause")
-        for w in (self.max_spin, self.goal_spin, self.thr_spin, self.act_check, self.script_menu):
+        for w in (self.max_spin, self.thr_spin, self.act_check, self.script_menu):
             w.config(state="disabled" if run else "normal")
-        for b in self.goal_buttons:   # the goal is read at Start
-            self.enable(b, not run)
+        self.goal_states(run)   # the goals are read at Start
         self.enable(self.new_btn, not run)
         self.enable(self.import_btn, not run)  # importing switches to the new script
         for sp in self.leaf_spins:   # leaf limits are read at Start
