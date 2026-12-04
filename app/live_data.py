@@ -26,20 +26,20 @@ import time
 import urllib.error
 import urllib.request
 
-import farm
+import app_config
 
 FORMAT = 1
 REPOS = ("atlasone514-beep/tacmonkey", "MohammedEmad638/tacmonkey")   # as updater.REPOS
 BRANCH = "main"
 BOX_PATH = "data/live/box_events.json"
-CACHE = farm.APP_DIR / "box_events.json"        # last copy downloaded (or published)
-BUNDLED = farm.RES_DIR / "box_events.json"      # shipped with the release, for the first start
-DEV_FILE = farm.APP_DIR / "dev.json"            # the developer's token - only on their PC
-DRAFT_FILE = farm.APP_DIR / "box_draft.json"    # scanned but not published yet
+CACHE = app_config.APP_DIR / "box_events.json"        # last copy downloaded (or published)
+BUNDLED = app_config.RES_DIR / "box_events.json"      # shipped with the release, for the first start
+DEV_FILE = app_config.APP_DIR / "dev.json"            # the developer's token - only on their PC
+DRAFT_FILE = app_config.APP_DIR / "box_draft.json"    # scanned but not published yet
 MAX_BYTES = 2_000_000
 UA = {"User-Agent": "TACMonkey"}
 SHARD = re.compile(r"^(.+?)(?:'s|’s)? Soul Shard$")   # "Demi-fiend's Soul Shard": Demi-fiend
-PORTRAITS = farm.RES_DIR / "portraits"
+PORTRAITS = app_config.RES_DIR / "portraits"
 CODE = re.compile(r"[a-z0-9_]{1,40}")
 SCRIPT_ID = re.compile(r"[a-z0-9_]{1,60}")
 TEXT_KEY = re.compile(r"[a-z0-9_.]{1,80}")

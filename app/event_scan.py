@@ -16,12 +16,12 @@ quest, so a re-run skips what's done; --fresh starts over).
 import json
 import re
 import sys
-import threading
 import time
 
-import farm
+import app_config
+from mod_client import ModClient, Stop
 
-SCAN_FILE = farm.APP_DIR / "event_scan.json"
+SCAN_FILE = app_config.APP_DIR / "event_scan.json"
 
 # the mod shortens deep paths to their last parts, so match on short, telling pieces
 EVENT_LIST, QUEST_LIST = "ChapterList", "QuestList"
@@ -30,10 +30,6 @@ LIST_ENTRY = re.compile(r"ChapterList/contents/viewport/list/([^/]+)\(Clone\)")
 OUTSIDE = (0.12, 0.75)              # an empty spot: closes Quest Details
 # a name may hold a tag from the game's text: "Ais Wallenstein Soul Shard <br>"
 LOOT_RE = re.compile(r"[<,{]iname=([^,>]+),name=((?:[^,<>]|<[^>]*>)*),type=([^,>]+)")
-
-
-class Stop(Exception):
-    pass
 
 
 def clean(t):
@@ -72,52 +68,14 @@ def parse_loot(reply):
     return out
 
 
-class EventScanner:
+class EventScanner(ModClient):
     def __init__(self, log=print, stop=None, status=None):
-        self.log = log
-        self.stop = stop or threading.Event()
+        super().__init__(log, stop)
         self.status = status or (lambda text: None)
 
-    # ---------- mod ----------
-    def send(self, cmd, timeout=8.0):
-        for _ in range(6):
-            if self.stop.is_set():
-                raise Stop()
-            r = farm.mod_send(cmd, timeout=timeout, force=True)
-            if r is not None and not r.startswith("err timeout"):
-                return r
-            if r is not None and cmd.startswith(("tap", "scroll")):
-                self.sleep(1.5)
-                return "ok (late)"
-            self.sleep(1.0)
-        raise RuntimeError("TAC Auto Tap mod not answering - is the game running with the mod?")
-
-    def sleep(self, s):
-        if self.stop.wait(s):
-            raise Stop()
-
-    def tap(self, x, y):
-        return self.send(f"tap {x:.4f} {y:.4f}")
-
     def elements(self, usable=True):
-        for _ in range(3):
-            try:
-                els = json.loads(self.send("list", timeout=10))
-            except ValueError:
-                self.sleep(1.0)
-                continue
-            return [e for e in els if isinstance(e, dict) and "path" in e
-                    and (not usable or (e.get("top") and e.get("on")))]
-        raise RuntimeError("the mod's list came back unreadable")
-
-    def wait_for(self, fn, timeout=12.0, every=0.4):
-        end = time.time() + timeout
-        while time.time() < end:
-            v = fn()
-            if v:
-                return v
-            self.sleep(every)
-        return None
+        """Only what's on top and pressable, unless usable=False."""
+        return super().elements(usable)
 
     def find(self, part, els=None, text=None):
         for e in (els if els is not None else self.elements()):
@@ -141,7 +99,7 @@ class EventScanner:
         for _ in range(4):
             if not self.detail_open():
                 return
-            self.tap(*OUTSIDE)
+            self.tap(OUTSIDE)
             self.sleep(1.2)
         raise RuntimeError("Quest Details didn't close")
 
@@ -155,7 +113,7 @@ class EventScanner:
                 b = self.find(EVENT_SCREEN + QUEST_LIST + "/Bottom/back")
                 if not b:
                     raise RuntimeError("not on an event screen - open Quest > Event first")
-                self.tap(b["x"], b["y"])
+                self.tap((b["x"], b["y"]))
             self.sleep(2.0)
         raise RuntimeError("couldn't get back to the event list")
 
@@ -191,7 +149,7 @@ class EventScanner:
             self.scroll_list(EVENT_LIST, 1 - step / 10)
             e = self.visible_events().get(name)
             if e:
-                self.tap(e["x"], e["y"])
+                self.tap((e["x"], e["y"]))
                 if self.wait_for(self.on_quest_list, 10):
                     self.sleep(1.0)
                     return
@@ -243,7 +201,7 @@ class EventScanner:
             return None, "no magnifier on this row"
         opened = False
         for _ in range(3):
-            self.tap(info["x"], info["y"])
+            self.tap((info["x"], info["y"]))
             if self.wait_for(self.detail_open, 5):
                 opened = True
                 break

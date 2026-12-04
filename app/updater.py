@@ -16,7 +16,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-import farm
+import app_config
 
 # The repository is moving to a new owner. Tried in this order: the new address answers once the
 # move is done, the old one until then (and GitHub redirects it afterwards). Release files are
@@ -27,6 +27,7 @@ PAGE = f"https://github.com/{REPOS[-1]}/releases/latest"  # set to the one that 
 DOWNLOADS = tuple(f"https://github.com/{r}/releases/download/" for r in REPOS)
 SETUP_NAME = re.compile(r"^TACMonkey-Setup-[0-9][0-9A-Za-z.\-]*\.exe$")
 SUMS_NAME = "SHA256SUMS.txt"
+MANIFEST_NAME = "TACMonkey-manifest.json"   # {"version", "mod_version"} (1.8.3 and later)
 MAX_SETUP = 300_000_000  # refuse anything absurdly large
 HEADERS = {"User-Agent": "TACMonkey-Updater", "Accept": "application/vnd.github+json"}
 
@@ -45,7 +46,7 @@ def parse_version(text):
     return tuple(int(p) for p in m.group(1).split(".")) if m else None
 
 
-def newer(candidate, current=farm.VERSION):
+def newer(candidate, current=app_config.VERSION):
     a, b = parse_version(candidate), parse_version(current)
     if a is None or b is None:
         return False
@@ -69,7 +70,8 @@ def _get(url, timeout):
 def latest(timeout=8):
     """The latest release if it's newer than this app, else None.
 
-    Returns {"version", "page", "notes", "setup": {"name", "url", "size"}, "sums_url"}."""
+    Returns {"version", "page", "notes", "setup": {"name", "url", "size"}, "sums_url",
+    "mod_version"} - mod_version is None when the release doesn't say (before 1.8.3)."""
     global PAGE
     for repo in REPOS:
         try:
@@ -89,7 +91,7 @@ def latest(timeout=8):
     version = (rel.get("tag_name") or "").lstrip("v")
     if not newer(version):
         return None
-    setup = sums = None
+    setup = sums = manifest = None
     for a in rel.get("assets", []):
         name, url = a.get("name", ""), a.get("browser_download_url", "")
         if not url.startswith(DOWNLOADS):
@@ -98,6 +100,8 @@ def latest(timeout=8):
             setup = {"name": name, "url": url, "size": int(a.get("size") or 0)}
         elif name == SUMS_NAME:
             sums = url
+        elif name == MANIFEST_NAME:
+            manifest = url
     if not setup or not sums:
         raise UpdateError(f"Release {version} has no setup or checksum file attached.")
     if not 0 < setup["size"] <= MAX_SETUP:
@@ -106,7 +110,23 @@ def latest(timeout=8):
     if not page.startswith(tuple(f"https://github.com/{r}/" for r in REPOS)):
         page = PAGE
     return {"version": version, "page": page, "notes": (rel.get("body") or "").strip(),
-            "setup": setup, "sums_url": sums}
+            "setup": setup, "sums_url": sums, "mod_version": mod_version(manifest, timeout)}
+
+
+def mod_version(url, timeout):
+    """The mod version a release's manifest names, or None (no manifest, or unreadable)."""
+    if not url:
+        return None
+    try:
+        v = json.loads(_get(url, timeout)).get("mod_version")
+    except (UpdateError, NotThere, ValueError, AttributeError):
+        return None
+    return v if isinstance(v, str) and re.fullmatch(r"[0-9][0-9.]*", v) else None
+
+
+def mod_changes(info):
+    """Whether installing this release updates the in-game mod (True when it can't tell)."""
+    return info.get("mod_version") != app_config.MOD_VERSION
 
 
 def expected_hash(info, timeout=15):
@@ -177,5 +197,5 @@ def can_self_update():
 
 def launch(setup):
     """Start the setup in update mode. The caller then closes the app; the setup waits for it."""
-    subprocess.Popen([str(setup), "--update", "--app-dir", str(farm.APP_DIR),
+    subprocess.Popen([str(setup), "--update", "--app-dir", str(app_config.APP_DIR),
                       "--wait-pid", str(os.getpid())], close_fds=True)

@@ -8,27 +8,23 @@ import itertools
 import json
 import tempfile
 import threading
-import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
 from tkinter import messagebox
 
 import box_farm
-import farm
+import app_config
+import script_store
+import script_share
 import live_data
 import texts
 from texts import t
+from ui_theme import (
+    BG, PANEL, FIELD, FG, MUTED, DARK, GREEN, YELLOW, ORANGE, RED, GREY, BLUE, ACCENT_TEXT,
+    NAV_SEL, TILE, FONT)
 
-# set by farm_ui.pyw (use_theme) so the colours match the window
-BG = PANEL = FIELD = FG = MUTED = DARK = GREY = BLUE = GREEN = ORANGE = RED = YELLOW = ""
-ACCENT_TEXT = NAV_SEL = TILE = ""
-FONT = "Segoe UI"
 ARCHIVE_BG, ARCHIVE_FG = "#352f4f", "#c4b5fd"   # the Archive tags
-
-
-def use_theme(**colors):
-    globals().update(colors)
 
 
 def scroll_area(parent, bg):
@@ -591,11 +587,11 @@ class BoxTab:
                 report(f)
                 failed.append(title)
                 put(("log", f"{title}: given up ({e}) - going on with the next one", "warn"))
-                farm.log_error(f"{name}, {title}")
+                app_config.log_error(f"{name}, {title}")
                 used = f.leaves_used if f is not None else used
                 continue
             except Exception as e:
-                saved = farm.log_error(name)
+                saved = app_config.log_error(name)
                 put(("log", f"{name} error: {e!r}" + (f" (details saved in {saved})" if saved
                                                       else ""), "bad"))
                 report(f)
@@ -663,7 +659,7 @@ class VcrPage:
                     pause=self.genesis_pause, leaves=leaves,
                     status=lambda s: put(("gstatus", s))).run()
             except Exception as e:
-                saved = farm.log_error(name)
+                saved = app_config.log_error(name)
                 reason = f"{name}: {e}"
                 put(("log", reason + (f" (details saved in {saved})" if saved else ""), "bad"))
             put(("gdone", reason))
@@ -728,10 +724,10 @@ class ScriptOffers:
             try:
                 raw = live_data.fetch_script(sc)
                 folder = Path(tempfile.mkdtemp(prefix="tacmonkey-script-"))
-                path = folder / f"{sid}{farm.SHARE_EXT}"
+                path = folder / f"{sid}{script_share.SHARE_EXT}"
                 path.write_bytes(raw)
-                name, images, notes = farm.import_script(str(path), name=sc["name"])
-            except (live_data.LiveError, farm.ShareError, OSError) as e:
+                name, images, notes = script_share.import_script(str(path), name=sc["name"])
+            except (live_data.LiveError, script_share.ShareError, OSError) as e:
                 self.q.put(("log", f"Couldn't add the script {sc['name']}: {e}", "bad"))
                 return
 
@@ -866,7 +862,7 @@ class DevPage:
         grid.columnconfigure(1, weight=1)
         self.dev_script, self.dev_note = tk.StringVar(), tk.StringVar()
         self.label(grid, "Script", color=MUTED).grid(row=0, column=0, sticky="w")
-        self.dev_script_menu = tk.OptionMenu(grid, self.dev_script, *(farm.list_scripts() or [""]))
+        self.dev_script_menu = tk.OptionMenu(grid, self.dev_script, *(script_store.list_scripts() or [""]))
         self.style_menu(self.dev_script_menu)
         self.dev_script_menu.grid(row=0, column=1, sticky="ew", padx=6)
         self.label(grid, "What's new", color=MUTED).grid(row=1, column=0, sticky="w", pady=(6, 0))
@@ -1110,9 +1106,9 @@ class DevPage:
                                            else ""))
         self.dev_scripts_label.config(text="Pushed: " + (", ".join(
             f"{s['name']} (v{s['version']})" for s in live.get("scripts", {}).values()) or "none"))
-        self.set_menu(self.dev_script_menu, self.dev_script, farm.list_scripts())
-        if not self.dev_script.get() and farm.list_scripts():
-            self.dev_script.set(farm.list_scripts()[0])
+        self.set_menu(self.dev_script_menu, self.dev_script, script_store.list_scripts())
+        if not self.dev_script.get() and script_store.list_scripts():
+            self.dev_script.set(script_store.list_scripts()[0])
         self.dev_texts_label.config(text=f"{len(live.get('texts', {}))} of {len(texts.DEFAULTS)} "
                                          "texts changed from the built-in wording")
 
@@ -1274,11 +1270,11 @@ class DevPage:
             result, err = None, None
             try:
                 result = job()
-            except (live_data.LiveError, farm.ShareError, RuntimeError, OSError) as e:
+            except (live_data.LiveError, script_share.ShareError, RuntimeError, OSError) as e:
                 err = e   # expected: says what to do
             except Exception as e:
                 err = e
-                farm.log_error(what)   # here, while the traceback is at hand
+                app_config.log_error(what)   # here, while the traceback is at hand
 
             def finish():
                 self.dev_busy = False
@@ -1587,8 +1583,8 @@ class DevPage:
 
         def job():
             folder = Path(tempfile.mkdtemp(prefix="tacmonkey-push-"))
-            path = folder / f"{live_data.script_id(script)}{farm.SHARE_EXT}"
-            count, _renamed, missing = farm.export_script(script, str(path))
+            path = folder / f"{live_data.script_id(script)}{script_share.SHARE_EXT}"
+            count, _renamed, missing = script_share.export_script(script, str(path))
             if missing:
                 self.q.put(("log", f"  (left out, not on disk: {', '.join(missing)})", "warn"))
             return live_data.publish_script(token, script, note, path.read_bytes())

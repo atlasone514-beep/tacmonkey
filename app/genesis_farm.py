@@ -21,26 +21,24 @@ import re
 import sys
 import threading
 import time
-from pathlib import Path
 
-import farm
+import app_config
+import gamewin
+from mod_client import LAG_MAX, POLL, ModClient, Stop
 
-SHARDS_FILE = farm.RES_DIR / "genesis_shards.json"
-EXTRA_FILE = farm.RES_DIR / "genesis_extra.json"
+SHARDS_FILE = app_config.RES_DIR / "genesis_shards.json"
+EXTRA_FILE = app_config.RES_DIR / "genesis_extra.json"
 ALL_EXTRA = "ALL"            # the Ex farm's "every Extra stage" pick (a key in genesis_extra.json)
 AP_ITEM = "Alchemy Drops"   # exact row name; not "Alchemy Droplets" / event drops
 AP_PCS = 7                  # Alchemy Drops per refill unless the leaf settings say otherwise
 SKIPS = 3                   # skips per stage (the daily Hard attempts)
-# Grace period (built in): a slow game stretches every wait (up to LAG_MAX times), and a stage
-# that still gets stuck is given GRACE_WAIT s, then tried again - at most GRACE_TRIES per run.
-LAG_MAX = 3.0
-SLOW_REPLY = 1.5            # s: a mod reply slower than this is a sign the game is lagging
+# Grace period (built in): a slow game stretches every wait (up to mod_client.LAG_MAX times), and
+# a stage that still gets stuck is given GRACE_WAIT s, then tried again - at most GRACE_TRIES per run.
 GRACE_WAIT = 10             # s
 GRACE_TRIES = 3
-# Waits poll the game instead of sleeping a fixed time: a mod reply takes ~20 ms, so every wait
-# ends as soon as the screen has changed. SETTLE is a short pause after a screen change, for the
-# game's slide-in animation (a press during it can be ignored - the farms check and press again).
-POLL = 0.12
+# Waits poll the game (mod_client.POLL) instead of sleeping a fixed time. SETTLE is a short pause
+# after a screen change, for the game's slide-in animation (a press during it can be ignored - the
+# farms check and press again).
 SETTLE = 0.25
 RESULT_WAIT = 15            # s: after a skip's OK, how long the team screen may stay before its
                             # rewards screen shows (slow right after an AP refill)
@@ -68,10 +66,6 @@ def result_button(els, end):
     """A button of the skip's rewards screen (RaidResultWindow) whose path ends with end."""
     return next((e for e in els if "RaidResultWindow" in e["path"] and e["path"].endswith(end)),
                 None)
-
-
-class Stop(Exception):
-    pass
 
 
 class LeafLimit(Exception):
@@ -136,11 +130,10 @@ def plan(data, units, counts=None, solo=False):
 ELEMENTS = ("Fire", "Water", "Thunder", "Wind", "Light", "Dark")   # Ex drops "Fire Soul Shard" ...
 
 
-class GenesisFarm:
+class GenesisFarm(ModClient):
     def __init__(self, log=print, stop=None, mode="hard", pause=None, status=None, leaves=None,
                  on_shards=None, counter=None):
-        self.log = log
-        self.stop = stop or threading.Event()
+        super().__init__(log, stop)
         self.pause = pause or threading.Event()   # set = pause before the next stage
         self.status = status or (lambda text: None)
         self.mode = mode
@@ -150,7 +143,6 @@ class GenesisFarm:
         self.leaves = leaves or leaf_settings()
         self.leaves_used = 0
         self.leaves_left = None   # Alchemy Drops owned, as last read
-        self.lag = 1.0            # patience: waits are stretched this much (grows when slow)
         self.recoveries = 0       # stuck stages given a grace period this run
         self.gave = 0             # stages that gave shards this run
         self.misses = []          # (stage, why) for stages that gave none: the skip report
@@ -192,109 +184,7 @@ class GenesisFarm:
         self.say(f"Skip report: {self.gave} gave shards, {len(self.misses)} didn't - "
                  + "; ".join(f"{k} ({why})" for k, why in self.misses), "bad")
 
-    # ---------- talking to the mod ----------
-    def send(self, cmd, timeout=8.0):
-        """One mod command. "err timeout" means the game was busy (e.g. loading): a read is asked
-        again; a tap, click or scroll is already queued in the game, so it isn't sent twice."""
-        busy = False
-        for _ in range(8):
-            if self.stop.is_set():
-                raise Stop()
-            start = time.time()
-            r = farm.mod_send(cmd, timeout=timeout, force=True)
-            if r is None:
-                busy = farm.mod_error() == "slow"
-                if busy:
-                    self.note_speed(slow=True)
-                time.sleep(1)
-                continue
-            self.note_speed(slow=r.startswith("err timeout") or time.time() - start > SLOW_REPLY)
-            if r.startswith("err timeout"):
-                if cmd.startswith(("tap", "click", "scroll")):
-                    self.sleep(1.5)   # it runs when the game catches up
-                    return "ok (late - the game was busy)"
-                busy = True
-                self.sleep(1.5)
-                continue
-            return r
-        raise RuntimeError("the game isn't answering (busy, paused or frozen?)" if busy else
-                           "TAC Auto Tap mod not reachable - is the game running with the mod?")
-
-    def note_speed(self, slow):
-        """Grace period: each slow reply raises the patience a step; fast ones lower it slowly."""
-        before = self.lag
-        self.lag = min(LAG_MAX, self.lag + 0.5) if slow else max(1.0, self.lag - 0.02)
-        if before < 2.0 <= self.lag:
-            self.log("  The game is slow right now - waiting longer before calling anything stuck")
-
-    def tap(self, p):
-        return self.send(f"tap {p[0]:.4f} {p[1]:.4f}")
-
-    def probe(self, p):
-        return self.send(f"probe {p[0]:.4f} {p[1]:.4f}")
-
-    def inspect(self, p):
-        return self.send(f"inspect {p[0]:.4f} {p[1]:.4f}", timeout=10)
-
-    def elements(self):
-        """The mod's list of pressable things on screen (entries checked: path, x, y; text, top
-        and on default to empty / False)."""
-        r = ""
-        for _ in range(3):
-            r = self.send("list", timeout=10)
-            try:
-                els = json.loads(r)
-            except ValueError:
-                els = None
-            if isinstance(els, list):
-                out = []
-                for e in els:
-                    if isinstance(e, dict) and isinstance(e.get("path"), str) and \
-                            isinstance(e.get("x"), (int, float)) and isinstance(e.get("y"), (int, float)):
-                        out.append({**e, "text": str(e.get("text") or ""),
-                                    "top": bool(e.get("top")), "on": bool(e.get("on"))})
-                return out
-            self.sleep(1.0)
-        raise RuntimeError(f"the mod's list came back unreadable: {r[:60]!r}")
-
-    @staticmethod
-    def texts(reply):
-        return [t.replace("\xa0", " ").strip() for t in re.findall(r"text:([^,\]]*)", reply)]
-
-    def sleep(self, s):
-        if self.stop.wait(s):
-            raise Stop()
-
-    def wait_for(self, fn, timeout=12.0, every=POLL):
-        """fn() until it's truthy, for up to timeout s - stretched while the game is slow.
-        Asked often (a mod reply takes ~20 ms): the farm moves on as soon as the game has."""
-        end = time.time() + timeout * self.lag
-        while time.time() < end:
-            v = fn()
-            if v:
-                return v
-            self.sleep(every)
-        return None
-
-    def steady(self, match, timeout=4.0, hold=4):
-        """The on-screen element `match(e)` picks, once it has held still (same place and size)
-        for `hold` looks in a row, ~0.08 s apart - the game slides and scales buttons in, and a
-        press on a moving one can hit its neighbour - or None."""
-        seen = []
-
-        def still():
-            e = next((e for e in self.elements() if e["top"] and e["on"] and match(e)), None)
-            if not e:
-                seen.clear()
-                return None
-            box = (round(e["x"], 3), round(e["y"], 3), round(e.get("w") or 0, 3),
-                   round(e.get("h") or 0, 3))
-            if seen and seen[-1] != box:
-                seen.clear()
-            seen.append(box)
-            return e if len(seen) >= hold else None
-        return self.wait_for(still, timeout, every=0.08)
-
+    # ---------- waiting on the screen ----------
     def settled(self, timeout=4.0, hold=0.3):
         """Wait until nothing on screen has moved, appeared or changed state for `hold` s (a
         screen loads its buttons in waves, and ignores presses until it's done). The elements
@@ -403,7 +293,7 @@ class GenesisFarm:
     def dismiss_popup(self, els=None):
         """Press the safe button of a known popup (farm.KNOWN_POPUPS: the Peddler Shop's View
         Later, the Vision Clear Reward's OK ...) if one is showing. True if it was."""
-        hit = farm.known_popup(els if els is not None else self.elements())
+        hit = gamewin.known_popup(els if els is not None else self.elements())
         if not hit:
             return False
         name, answer, btn = hit
@@ -418,7 +308,7 @@ class GenesisFarm:
     def close_popups(self):
         for _ in range(4):
             here = self.probe(OUTSIDE)
-            if any(obj in here for _, obj, _, _ in farm.KNOWN_POPUPS):
+            if any(obj in here for _, obj, _, _ in gamewin.KNOWN_POPUPS):
                 if not self.dismiss_popup():
                     return
                 continue
@@ -639,7 +529,7 @@ class GenesisFarm:
         els = [e for e in self.elements() if e["top"]]
         paths = " ".join(e["path"] for e in els)
         alltext = " ".join(e["text"] for e in els).replace("\xa0", " ")
-        if any(obj in paths for _, obj, _, _ in farm.KNOWN_POPUPS):
+        if any(obj in paths for _, obj, _, _ in gamewin.KNOWN_POPUPS):
             return "popup", els
         if "RaidResultWindow" in paths:
             return "result", els
@@ -866,7 +756,7 @@ class GenesisFarm:
         self.recoveries += 1
         err = str(err)
         err = err[len(key) + 2:] if err.startswith(f"{key}: ") else err
-        farm.log_error(f"{self.label} Genesis farm, {key} (grace period {self.recoveries})")
+        app_config.log_error(f"{self.label} Genesis farm, {key} (grace period {self.recoveries})")
         if self.recoveries > GRACE_TRIES:
             self.miss(key, "stuck",
                       f"  {key}: {err} - still stuck after {GRACE_TRIES} grace periods this run")

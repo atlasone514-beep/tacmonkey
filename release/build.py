@@ -73,12 +73,12 @@ def main():
     game = os.environ.get("TAC_GAME")
     if not game or not (Path(game) / "BepInEx" / "core").is_dir():
         sys.exit("Set TAC_GAME to the game folder (with BepInEx be.793 installed).")
-    version = read_version(REPO / "app" / "farm.py", r'(?m)^VERSION = "([^"]+)"')
+    version = read_version(REPO / "app" / "app_config.py", r'(?m)^VERSION = "([^"]+)"')
     mod_version = read_version(REPO / "mod" / "TACAutoTap" / "Plugin.cs",
                                r'Version = "([^"]+)"')
-    app_mod = read_version(REPO / "app" / "farm.py", r'MOD_VERSION = "([^"]+)"')
+    app_mod = read_version(REPO / "app" / "app_config.py", r'MOD_VERSION = "([^"]+)"')
     if app_mod != mod_version:
-        sys.exit(f"app/farm.py MOD_VERSION is {app_mod} but the mod is {mod_version} - set them "
+        sys.exit(f"app/app_config.py MOD_VERSION is {app_mod} but the mod is {mod_version} - set them "
                  "the same, so the app's mod check matches what this setup installs.")
     dotnet = os.environ.get("DOTNET") or shutil.which("dotnet")
     if not dotnet and not os.environ.get("TAC_MOD_DLL"):
@@ -131,6 +131,9 @@ def main():
                *(["--add-data", f"{live};."] if live.exists() else []),   # box events at release
                REPO / "app" / "farm_ui.pyw"])
     app = BUILD / "app" / "TACMonkey"
+    # OpenCV's FFmpeg library is only for reading and writing video, which the app never does
+    for f in app.glob("_internal/cv2/opencv_videoio_ffmpeg*.dll"):
+        f.unlink()
     with zipfile.ZipFile(PAYLOAD / "app.zip", "w", zipfile.ZIP_DEFLATED) as z:
         for f in sorted(app.rglob("*")):
             if f.is_file():
@@ -147,6 +150,9 @@ def main():
     exe = BUILD / "dist" / f"{name}.exe"
     shutil.copy2(PAYLOAD / "NOTICE.txt", BUILD / "dist" / "NOTICE.txt")
     (BUILD / "dist" / "SHA256SUMS.txt").write_text(f"{sha256(exe)}  {exe.name}\n", encoding="utf-8")
+    # the app's update check reads it: no "close the game" when the mod stays the same
+    (BUILD / "dist" / "TACMonkey-manifest.json").write_text(json.dumps(
+        {"version": version, "mod_version": mod_version}), encoding="utf-8")
     print(f"\nBuilt {exe} ({exe.stat().st_size / 1e6:.1f} MB)\nSHA-256 {sha256(exe)}")
 
 
