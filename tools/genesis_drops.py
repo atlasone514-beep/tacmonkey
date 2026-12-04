@@ -24,7 +24,7 @@ import numpy as np
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "app"))
-import farm  # noqa: E402
+import gamewin  # noqa: E402
 
 OUT = REPO / "data" / "genesis"   # results.json + one loot screenshot per stage
 EXTRA = "--extra" in sys.argv
@@ -53,7 +53,7 @@ def log(msg):
 
 def send(cmd, timeout=6.0):
     for _ in range(3):
-        r = farm.mod_send(cmd, timeout=timeout, force=True)
+        r = gamewin.mod_send(cmd, timeout=timeout, force=True)
         if r is not None:
             return r
         time.sleep(1)
@@ -201,12 +201,12 @@ def read_loot():
 
 def loot_strip():
     """Screenshot the Loot row at its left, middle and right, stacked into one picture."""
-    hwnd, region = farm.find_window()
+    hwnd, region = gamewin.find_window()
     parts = []
     for v in (0, 0.5, 1):
         send(f"scroll {LOOT[0]} {LOOT[1]} {v}")
         time.sleep(0.7)
-        f = farm.capture(hwnd, region)
+        f = gamewin.capture(hwnd, region)
         if f is None:
             continue
         h, w = f.shape[:2]

@@ -32,7 +32,7 @@ If the game has a different mod version than the app expects, the log says so.
 
 | Folder | What's in it |
 |---|---|
-| `app/` | The farm (`farm.py`), its window (`farm_ui.pyw`, with `farm_ui_box.py`), the Genesis / Ex Genesis farm (`genesis_farm.py`), the box event farm (`box_farm.py`), the event scanner (`event_scan.py`), live data (`live_data.py`, `texts.py`) and unit portraits (`portraits/`) |
+| `app/` | The story farm (`farm.py`, with `app_config.py` for the version and folders, `gamewin.py` for the game window and the mod connection, `script_store.py` / `script_share.py` / `flow_data.py` for scripts, `vision.py` for finding buttons and `item_goal.py`), its window (`farm_ui.pyw`, with `farm_ui_box.py`), the Genesis / Ex Genesis farm (`genesis_farm.py`), the box event farm (`box_farm.py`), the event scanner (`event_scan.py`), the shared mod client (`mod_client.py`), live data (`live_data.py`, `texts.py`) and unit portraits (`portraits/`) |
 | `data/live/` | What the Dev page publishes: box events, pushed scripts and changed wording (every TACMonkey downloads it) |
 | `mod/TACAutoTap/` | BepInEx 6 IL2CPP plugin: presses UI buttons from inside the game over 127.0.0.1:47613 |
 | `tools/` | `modtest.py` (talk to the mod by hand), Genesis loot reader (`--extra` for Extra stages) and reports, and the BepInEx loader patcher |
@@ -131,7 +131,7 @@ script keeps running as before, and a backup zip of `buttons/` and `scripts/` is
 **Known popups:** when the mod is running, the farm and the Genesis farm answer these by
 themselves: the Peddler Shop (**View Later**), the Vision Clear Reward (**OK**) and the
 monthly Login Bonus (**Close**; its free **Receive** is left for you). The list is
-`KNOWN_POPUPS` in `farm.py`: each popup is found by its object's name in the mod's list and
+`KNOWN_POPUPS` in `gamewin.py`: each popup is found by its object's name in the mod's list and
 answered with one safe button. Buttons that spend gems or open a shop are never added.
 
 **Every script:** for other popups that can show up in any script (or the Peddler Shop without
@@ -309,13 +309,15 @@ pip install pyinstaller
 python release/build.py
 ```
 
-Output: `build/dist/TACMonkey-Setup-<version>.exe`, `SHA256SUMS.txt` and `NOTICE.txt`.
-Bump `VERSION` in `app/farm.py` first. If the mod changed, bump its `Version` in `Plugin.cs` and
-set `MOD_VERSION` in `app/farm.py` to match (the build stops if they differ).
+Output: `build/dist/TACMonkey-Setup-<version>.exe`, `SHA256SUMS.txt`, `NOTICE.txt` and
+`TACMonkey-manifest.json`.
+Bump `VERSION` in `app/app_config.py` first. If the mod changed, bump its `Version` in `Plugin.cs` and
+set `MOD_VERSION` in `app/app_config.py` to match (the build stops if they differ).
 
-Publish with a `v<version>` tag and attach all three files. The app's update check needs the
-setup exe and `SHA256SUMS.txt` on the release:
+Publish with a `v<version>` tag and attach all four files. The app's update check needs the
+setup exe and `SHA256SUMS.txt` on the release; with `TACMonkey-manifest.json` it also knows
+whether the mod changes (if not, it doesn't ask to close the game):
 
 ```
-gh release create v<version> build/dist/TACMonkey-Setup-<version>.exe build/dist/SHA256SUMS.txt build/dist/NOTICE.txt
+gh release create v<version> build/dist/TACMonkey-Setup-<version>.exe build/dist/SHA256SUMS.txt build/dist/NOTICE.txt build/dist/TACMonkey-manifest.json
 ```

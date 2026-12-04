@@ -12,21 +12,15 @@ import tkinter as tk
 
 import box_farm
 import daily_farm
-import farm
+import app_config
 from farm_ui_box import scroll_area
 from daily_farm import builtin_specs, custom_spec
 from party import KEEP
 from texts import t
+from ui_theme import BG, PANEL, FIELD, FG, MUTED, GREEN, GREY, ACCENT_TEXT, NAV_SEL, FONT
 
-BG = PANEL = FIELD = FG = MUTED = DARK = GREY = BLUE = GREEN = ORANGE = RED = YELLOW = ""
-ACCENT_TEXT = NAV_SEL = TILE = ""
-FONT = "Segoe UI"
 EVENT_BG, EVENT_FG = "#3a2b1a", "#e8b33c"   # the "Event" tags
 MINE_BG, MINE_FG = "#1d3857", "#8cc2ff"     # the user's own stages
-
-
-def use_theme(**colors):
-    globals().update(colors)
 
 
 def fmt_wait(secs):
@@ -394,7 +388,7 @@ class DailyPage:
             try:
                 reason = work()
             except Exception as e:
-                saved = farm.log_error(name)
+                saved = app_config.log_error(name)
                 reason = f"{name}: {e}"
                 put(("log", reason + (f" (details saved in {saved})" if saved else ""), "bad"))
             put(("gdone", reason))
@@ -438,4 +432,4 @@ class DailyPage:
                    key="party.vcr_help").pack(side="left", padx=(8, 0))
 
 
-__all__ = ["DailyPage", "use_theme"]
+__all__ = ["DailyPage"]

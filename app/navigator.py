@@ -11,13 +11,12 @@ can be stopped anywhere, or the game left on any menu, and the next job still fi
 Nothing is bought, claimed or started: only Back and menu buttons are pressed.
 """
 import json
-import re
 import time
 
-import farm
+import app_config
 
-MAP_FILES = (farm.RES_DIR / "screen_map.json",
-             farm.RES_DIR.parent / "data" / "screen_map.json")   # run from source
+MAP_FILES = (app_config.RES_DIR / "screen_map.json",
+             app_config.RES_DIR.parent / "data" / "screen_map.json")   # run from source
 
 # the screens the farms need, on top of what the menu walk recorded; "parent" is the screen
 # its Back goes to. Steps are path ends to press ("@x,y" = a spot, for screens without names).

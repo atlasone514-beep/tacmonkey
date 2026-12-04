@@ -13,22 +13,20 @@ is read before anything is pressed, so quests played by hand count too and nothi
 """
 import datetime
 import json
-import re
 import time
 
-import farm
+import app_config
 import genesis_farm
 import live_data
-import event_scan
 import map_scan
 from event_scan import EventScanner, clean, parse_quest_text, QUEST_LIST, EVENT_SCREEN
 
-DONE_FILE = farm.APP_DIR / "box_done.json"
+DONE_FILE = app_config.APP_DIR / "box_done.json"
 # {event id: its name in the Event Archives}: the scanned list that ships with TACMonkey
 # (data/archive_names.json), and names this PC found by id since (an archive event added later)
-TABLE_FILES = (farm.RES_DIR / "archive_names.json",
-               farm.RES_DIR.parent / "data" / "archive_names.json")   # run from source
-NAMES_FILE = farm.APP_DIR / "archive_names_found.json"
+TABLE_FILES = (app_config.RES_DIR / "archive_names.json",
+               app_config.RES_DIR.parent / "data" / "archive_names.json")   # run from source
+NAMES_FILE = app_config.APP_DIR / "archive_names_found.json"
 
 
 def _names(path, key=None):
@@ -394,7 +392,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
             self.log(f"Box farm finished. {self.shard_summary()}")
             self.skip_report()
             return "Finished."
-        except (genesis_farm.Stop, event_scan.Stop):
+        except genesis_farm.Stop:
             self.log(f"Box farm stopped. {self.shard_summary()}")
             self.skip_report()
             return "Stopped."

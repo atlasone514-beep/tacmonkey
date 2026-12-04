@@ -110,6 +110,18 @@ def has_bepinex(game):
         (game / "winhttp.dll").is_file()
 
 
+def mod_current(game):
+    """The game already has this release's mod, BepInEx and the loader fix: an update needn't
+    touch the game (so it can stay open)."""
+    # by the version this setup recorded: each build of the mod differs byte for byte
+    try:
+        return has_bepinex(game) and (game / PLUGIN).is_file() and \
+            read_record(game).get("mod_version") == M["mod_version"] and \
+            sha256(game / GENERATOR) == M["generator"]["patched_sha256"]
+    except OSError:
+        return False
+
+
 def read_record(game):
     try:
         return json.loads((game / RECORD).read_text(encoding="utf-8"))
@@ -307,16 +319,22 @@ class Setup:
 
         ttk.Label(root, text=f"TACMonkey {M['version']}", font=("Segoe UI", 15, "bold")).pack(
             anchor="w", pady=(12, 0), **pad)
-        intro = ("Updates TACMonkey and its in-game mod. Your buttons, scripts and settings stay. "
+        app_dir = Path(opts.app_dir) if opts.app_dir else \
+            Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "TACMonkey"
+        game_dir = last_game(app_dir) or find_game()
+        # an update whose mod is already in the game leaves the game alone
+        self.mod_ok = bool(self.update and game_dir and mod_current(Path(game_dir)))
+        intro = (f"Updates TACMonkey. Your buttons, scripts and settings stay. The in-game mod "
+                 f"is already {M['mod_version']}, so the game can stay open."
+                 if self.mod_ok else
+                 "Updates TACMonkey and its in-game mod. Your buttons, scripts and settings stay. "
                  "Close the game before updating, or untick the mod to update only the app."
                  if self.update else
                  "Installs the farm app and the in-game mod that presses buttons without your "
                  "mouse. Close the game before installing.")
         ttk.Label(root, text=intro, wraplength=wrap).pack(anchor="w", pady=(2, 10), **pad)
 
-        app_dir = Path(opts.app_dir) if opts.app_dir else \
-            Path(os.environ.get("LOCALAPPDATA", Path.home())) / "Programs" / "TACMonkey"
-        self.game = tk.StringVar(value=str(last_game(app_dir) or find_game() or ""))
+        self.game = tk.StringVar(value=str(game_dir or ""))
         self.app_dir = tk.StringVar(value=str(app_dir))
         self.folder_row("Game folder (has TagaReconstruction.exe)", self.game, self.pick_game)
         self.game_note = ttk.Label(root, text="", foreground="#a33")
@@ -368,7 +386,8 @@ class Setup:
         self.game.trace_add("write", lambda *_: self.refresh())
         if self.game.get() and has_bepinex(Path(self.game.get())):
             self.bep.set("have")
-        elif self.update:  # no mod set up here before: an update only touches the app
+        if self.mod_ok or (self.update and self.bep.get() != "have"):
+            # mod already current, or none set up here before: an update only touches the app
             self.do_mod.set(False)
         self.refresh()
         self.fit()
