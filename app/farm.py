@@ -84,7 +84,7 @@ from script_store import (
     is_start_step, list_scripts, priority_order, split_markers, step_map, step_options,
     used_actions)
 from item_goal import (
-    GOAL_GAP, GOAL_POLL, goal_template, load_goal, read_drop, results_drops, set_goal)
+    GoalWatch, goal_template, load_goals)
 from vision import find_button, load_templates, match, score_and_colour
 from flow_data import (
     FlowRecorder, PRESS_AS_WAIT, describe_target, load_spots, press_point, press_targets,
@@ -135,9 +135,10 @@ def check(script=None):
                         "here, so the farm uses the game's own")
     every = every_script_templates(script)
     scores = [(name, *score_and_colour(frame, tpl, ref)) for name, tpl, ref in templates + every]
-    goal = load_goal(script)
-    if goal and goal["img"] is not None:
-        scores.append(("item goal", *score_and_colour(frame, goal_template(goal), goal["ref"])))
+    for goal in load_goals(script):
+        if goal["img"] is not None:
+            scores.append((f"goal {goal['name'] or goal['id']}"[:16],
+                           *score_and_colour(frame, goal_template(goal), goal["ref"])))
     groups = {**every_script_groups(every),
               **group_templates(templates, priority_order(script), step_map(script))}
     opts = step_options(script)
@@ -248,23 +249,9 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             log("WARNING: " + mod_mismatch(status))
     else:
         log("TAC Auto Tap mod not running - using touch taps.")
-    goal = load_goal(script)
-    goal_tpl, goal_name, goal_last, goal_drops = None, None, 0.0, 0
-    goal_poll, goal_read, goal_absent = 0.0, False, False   # name mode: last look; this
-    # results screen read / said "not in the drops"
-    goal_on = bool(goal and goal["count"] and (goal["img"] is not None
-                                               or (status and goal["name"])))
-    if goal_on:
-        goal_name = goal["name"]
-        if goal["img"] is not None:
-            goal_tpl = [("goal item", goal_template(goal), goal["ref"])]
-        log(f"Item goal: stop at {goal['count']} {goal_name or '(the goal item)'}" +
-            (" owned (found by name in each run's drops)." if status and goal_name else
-             " owned." if status else
-             " drops - the mod isn't running, so it counts drops instead of reading Owned."))
-    elif goal and goal["count"] and goal["name"]:
-        log(f"Item goal ({goal['name']}) is off: without the mod it needs the item's picture "
-            "(Picture... on the Item row).")
+    goals = GoalWatch(script, status, say, find_button, on_goal)
+    for line in goals.describe():
+        log(line)
     refill = None  # the AP refill action, if this script uses it
     if AP_REFILL in used_actions(script):
         import genesis_farm  # its refill routine (imported here: it imports this file)
@@ -412,61 +399,10 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 show("Running")
                 continue
 
-        if goal_on:   # results screen: read the goal item before tapping on
-            res, read = False, False   # res: (name, got, owned), None = not in the drops
-            if status and goal_name:   # by name, in the drop list the mod reads
-                if time.time() - goal_poll >= GOAL_POLL:
-                    goal_poll = time.time()
-                    drops = results_drops()
-                    if drops:   # a drop list with named entries is showing
-                        if time.time() - goal_last > GOAL_GAP:   # a new results screen
-                            goal_read, goal_absent = False, False
-                        goal_last = time.time()
-                        if not goal_read:
-                            hit = next((d for d in drops if d["name"] == goal_name), None)
-                            if hit:
-                                res, read, goal_read = (hit["name"], hit["got"], hit["owned"]), \
-                                    True, True
-                            elif not goal_absent:   # (looked at again while it's showing:
-                                res, read, goal_absent = None, True, True   # still filling)
-            elif goal_tpl:   # by picture
-                ghit = find_button(frame, goal_tpl, False)
-                if ghit:
-                    fresh = time.time() - goal_last > GOAL_GAP
-                    goal_last = time.time()
-                    if fresh:   # (read: once it has the name it goes by name, not this screen again)
-                        read, goal_read, goal_absent = True, True, True
-                        res = (read_drop(ghit[2] / region[2], ghit[3] / region[3], goal_name)
-                               if status else (None, None, None))
-            if read:
-                if res is None:   # not in this run's drops (or a look-alike icon)
-                    name = got = owned = None
-                else:
-                    name, got, owned = res
-                if name and name != goal_name:
-                    goal_name = name
-                    set_goal(script, name=name)
-                label = goal_name or "goal item"
-                xn = f" x{got}" if got else ""
-                if res is None:
-                    say(f"Item goal: no {label} in this run's drops")
-                    done = False
-                elif owned is not None:
-                    say(f"Item goal: {label}{xn} (owned {owned} / {goal['count']})")
-                    set_goal(script, owned=owned, got=got, seen=time.time())
-                    if on_goal:
-                        on_goal()
-                    done = owned >= goal["count"]
-                else:
-                    goal_drops += 1
-                    say(f"Item goal: {label} dropped{xn} ({goal_drops} / {goal['count']} "
-                        "drops)")
-                    done = goal_drops >= goal["count"]
-                if done:
-                    reason = (f"Reached {goal['count']} {label}" +
-                              (f" (owned {owned})" if owned is not None else " drops") +
-                              " - stopped on the results screen.")
-                    break
+        if goals.on():   # results screen: read the goal items before tapping on
+            reason = goals.look(frame, region)
+            if reason:
+                break
 
         back = act_finished(frame, groups, markers, quest_steps)
         if back and time.time() - last_click.get(BACK_MARKER, 0) >= CLICK_COOLDOWN:

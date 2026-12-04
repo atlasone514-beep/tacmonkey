@@ -21,7 +21,9 @@ from genesis_farm import LeafLimit, Stop
 from party import KEEP
 from vcr_farm import VcrFarm, GO_END, RETRY_END, EMPTY
 
-# (chapter id, list, name in the game, Japanese banner name, AP, per day) - read 2026-11-30
+# (chapter id, list, name in the game, Japanese banner name, AP, per day) - read 2026-11-30;
+# per day is only used until the game's row is read, and the row's "[N/Day]" always wins
+# (Treasure Chamber: reported as 3/day on 2026-12-04; this account's row says [1/Day])
 STAGES = (
     ("quest_ev_rune_personal_get_mon_01", "daily", "Seal Named Material Acquisition Quest",
      "刻印銘名 素材獲得クエスト", 10, 1),
@@ -77,7 +79,8 @@ def parse_row(text):
     "3 | / | Available | 0 | 1 | [1/Day] | Name | 10". The limit is taken from "[N/Day]"; "used"
     is the number after "Available". When that number is missing (it repeated one shown before),
     it's one of the earlier numbers - the highest that fits (never more than the limit), so a
-    stage is only ever taken as done, never run past its limit."""
+    stage is only ever taken as done, never run past its limit. A row without "[N/Day]" takes
+    its limit from "Available x/y" when both numbers are there."""
     parts = [event_scan.clean(p) for p in text.split("|")]
     out = {}
     lim = next((m for m in (re.match(r"\[(\d+)/Day", p) for p in parts) if m), None)
@@ -103,6 +106,8 @@ def parse_row(text):
     if n is None:
         if after:
             out["used"] = after[0]
+        if len(after) >= 2 and after[1] > 0:
+            out["limit"] = after[1]
         return out
     if len(after) >= 2:
         out["used"] = after[0]
@@ -140,6 +145,7 @@ class DailyFarm(VcrFarm):
         self.counts = {}
         self.done_runs = 0
         self.result_buttons_logged = False
+        self.party_stage = None   # the last stage seen with a party button
 
     # ---------- lists and stages ----------
     def on_chapter_list(self):
@@ -274,12 +280,18 @@ class DailyFarm(VcrFarm):
                  + (f" ({used}/{limit} done" if limit else " (no daily limit")
                  + f", {ap} AP each)")
         self.press(row, name)
+        self.fixed_noted = False
         if not self.wait_for(lambda: self.state()[0] == "team", 10):
-            raise RuntimeError(f"{name}: its team screen didn't open (out of attempts?)")
-        if self.first_party is None:
-            self.first_party = self.party_now()
-        if not self.parties:
-            self.read_parties()
+            # a popup over the way (Peddler Shop, Level Up, a notice): close it, look again
+            self.close_popups()
+            if not self.wait_for(lambda: self.state()[0] == "team", 6):
+                raise RuntimeError(f"{name}: its team screen didn't open (out of attempts?)")
+        if self.party_button():   # none: a fixed party (Road to the Top)
+            self.party_stage = spec   # where the party can be put back at the end
+            if self.first_party is None:
+                self.first_party = self.party_now()
+            if not self.parties:
+                self.read_parties()
         self.play(name, left, spec.get("party"))
         if limit:
             self.counts[spec["key"]] = (limit, limit)
@@ -316,6 +328,8 @@ class DailyFarm(VcrFarm):
             elif state == "shop":
                 self.press_end(els, "/btn_cancel", "View Later")
                 self.sleep(1.0)
+            elif state == "popup":
+                self.dismiss_popup(els)
             elif state == "result":
                 if read_at != since:
                     read_at = since
@@ -332,7 +346,7 @@ class DailyFarm(VcrFarm):
             else:
                 if stuck_for > 20 and not nudged:
                     nudged = True
-                    self.tap(EMPTY)
+                    self.nudge()
                 self.sleep(1.0)
 
     def leave_result(self, els):
@@ -343,6 +357,8 @@ class DailyFarm(VcrFarm):
                      for e in els if e["on"] and not e["path"].startswith("SRPG_MAINMENU")]
             self.log("  (result screen buttons: " + ", ".join(names[:12]) + ")", )
         for _ in range(4):
+            if self.dismiss_popup(els):   # e.g. Vision Clear Reward over the result screen
+                els = self.state()[1]
             btn = next((e for e in els if e["on"] and e["path"].endswith(LEAVE_ENDS)
                         and not e["path"].endswith(RETRY_END)), None)
             btn = btn or next((e for e in els if e["on"] and event_scan.clean(e["text"]) in
@@ -351,7 +367,8 @@ class DailyFarm(VcrFarm):
                 self.press(btn, "leave the result")
             else:
                 self.tap(EMPTY)
-            if self.wait_for(lambda: self.state()[0] not in ("result", "missions", "expskip"), 6):
+            if self.wait_for(lambda: self.state()[0] not in ("result", "missions", "expskip",
+                                                            "popup"), 6):
                 break
             els = self.state()[1]
         # whatever came up (the stage list, a popup, home): open_stage finds its way from there
@@ -415,11 +432,12 @@ class DailyFarm(VcrFarm):
     def put_party_back(self):
         """The party is shared by every stage: open the last stage's team screen and pick the
         one the game had at the start, then back out. A used-up stage still opens its team
-        screen, just without Go (seen 2026-11-30), so the last stage always works."""
-        spec = self.rows[-1]
+        screen, just without Go (seen 2026-11-30), so the last stage always works - the last
+        one with a party button (a fixed-party stage has none)."""
+        spec = self.party_stage or self.rows[-1]
         row = self.open_stage(spec)
         self.press(row, spec["name"])
-        if not self.wait_for(lambda: self.team_el() is not None, 8):
+        if not self.wait_for(lambda: self.party_button() is not None, 8):
             self.log("  (couldn't open a team screen to put the party back)")
             self.close_popups()
             return
