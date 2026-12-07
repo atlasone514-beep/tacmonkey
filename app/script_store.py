@@ -298,28 +298,42 @@ def set_used(script, button_id, on):
         set_priority_order(script, before + added)
 
 
-def counter_names(script=None, templates=None):
-    """Images whose tap counts as one finished run: the script's own pick (script.json "count"),
-    or by default every used image numbered COUNT_BUTTON (09_endquest, 09_tryagain)."""
+def counter_step(script=None):
+    """The step whose press counts one run when the mod isn't running (1.9: one setting per
+    script, script.json "count_step"), or None. Before 1.9 each picture had its own "Counts as
+    a run" tick (script.json "count": picture names): those give the step until it's picked."""
     settings = script_settings(script)
-    if "count" in settings:
-        count = settings["count"]
-        return {n for n in count if isinstance(n, str)} if isinstance(count, list) else set()
+    if "count_step" in settings:
+        return settings["count_step"] or None
+    steps = step_map(script)
+    old = settings.get("count")
+    if isinstance(old, list):
+        keys = [group_key(n, steps) for n in old if isinstance(n, str)]
+        return keys[0] if keys else None
+    names = [i.split("/", 1)[1] for i in used_ids(script) if i not in ACTIONS]
+    return next((COUNT_BUTTON for n in names if group_key(n, steps) == COUNT_BUTTON), None)
+
+
+def set_counter_step(script, key):
+    """Pick the counter step (None: runs aren't counted without the mod). The old per-picture
+    ticks are dropped, so the two can't disagree."""
+    settings = script_settings(script)
+    settings["count_step"] = key or ""
+    settings.pop("count", None)
+    _write_settings(script, settings)
+
+
+def counter_names(script=None, templates=None):
+    """The pictures of the counter step (counter_step): a press of one counts a run."""
+    key = counter_step(script)
+    if not key:
+        return set()
     if templates is not None:
         names = [name for name, _, _ in templates]
     else:  # from the picks, not load_templates(): that stops on a script with nothing picked
         names = [i.split("/", 1)[1] for i in used_ids(script) if i not in ACTIONS]
     steps = step_map(script)
-    return {name for name in names if group_key(name, steps) == COUNT_BUTTON}
-
-
-def set_counter(script, name, on):
-    """Make one image count as a run (or stop counting) for this script only."""
-    names = counter_names(script)
-    names = names | {name} if on else names - {name}
-    settings = script_settings(script)
-    settings["count"] = sorted(names)
-    _write_settings(script, settings)
+    return {name for name in names if group_key(name, steps) == key}
 
 
 # Buttons pressed in every script, e.g. "View Later" on the Peddler Shop popup that can show

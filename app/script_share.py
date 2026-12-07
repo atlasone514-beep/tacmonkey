@@ -370,7 +370,10 @@ def tidy_buttons():
                 if k in groups and (v or k in (settings.get("options") or {}))}
         settings["use"] = sorted(new_id(i) for i in used)
         settings.pop("off", None)
-        settings["count"] = sorted(name_map.get(n, n) for n in counter_names(script))
+        if "count_step" in settings:
+            settings["count_step"] = key_map.get(settings["count_step"], settings["count_step"])
+        else:
+            settings["count"] = sorted(name_map.get(n, n) for n in counter_names(script))
         if new_steps:
             settings["steps"] = dict(sorted(new_steps.items()))
         else:

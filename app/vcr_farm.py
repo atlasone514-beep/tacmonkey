@@ -26,6 +26,7 @@ EMPTY = (0.5, 0.95)                   # empty space under the missions panel / b
 MEMENTO_Y = (0.525, 0.51, 0.54)
 MEMENTO_X = (0.220, 0.332, 0.444, 0.557, 0.669, 0.781)
 PERCENT = re.compile(r"^(\d{1,4}(?:\.\d+)?)\s*%?$")
+CONFIRM_AFTER_GO = 15  # s after Go in which a Cancel / Confirm dialog is the open-slots one
 STUCK = 180          # s on one screen (not the battle) before the farm gives up
 BATTLE_MAX = 30 * 60  # s a single battle may take
 
@@ -39,12 +40,13 @@ class VcrFarm(PartyMixin, GenesisFarm):
         self.parties, self.first_party, self.on_parties = list(parties), None, on_parties
         self.counter = None
         self.use_leaves = use_leaves
+        self.go_at = 0.0              # when the farm last pressed Go (for the open-slots dialog)
         self.runs = 0
 
     # ---------- what's on screen ----------
     def state(self):
-        """(name, top elements): apwindow, shop, popup, missions, expskip, result, team, battle,
-        other. popup: a known popup (gamewin.KNOWN_POPUPS - Vision Clear Reward, Level Up ...)
+        """(name, top elements): apwindow, shop, popup, confirm, missions, expskip, result, team,
+        battle, other. confirm: the open-slots dialog just after our Go. popup: a known popup (gamewin.KNOWN_POPUPS - Vision Clear Reward, Level Up ...)
         over whatever screen; it's checked before the result screen, whose Try Again! still
         reads as pressable under it."""
         every = self.elements()
@@ -58,6 +60,8 @@ class VcrFarm(PartyMixin, GenesisFarm):
             return "shop", els
         if gamewin.known_popup(every):
             return "popup", every
+        if time.time() - self.go_at < CONFIRM_AFTER_GO and gamewin.team_confirm(every):
+            return "confirm", every
         if ends(MISSIONS_END):
             return "missions", els
         if ends(EXPSKIP_END):
@@ -98,6 +102,18 @@ class VcrFarm(PartyMixin, GenesisFarm):
     def press_end(self, els, end, what):
         btn = next((e for e in els if e["on"] and e["path"].endswith(end)), None)
         self.press(btn, what)
+        if end == GO_END:
+            self.go_at = time.time()
+
+    def confirm_open_slots(self, els):
+        """"There's one or more open slots in your party. Start anyway?" right after our Go
+        (a fixed party with empty slots, like Road to the Top's): Confirm."""
+        btn = gamewin.team_confirm(els)
+        if btn:
+            self.press(btn, "Confirm")
+            self.log("  Open slots in the party - Confirm (start anyway)")
+            self.go_at = 0.0
+            self.gone(btn, 3)
 
     def refill(self):
         if not self.use_leaves:
@@ -111,7 +127,7 @@ class VcrFarm(PartyMixin, GenesisFarm):
         try:
             state, _ = self.state()
             if state not in ("team", "result", "battle", "missions", "expskip", "shop",
-                             "apwindow", "popup"):
+                             "apwindow", "popup", "confirm"):
                 raise RuntimeError("open the quest's team screen (Go) in the game first")
             self.log(f"VCR farm: until every equipped memento is at 100%"
                      + ("" if self.use_leaves else " (no leaves: stops when AP runs out)"))
@@ -155,6 +171,8 @@ class VcrFarm(PartyMixin, GenesisFarm):
                 self.sleep(1.0)
             elif state == "popup":
                 self.dismiss_popup(els)
+            elif state == "confirm":
+                self.confirm_open_slots(els)
             elif state == "result":
                 if read_at != since:   # a new result screen: one run done
                     read_at = since

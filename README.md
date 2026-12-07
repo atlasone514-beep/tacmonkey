@@ -59,9 +59,10 @@ stops on the results screen once all of them have reached their number. So one l
 script that farms several stages (one coin per stage). Without the mod an item needs its picture
 (**Picture...**: capture or a file; the farm matches the top of it, since the drop count is drawn
 over the icon's bottom) and the runs it dropped in are counted instead. The list is saved with
-the script and travels in a shared `.tacscript`.
+the script and travels in a shared `.tacscript`. The list shows five rows and scrolls for more
+(1.9); a goal just picked scrolls into view.
 
-**Check screen** shows each image's score. "Shape matches, but colours are off" means the
+**Test buttons on screen** shows each image's score. "Shape matches, but colours are off" means the
 picture is found but its colours differ, so it isn't tapped (another screen state, or a dimmed
 screen). Images grabbed at another window size are fine: the farm resizes them and compares
 colours after a light blur.
@@ -71,8 +72,8 @@ fine (with the mod, taps work there too); **minimized is not**, since Windows do
 minimized window. While there's no picture the log says why: minimized, not found, or a black
 picture (some PCs stop drawing a covered window: keep part of it visible, or turn off
 "Optimizations for windowed games" in Windows Settings > Display > Graphics). If the picture
-stops changing for 20 s the log says so too, and **Check screen** reports whether the picture is
-live. The Genesis farm doesn't use the picture, only the mod.
+stops changing for 20 s the log says so too, and **Test buttons on screen** reports whether the
+picture is live. The Genesis farm doesn't use the picture, only the mod.
 
 **The game's own picture (mod 1.3):** with TAC Auto Tap 1.3, when Windows' picture comes back
 black, or stops changing while the game shows something else, the farm reads the frame from inside
@@ -85,9 +86,10 @@ Pressing Stop or F9 doesn't notify. Turn it off in Settings: *Windows notificati
 or farm finishes*. Focus Assist / Do not disturb hides it like any other notification.
 
 **Finish and go home:** with a run limit set, tick *Then finish the last quest and go to the
-home screen* (needs the mod). When the counter is on Go (or Try Again), the last quest is played to
-the end and Go isn't pressed again; then the farm walks back to the home screen with the menu map.
-A counter on a later step stops there and goes home.
+home screen* (needs the mod). With the mod, runs are counted on results screens, so the last
+quest is already finished when the limit is reached; the farm stops there and walks back to the
+home screen with the menu map. Without the mod and a counter step that starts a run (Go or Try
+Again), the last quest is played to the end and Go isn't pressed again.
 
 **Errors:** an unexpected error is logged in the window and its full details are added to
 `errors.log` in the TACMonkey folder. If the AP refill misses a button, the farm tries the
@@ -95,33 +97,43 @@ refill again (it stops after 3 failures in a row).
 
 ## Scripts
 
-**Customize** opens a script in one of two views (switch with the tabs):
+**Customize** (1.9) shows a script as its priority list: one row per step, checked top to bottom
+on every scan. When two are on screen at once, the higher one is tapped. Drag a row by its ⠿ to
+move it. A step is one button; its pictures are its *looks* (variants).
 
-- **Flowchart:** one card per step, in the order your runs actually go through them.
-  - A step is one button; its images are variants (different looks of it).
-  - The farm records which button followed which, so the arrows show counts like `27x (90%)`.
-  - Before the first run, the cards follow the priority list.
-  - During a run, the step it just pressed is outlined in yellow.
-- **Priority list:** the order the farm checks steps on every scan. When two are on screen at
-  once, the higher one is tapped. Move steps with the arrows.
+Click a row to open it in place:
+- **Looks:** each has a ⋯ menu: re-capture from the game, replace from a file, move to another
+  step (or a step of its own), press in every script, remove. **+ Add a look** captures another
+  look, loads one from a file or picks one from your other scripts.
+- **When seen:** one choice per step: *Tap it*, *Tap the highest one* (the newest quest or act is
+  at the top), *Tap another button…* (the farm finds that button and taps it instead; if it isn't
+  up yet it waits, and says so after 5 s) or *Tap a fixed spot…* (drag a small box on a capture;
+  its centre is tapped).
+- Two ticks: *Tap an empty spot first* (screens that close on a tap anywhere) and *It's the
+  new-quest button* (tells when an act is finished). **Remove step** takes it out of the script.
 
-To change a step, click its card. From there you can:
-- re-capture or replace an image, or remove or delete it;
-- mark it as the run counter;
-- **Add a variant**, or move an image into another step with **Step**.
+Every change is saved at once. The note at the bottom says what changed, with **Undo** (also
+Ctrl+Z, back through the last 30 changes). During a run, the step just pressed is outlined in
+yellow. **+ Add button** opens a picker: capture a new button, load one from a file, or click one
+of the buttons your other scripts use. **Usual order** opens a panel beside the list with the
+order your runs go through the steps (learned from runs, view only), the side paths and the steps
+never seen. The ⋯ menu has Export / Import script, Import buttons, the buttons pressed in every
+script, the button library (see which scripts use a picture, delete it) and, for a script with
+its own order, *Steps back in the default order*. A built-in action (AP refill) is a row of its
+own with an On tick.
 
-Below the flow is every other captured button: click one to add it.
+**Runs** (1.9): with the mod, one results screen is one run (found by its End Quest / Try Again!
+button), whatever the script presses. Without the mod, one setting per script counts them: *count
+a run when [step] is pressed* (the Runs line at the top of Customize). It replaces the old
+"Counts as a run" tick on each picture; a script keeps the step its ticked picture was in. With the
+mod, if the counter step is pressed 3 times and no results screen was seen (a screen TACMonkey
+doesn't know yet), the log says so and runs are counted on the step instead.
 
 **Button names are free.** `go.png`, `try again.png` and so on all work. The priority and the
-variant grouping are saved in the script, not in file names. A new button goes to the bottom of
-the priority list; without a list of its own, a script's steps follow the usual run order
-(quest, skip, hire, go, auto, end quest, act). Names starting with `x_` are markers, which are
-only looked at and never tapped (`x_quest_done` and `x_back` drive act switching).
-
-**Step options:** a step's card in Customize has three ticks: *Tap the highest one* (the newest
-quest or act is at the top), *Tap an empty spot first* (screens that close on a tap anywhere)
-and *It's the new-quest button* (tells when an act is finished). Which image counts a run is
-ticked on the image itself.
+looks are saved in the script, not in file names. A new button goes to the bottom of the
+list; without an order of its own, a script's steps follow the usual run order (quest, skip,
+hire, go, auto, end quest, act). Names starting with `x_` are markers, which are only looked at
+and never tapped (`x_quest_done` and `x_back` drive act switching); they're listed under the steps.
 
 **Old numbered names** (`06_go`, `09_endquest`) still work: `01` gets topmost + new quest, `08`
 the empty spot, `10` topmost, and `09` is the default run counter. TACMonkey offers once to
@@ -130,26 +142,29 @@ script keeps running as before, and a backup zip of `buttons/` and `scripts/` is
 
 **Known popups:** when the mod is running, the farm and the Genesis farm answer these by
 themselves: the Peddler Shop (**View Later**), the Vision Clear Reward (**OK**) and the
-monthly Login Bonus (**Close**; its free **Receive** is left for you). The list is
-`KNOWN_POPUPS` in `gamewin.py`: each popup is found by its object's name in the mod's list and
-answered with one safe button. Buttons that spend gems or open a shop are never added.
+monthly Login Bonus (**Close**; its free **Receive** is left for you) and Level Up (**Close**).
+The list is `KNOWN_POPUPS` in `gamewin.py`: each popup is found by its object's name in the mod's
+list and answered with one safe button. Buttons that spend gems or open a shop are never added.
+
+**Couldn't reach the server** (1.9): "サーバーとの通信に失敗しました。" with リトライ / タイトル画面 gets
+**Retry** (リトライ), up to 5 times 10 s apart; if it's still there, the farm pauses and sends a
+notification (Resume or F8 carries on). The title screen button is never pressed. It's found by
+its two buttons' texts; the first time it shows, the log notes its object's name.
+
+**Open slots in your party** (1.9): "There's one or more open slots in your party. Start anyway?"
+(Road to the Top's fixed party) gets **Confirm** in the Daily run and the VCR farm, but only
+within 15 s of their own Go.
 
 **Every script:** for other popups that can show up in any script (or the Peddler Shop without
-the mod), capture the button once, click its card and tick **Press in every script**. Every
+the mod), capture the button once and pick **Press in every script** in its look's ⋯ menu. Every
 script then checks it before its own steps. It isn't part of any script's steps or priority.
-
-**When seen, press:** an image's details panel has a **Press** list. *This image* is the usual
-behaviour. Pick *another button* and, when this image is seen, the farm finds that button on
-screen and taps it instead. If it isn't up yet, it waits (and says so after 5 s) without tapping
-the first image. Pick *A fixed spot...* to drag a small box on a capture; its centre is tapped
-instead. The other button doesn't have to be one of the script's steps. It's saved per script.
 
 **Sharing:** **Export script** writes one `.tacscript` file with the images the script uses,
 plus its steps, priority, run counter, tap spots, "When seen, press" choices (and the buttons
-they press), learned arrows and item goal. Files exported by older versions still import. Your friend opens it with
+they press), learned order and item goals. Files exported by older versions still import. Your friend opens it with
 **Import** (main window) or **Import script** (Customize). It becomes a new script with its own
-copy of the images, so nothing they already have is overwritten. Then they press **Check
-screen** to see whether the images match on their window.
+copy of the images, so nothing they already have is overwritten. Then they press **Test buttons
+on screen** to see whether the images match on their window.
 
 ## Box events
 

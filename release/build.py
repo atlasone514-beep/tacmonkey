@@ -84,6 +84,9 @@ def main():
     if not dotnet and not os.environ.get("TAC_MOD_DLL"):
         sys.exit("dotnet not found - install the .NET 8 SDK or set DOTNET to dotnet.exe")
     print(f"TACMonkey {version}, mod {mod_version}")
+    # grey text stays short (tools/subtext_check.py: no grey label over 12 words)
+    if subprocess.run([sys.executable, str(REPO / "tools" / "subtext_check.py")]).returncode:
+        sys.exit("A grey label is too long (see above) - shorten it or fold it into its control.")
 
     shutil.rmtree(BUILD, ignore_errors=True)
     PAYLOAD.mkdir(parents=True)

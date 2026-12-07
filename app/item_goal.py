@@ -73,6 +73,37 @@ def load_goals(script=None):
     return [_clean(script, g) for g in _raw_goals(script)]
 
 
+HERE_GAP = 20   # s: goals read this close to the newest reading came from the same results screen
+
+
+def goal_view(goals, now=None):
+    """What the goal list shows, one dict per goal, without any drawing: name, count, here (read
+    on the last results screen), share (0..1 of the bar, None: no number), reached, owned_text
+    ("742 / 2,000", or None until read), more_text ("+12 · 14:02")."""
+    now = now or time.time()
+    newest = max((g["seen"] for g in goals if g["seen"]), default=None)
+    out = []
+    for g in goals:
+        count, owned = g["count"], g["owned"]
+        row = {"id": g["id"], "name": g["name"], "count": count, "img": g["img"],
+               "here": bool(newest and g["seen"] and newest - g["seen"] <= HERE_GAP),
+               "share": None, "reached": False, "owned_text": None, "more_text": ""}
+        if owned is not None:
+            owned = int(owned)
+            row["share"] = min(1.0, owned / count) if count else None
+            row["reached"] = bool(count and owned >= count)
+            row["owned_text"] = f"{owned:,} / {count:,}" if count else f"owned {owned:,}"
+            more = []
+            if g["got"]:
+                more.append(f"+{int(g['got']):,}")
+            if g["seen"]:
+                when, today = time.localtime(g["seen"]), time.localtime(now)
+                more.append(time.strftime("%H:%M" if when[:3] == today[:3] else "%d %b", when))
+            row["more_text"] = " · ".join(more)
+        out.append(row)
+    return out
+
+
 def load_goal(script=None):
     """The first item goal (see load_goals), or None."""
     goals = load_goals(script)

@@ -1,6 +1,10 @@
-"""The script customizer: a script as a flowchart (or as its priority list) - one card per step,
-arrows in the order real runs went through them, a detail panel for the picked card, and every
-other captured button below to add with a click. Opened from the window's Customize button.
+"""The Customize window (1.9): a script as its priority list. One row per step, checked top to
+bottom (drag ⠿ to reorder); click a row to open it in place: its looks (pictures) and what it
+does when seen. Every change saves at once, with Undo. Usual order (learned from runs) opens
+beside the list, view only. Add button picks a picture from your other scripts or captures one.
+
+Only drawing lives here: the data and every change are customize_model.CustomizeModel, so a
+WebView front end can reuse them.
 """
 import base64
 import threading
@@ -9,767 +13,742 @@ from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog
 
 import app_config
+import customize_model
 import flow_data
 import gamewin
 import script_share
 import script_store
+from customize_model import EXTRA_OPTIONS, WHEN_TEXT, pretty
 from script_store import BAD_CHARS
-from ui_theme import BG, PANEL, FIELD, FG, MUTED, DARK, GREEN, YELLOW, ORANGE, GREY, BLUE, FONT
+from texts import t
+from ui_theme import BG, PANEL, FIELD, FG, MUTED, DARK, GREEN, YELLOW, GREY, BLUE, FONT
+from ui_widgets import scroll_area
 
-
-NAME_HELP = ("Name for the new button image (e.g. go, confirm, try again).\n\n"
-             "It goes to the bottom of the Priority list - move it up there if it\n"
-             "should win over other buttons. To add another look of a button that\n"
-             "is already in the script, use 'Add a variant' on its card instead.\n\n"
-             "Start the name with x_ for a marker: only looked at, never tapped.")
+RUN_BG, RUN_FG = "#1f3a1f", "#5fd35f"   # the "run" tag on the counter step
+TOAST_FOR = 5000                         # ms the Saved / Undo note stays
 
 
 class Customizer:
-    """A script as a flowchart (or as its priority list): one card per step (its images are
-    variants of one button), arrows in the order real runs went through them, a detail panel
-    for the picked card, and every other captured button below to add with a click."""
-    CARD_W, THUMB_W, THUMB_H = 184, 164, 54
-    GAP_X, GAP_Y = 56, 70
-    TILE_W, TILE_H = 132, 56
+    PIC_W, PIC_H = 164, 38       # a row's picture
+    LOOK_W, LOOK_H = 164, 50     # a look tile in an open row
+    TILE_W, TILE_H = 132, 40     # the Add picker's tiles
 
     def __init__(self, app, script):
         self.app, self.script = app, script
-        self.photos = {}          # (id, w, h) -> PhotoImage, kept alive while shown
-        self.selected = None      # ("step", key) / ("entry", id)
-        self.live = None          # step key of the last button the farm pressed
-        self.model = None
+        self.model = customize_model.CustomizeModel(script)
+        self.photos = {}           # (id, w, h) -> PhotoImage
+        self.open_key = None       # the step shown open
+        self.live = None           # step of the button the farm just pressed
+        self.rows = {}             # step key -> row frame
+        self.side_on = False
+        self.toast_job = None
+        self.drag = None
         self.win = win = tk.Toplevel(app.root)
-        win.title(f"Customize script - {script}")
+        win.title(f"Customize - {script}")
         win.configure(bg=BG)
-        win.geometry("1100x880")
-        win.minsize(820, 600)
+        win.geometry("940x780")
+        win.minsize(780, 560)
+        win.bind("<Control-z>", lambda _e: self.undo())
 
         head = tk.Frame(win, bg=BG)
-        head.pack(fill="x", padx=14, pady=(12, 4))
-        self.title = app.label(head, "", size=13, bold=True)
-        self.title.pack(anchor="w")
-        self.subtitle = app.label(head, "", size=9, color=MUTED, wraplength=1040, justify="left")
-        self.subtitle.pack(anchor="w", pady=(2, 8))
-        bar = tk.Frame(head, bg=BG)
-        bar.pack(fill="x")
-        for text, cmd in (("Capture new button", self.add_grab),
-                          ("New button from file", self.add_file),
-                          ("Import buttons", self.import_buttons)):
-            app.small_button(bar, text, cmd).pack(side="left", padx=(0, 6))
-        for text, cmd in (("Import script", self.import_script),
-                          ("Export script", self.export_script),
-                          ("Reset arrows", self.reset_arrows)):
-            app.small_button(bar, text, cmd).pack(side="right", padx=(6, 0))
-        # view switch: the flow of a run, or the order buttons are checked in
-        tabs = tk.Frame(head, bg=BG)
-        tabs.pack(fill="x", pady=(10, 0))
-        self.mode = app.editor_view if app.editor_view in ("flow", "list") else "flow"
-        self.tabs = {}
-        for mode, text in (("flow", "Flowchart"), ("list", "Priority list")):
-            b = tk.Button(tabs, text=text, relief="flat", bd=0, padx=14, pady=4,
-                          font=(FONT, 10, "bold"), cursor="hand2",
-                          command=lambda m=mode: self.set_mode(m))
-            b.pack(side="left", padx=(0, 4))
-            self.tabs[mode] = b
-        self.style_tabs()
+        head.pack(fill="x", padx=18, pady=(14, 0))
+        self.title = app.label(head, script, size=15, bold=True, key=False)
+        self.title.pack(side="left")
+        self.meta = app.label(head, "", size=9, color=MUTED, key=False)
+        self.meta.pack(side="left", padx=(10, 0), pady=(5, 0))
+        self.more_btn = app.small_button(head, "⋯", self.more_menu, key=False)
+        self.more_btn.pack(side="right")
+        self.side_btn = app.small_button(head, "Usual order", self.toggle_side)
+        self.side_btn.pack(side="right", padx=(0, 6))
+        app.button(head, "+ Add button", BLUE, lambda: self.add_picker()).pack(
+            side="right", padx=(0, 6))
 
-        panes = tk.PanedWindow(win, orient="vertical", bg=BG, sashwidth=6, bd=0,
-                               sashrelief="flat")
-        panes.pack(fill="both", expand=True, padx=12, pady=(8, 12))
+        self.runs_band = tk.Frame(win, bg=PANEL, padx=14, pady=9)
+        self.runs_band.pack(fill="x", padx=18, pady=(12, 0))
 
-        # top: the flow (left) and the picked card (right)
-        top = tk.Frame(panes, bg=BG)
-        self.detail = tk.Frame(top, bg=PANEL, width=300, padx=12, pady=10)
-        self.detail.pack(side="right", fill="y", padx=(8, 0))
-        self.detail.pack_propagate(False)
-        self.flow = self.scroll_canvas(top)
-        self.flow.bind("<Configure>", lambda _: self.draw_flow())
-        panes.add(top, minsize=260, height=520)
+        body = tk.Frame(win, bg=BG)
+        body.pack(fill="both", expand=True, padx=(18, 0), pady=(10, 0))
+        self.side = tk.Frame(body, bg=PANEL, width=330)
+        self.side.pack_propagate(False)
+        left = tk.Frame(body, bg=BG)
+        left.pack(side="left", fill="both", expand=True)
+        cols = tk.Frame(left, bg=BG)
+        cols.pack(fill="x", padx=(0, 18))
+        app.label(cols, "STEPS", size=8, color=MUTED, bold=True).pack(side="left", padx=(66, 0))
+        app.label(cols, t("cust.order_note", "top to bottom · the higher one wins"), size=8,
+                  color=MUTED, key=False).pack(side="left", padx=(8, 0))
+        app.label(cols, "PRESSED", size=8, color=MUTED, bold=True).pack(side="right", padx=(0, 46))
+        self.list = scroll_area(left, BG)
+        self.marker = tk.Frame(self.list, bg=BLUE, height=2)   # where a dragged row lands
 
-        # bottom: everything else that's captured, to add with a click
-        bottom = tk.Frame(panes, bg=BG)
-        row = tk.Frame(bottom, bg=BG)
-        row.pack(fill="x", pady=(6, 4))
-        app.label(row, "ADD BUTTONS", size=8, color=MUTED).pack(side="left")
-        app.label(row, "  click one to add it to this script", size=8,
-                  color=MUTED).pack(side="left")
-        self.search = tk.StringVar()
-        self.search.trace_add("write", lambda *_: self.draw_pool())
-        tk.Entry(row, textvariable=self.search, bg=FIELD, fg=FG, insertbackground=FG,
-                 relief="flat", font=(FONT, 10), width=24).pack(side="right")
-        app.label(row, "Search ", size=9, color=MUTED).pack(side="right")
-        self.pool = self.scroll_canvas(bottom)
-        self.pool.bind("<Configure>", lambda _: self.draw_pool())
-        panes.add(bottom, minsize=140)
-
-        win.bind("<MouseWheel>", self.wheel)
+        self.toast = tk.Frame(win, bg="#2e2e2e", padx=12, pady=6,
+                              highlightthickness=1, highlightbackground="#3a3a3a")
+        self.toast_text = tk.Label(self.toast, text="", bg="#2e2e2e", fg=FG, font=(FONT, 9))
+        self.toast_text.pack(side="left")
+        self.toast_undo = tk.Label(self.toast, text="Undo", bg="#2e2e2e", fg=BLUE,
+                                   font=(FONT, 9, "underline"), cursor="hand2", padx=10)
+        self.toast_undo.pack(side="left")
+        self.toast_undo.bind("<Button-1>", lambda _e: self.undo())
         self.refresh()
 
-    def style_tabs(self):
-        for mode, b in self.tabs.items():
-            on = mode == self.mode
-            b.configure(bg=BLUE if on else FIELD, fg=DARK if on else FG,
-                        activebackground=BLUE if on else GREY, activeforeground=DARK if on else FG)
-
-    def set_mode(self, mode):
-        self.mode = self.app.editor_view = mode
-        self.app.save_settings()
-        self.style_tabs()
-        self.flow.yview_moveto(0)
-        self.refresh()
-
-    # ---------- drawing helpers ----------
-    def scroll_canvas(self, parent):
-        box = tk.Frame(parent, bg=BG)
-        box.pack(side="left", fill="both", expand=True)
-        canvas = tk.Canvas(box, bg=BG, highlightthickness=0)
-        bar = tk.Scrollbar(box, command=canvas.yview)
-        bar.pack(side="right", fill="y")
-        canvas.pack(side="left", fill="both", expand=True)
-        canvas.configure(yscrollcommand=bar.set)
-        return canvas
-
-    def wheel(self, e):
-        widget = self.win.winfo_containing(e.x_root, e.y_root)
-        detail = getattr(self, "detail_canvas", None)
-        for canvas in (self.flow, self.pool, detail):
-            if canvas is None or not canvas.winfo_exists() or widget is None:
-                continue
-            if str(widget).startswith(str(canvas)):  # the canvas or something on it
-                canvas.yview_scroll(-e.delta // 120, "units")
-                return
-
+    # ---------- helpers ----------
     def photo(self, b, max_w, max_h):
-        """A thumbnail of an entry's image (cached while the window shows it)."""
         key = (b["id"], max_w, max_h)
         if key not in self.photos:
             img = b["img"]
             h, w = img.shape[:2]
             s = min(max_w / w, max_h / h, 1.0)
             small = app_config.cv2.resize(img, (max(1, int(w * s)), max(1, int(h * s))),
-                                    interpolation=app_config.cv2.INTER_AREA)
+                                          interpolation=app_config.cv2.INTER_AREA)
             _, buf = app_config.cv2.imencode(".png", small)
             self.photos[key] = tk.PhotoImage(data=base64.b64encode(buf.tobytes()))
         return self.photos[key]
 
+    def pic(self, parent, b, w, h, bg=DARK):
+        box = tk.Frame(parent, bg=bg, width=w, height=h)
+        box.pack_propagate(False)
+        tk.Label(box, image=self.photo(b, w - 8, h - 6), bg=bg).pack(expand=True)
+        return box
+
+    def text(self, parent, s, size=10, color=FG, bold=False, **kw):
+        return tk.Label(parent, text=s, bg=parent["bg"], fg=color,
+                        font=(FONT, size, "bold" if bold else "normal"), **kw)
+
+    def menu(self):
+        return tk.Menu(self.win, tearoff=0, bg=FIELD, fg=FG, activebackground=BLUE,
+                       activeforeground=DARK, font=(FONT, 10), bd=0)
+
     @staticmethod
-    def pretty(name):
-        """'quest new' from 01_quest_new: an old-style number prefix isn't part of the name."""
-        return script_store.NUMBERED.sub("", name).replace("_", " ").strip() or name
+    def popup(menu, widget):
+        menu.tk_popup(widget.winfo_rootx(), widget.winfo_rooty() + widget.winfo_height())
 
-    @classmethod
-    def step_title(cls, key, entries):
-        """A step's title: its first image's name (priority is shown separately, as #n)."""
-        return cls.pretty(entries[0]["name"])
-
-    def card_height(self, n):
-        return 34 + n * (self.THUMB_H + 6) + 22
+    def clickable(self, widget, command):
+        widget.bind("<Button-1>", lambda _e: command())
+        widget.configure(cursor="hand2")
+        for child in widget.winfo_children():
+            if not getattr(child, "own_click", False):
+                self.clickable(child, command)
 
     # ---------- refresh ----------
-    def refresh(self):
-        self.photos.clear()
-        self.model = m = flow_data.flow_model(self.script)
-        steps = sum(len(v) for v in m["groups"].values())
-        self.title.config(text=f"Script: {self.script}   -   {len(m['groups'])} steps, "
-                               f"{steps} button images"
-                               + (f", {len(m['actions'])} built-in" if m["actions"] else ""))
-        if self.mode == "list":
-            text = ("The order the farm checks the steps on every scan: when two are on screen at "
-                    "once, the higher one in this list is tapped. Move steps with the arrows. "
-                    + ("This script has its own order." if m["custom_priority"] else
-                       "Right now it's the default order: old numbered names first, then the rest A-Z.")
-                    + " Click a step for its options. Changes apply on the next Start.")
-        else:
-            text = ("Each card is one step: its images are variants (looks) of one button - "
-                    "group them with Add a variant or an image's Step. " + (
-                        "The arrows show the order your runs went through the steps."
-                        if m["learned"] else
-                        "Until the farm has run with this script the cards follow the priority "
-                        "list (dashed arrows); after a run the arrows show the real order.")
-                    + " When two are on screen at once, the Priority list decides. Click a card "
-                      "for its options. Changes apply on the next Start.")
-        self.subtitle.config(text=text)
-        if self.selected and not self.find_selected():
-            self.selected = None
-        self.draw_flow()
-        self.draw_pool()
-        self.draw_detail()
+    def refresh(self, images=False):
+        """Redraw from the saved script (images=True: pictures may have changed on disk). The
+        list keeps its scroll position."""
+        if images:
+            self.photos.clear()
+        top = self.list.canvas.yview()[0]
+        v = self.model.view(fresh=True)
+        if self.open_key and not self.model.step(self.open_key):
+            self.open_key = None
+        n = len(v["steps"])
+        self.meta.config(text=f"{n} step{'s' * (n != 1)}")
+        self.draw_runs(v)
+        self.draw_list(v)
+        if self.side_on:
+            self.draw_side()
+        self.win.after_idle(lambda: self.list.canvas.yview_moveto(top))
 
-    def find_selected(self):
-        m, sel = self.model, self.selected
-        if not sel:
-            return None
-        if sel[0] == "step":
-            return m["groups"].get(sel[1])
-        hits = [b for b in m["actions"] + m["markers"] + m["every"] if b["id"] == sel[1]]
-        return hits or None
-
-    def highlight(self, name):
-        """Light up the step of the button the farm just pressed."""
-        key = next((k for k, bs in self.model["groups"].items()
-                    if any(b["name"] == name for b in bs)), None) if self.model else None
-        if key != self.live:
-            self.live = key
-            self.draw_flow()
-
-    # ---------- the flow ----------
-    def tag(self, *parts):
-        """A canvas tag for a card. Not the step name itself: Tk splits a tag at spaces, so a
-        card named "try again" would get the tags "step:try" and "again" and no click would
-        reach it."""
-        tags = self.__dict__.setdefault("_tags", {})
-        return tags.setdefault(parts, f"card{len(tags)}")
-
-    def draw_flow(self):
-        c, m = self.flow, self.model
-        if m is None:
-            return
-        if self.mode == "list":
-            self.draw_list()
-            return
-        c.delete("all")
-        width = max(c.winfo_width(), self.CARD_W + 40)
-        cols = max(1, (width - 20 + self.GAP_X) // (self.CARD_W + self.GAP_X))
-        x0, y = 16, 14
-        if not m["groups"] and not m["actions"] and not m["markers"]:
-            c.create_text(width // 2, 80, fill=MUTED, font=(FONT, 11), justify="center",
-                          text="This script has no buttons yet.\n\nAdd some from the list below, "
-                               "or capture new ones with the buttons at the top.")
-            c.configure(scrollregion=(0, 0, width, 200))
-            return
-
-        order = m["order"]
-        boxes = {}
-        rows = [order[i:i + cols] for i in range(0, len(order), cols)]
-        for row in rows:
-            h = max(self.card_height(len(m["groups"][k])) for k in row)
-            for i, key in enumerate(row):
-                x = x0 + i * (self.CARD_W + self.GAP_X)
-                boxes[key] = (x, y, x + self.CARD_W, y + self.card_height(len(m["groups"][key])))
-            y += h + self.GAP_Y
-        for i, key in enumerate(order):  # arrows first, cards on top
-            if i + 1 < len(order):
-                self.arrow(key, order[i + 1], boxes)
-        if order and m["learned"]:
-            last = boxes[order[-1]]
-            back = m["pairs"].get((order[-1], order[0]))
-            c.create_text(last[2] + 8, (last[1] + last[3]) // 2, anchor="w", fill=MUTED,
-                          font=(FONT, 8), text="back to\n" + order[0] + (f" ({back})" if back
-                                                                        else ""))
-        for key in order:
-            self.card(key, boxes[key])
-
-        # built-in actions and markers: outside the loop
-        extras = ([("ANY TIME", b) for b in m["actions"]] + [("MARKER", b) for b in m["markers"]]
-                  + [("EVERY SCRIPT", b) for b in m["every"]])
-        if extras:
-            c.create_text(x0, y - self.GAP_Y + 24, anchor="nw", fill=MUTED, font=(FONT, 8),
-                          text="OUTSIDE THE LOOP  -  built-in actions run whenever their window "
-                               "shows; markers are only looked at, never tapped; every-script "
-                               "buttons are pressed in all scripts, before their own steps")
-            ey = y - self.GAP_Y + 44
-            for i, (tag, b) in enumerate(extras):
-                x = x0 + (i % cols) * (self.CARD_W + self.GAP_X)
-                yy = ey + (i // cols) * (self.card_height(1) + 16)
-                self.extra_card(tag, b, (x, yy, x + self.CARD_W, yy + self.card_height(1)))
-            y = ey + ((len(extras) - 1) // cols + 1) * (self.card_height(1) + 16)
-        c.configure(scrollregion=(0, 0, width, y + 10))
-
-    # ---------- the priority list ----------
-    LIST_THUMB_W, LIST_THUMB_H, ROW_H = 120, 44, 64
-
-    def draw_list(self):
-        c, m = self.flow, self.model
-        c.delete("all")
-        width = max(c.winfo_width(), 520)
-        steps = m["priority"]
-        if not steps:
-            c.create_text(width // 2, 80, fill=MUTED, font=(FONT, 11), justify="center",
-                          text="This script has no buttons yet.\n\nAdd some from the list below.")
-            c.configure(scrollregion=(0, 0, width, 200))
-            return
-        y = 10
-        if m["custom_priority"]:
-            t = c.create_text(16, y, anchor="nw", fill=BLUE, font=(FONT, 9, "underline"),
-                              text="Back to default order", tags="reset")
-            c.tag_bind("reset", "<Button-1>", lambda _e: self.reset_priority())
-            c.tag_bind("reset", "<Enter>", lambda _e: c.configure(cursor="hand2"))
-            c.tag_bind("reset", "<Leave>", lambda _e: c.configure(cursor=""))
-            y = c.bbox(t)[3] + 8
-        for i, key in enumerate(steps):
-            self.list_row(i, key, (8, y, width - 8, y + self.ROW_H))
-            y += self.ROW_H + 6
-        extras = m["actions"] + m["markers"]
-        if m["every"]:
-            c.create_text(16, y + 8, anchor="nw", fill=MUTED, font=(FONT, 8), width=width - 32,
-                          text="CHECKED BEFORE #1 (every script): "
-                               + ", ".join(self.pretty(b["name"]) for b in m["every"]))
-            y += 28
-        if extras:
-            c.create_text(16, y + 8, anchor="nw", fill=MUTED, font=(FONT, 8), width=width - 32,
-                          text="NOT RANKED: " + ", ".join(b["name"] for b in extras) +
-                               "  -  built-in actions run whenever their window shows; markers "
-                               "are only looked at. Switch to Flowchart to open them.")
-            y += 40
-        c.configure(scrollregion=(0, 0, width, y + 10))
-
-    def list_row(self, i, key, box):
-        c, m = self.flow, self.model
-        entries = m["groups"][key]
-        x1, y1, x2, y2 = box
-        tag = self.tag("row", key)
-        sel = self.selected == ("step", key)
-        live = self.live == key
-        c.create_rectangle(x1, y1, x2, y2, fill=PANEL, tags=tag, width=3 if (sel or live) else 1,
-                           outline=YELLOW if live else BLUE if sel else FIELD)
-        c.create_text(x1 + 30, (y1 + y2) // 2, text=f"#{i + 1}", fill=FG,
-                      font=(FONT, 13, "bold"), tags=tag)
-        c.create_text(x1 + 62, y1 + 10, anchor="nw", text=self.step_title(key, entries), fill=FG,
-                      font=(FONT, 10, "bold"), width=170, tags=tag)
-        pressed = m["pressed"].get(key, 0)
-        sub = [f"{len(entries)} variant{'s' if len(entries) > 1 else ''}"]
-        if pressed:
-            sub.append(f"pressed {pressed}x")
-        if any(b["counter"] for b in entries):
-            sub.append("counts runs")
-        c.create_text(x1 + 62, y2 - 10, anchor="sw", text="  ·  ".join(sub), fill=MUTED,
-                      font=(FONT, 8), tags=tag)
-        tx = x1 + 250
-        room = max(1, (x2 - 110 - tx) // (self.LIST_THUMB_W + 8))
-        for b in entries[:room]:
-            c.create_rectangle(tx, y1 + 9, tx + self.LIST_THUMB_W, y2 - 9, fill=DARK, outline="",
-                               tags=tag)
-            c.create_image(tx + self.LIST_THUMB_W // 2, (y1 + y2) // 2, tags=tag,
-                           image=self.photo(b, self.LIST_THUMB_W - 6, self.LIST_THUMB_H))
-            tx += self.LIST_THUMB_W + 8
-        if len(entries) > room:
-            c.create_text(tx, (y1 + y2) // 2, anchor="w", fill=MUTED, font=(FONT, 9),
-                          text=f"+{len(entries) - room}", tags=tag)
-        c.tag_bind(tag, "<Button-1>", lambda _e, k=key: self.select(("step", k)))
-        last = len(m["priority"]) - 1
-        for label, delta, x, ok in (("▲", -1, x2 - 64, i > 0), ("▼", 1, x2 - 28, i < last)):
-            bt = self.tag("move", key, delta)
-            c.create_rectangle(x - 15, y1 + 16, x + 15, y2 - 16, fill=FIELD if ok else PANEL,
-                               outline="", tags=bt)
-            c.create_text(x, (y1 + y2) // 2, text=label, fill=FG if ok else GREY,
-                          font=(FONT, 11), tags=bt)
-            if ok:
-                c.tag_bind(bt, "<Button-1>", lambda _e, k=key, d=delta: self.move(k, d))
-                c.tag_bind(bt, "<Enter>", lambda _e: c.configure(cursor="hand2"))
-                c.tag_bind(bt, "<Leave>", lambda _e: c.configure(cursor=""))
-
-    def move(self, key, delta):
-        order = list(self.model["priority"])
-        i = order.index(key)
-        j = i + delta
-        if not 0 <= j < len(order):
-            return
-        order[i], order[j] = order[j], order[i]
-        script_store.set_priority_order(self.script, order)
-        self.app.log(f"{self.script}: priority is now " + " > ".join(order), "info")
-        self.selected = ("step", key)
-        self.refresh()
-
-    def reset_priority(self):
-        script_store.set_priority_order(self.script, [])
-        self.app.log(f"{self.script}: priority back to the default order", "info")
-        self.refresh()
-
-    def arrow(self, a, b, boxes):
-        c, m = self.flow, self.model
-        ax1, ay1, ax2, ay2 = boxes[a]
-        bx1, by1, bx2, by2 = boxes[b]
-        n = m["pairs"].get((a, b))
-        out = sum(v for (p, _), v in m["pairs"].items() if p == a)
-        learned = m["learned"]
-        color = BLUE if n else GREY
-        dash = () if n else (4, 3)
-        if abs(ay1 - by1) < 2:  # same row: straight across
-            pts = (ax2, ay1 + 30, bx1, by1 + 30)
-            lx, ly = (ax2 + bx1) // 2, ay1 + 18
-        else:  # next row: down, back to the left, down into the card
-            mid = max(ay2, by1 - self.GAP_Y) + self.GAP_Y // 2
-            pts = ((ax1 + ax2) // 2, ay2, (ax1 + ax2) // 2, mid, (bx1 + bx2) // 2, mid,
-                   (bx1 + bx2) // 2, by1)
-            lx, ly = (ax1 + ax2) // 2 + 6, ay2 + 12
-        c.create_line(*pts, fill=color, width=2, arrow="last", arrowshape=(9, 11, 4), dash=dash)
-        if learned and n:
-            c.create_text(lx, ly, fill=BLUE, font=(FONT, 8), anchor="center" if abs(ay1 - by1)
-                          < 2 else "w", text=f"{n}x" + (f" ({n * 100 // out}%)" if out else ""))
-
-    def card(self, key, box):
-        c, m = self.flow, self.model
-        entries = m["groups"][key]
-        x1, y1, x2, y2 = box
-        pressed = m["pressed"].get(key, 0)
-        sel = self.selected == ("step", key)
-        live = self.live == key
-        dim = m["learned"] and not pressed
-        outline = YELLOW if live else BLUE if sel else (FIELD if dim else GREY)
-        tag = self.tag("step", key)
-        c.create_rectangle(x1, y1, x2, y2, fill=PANEL, outline=outline,
-                           width=3 if (sel or live) else 1, tags=tag)
-        c.create_text(x1 + 10, y1 + 9, anchor="nw", text=self.step_title(key, entries),
-                      fill=MUTED if dim else FG, font=(FONT, 10, "bold"), tags=tag,
-                      width=self.CARD_W - 20)
-        if any(b["counter"] for b in entries):
-            c.create_rectangle(x2 - 46, y1 + 8, x2 - 8, y1 + 24, fill=GREEN, outline="", tags=tag)
-            c.create_text(x2 - 27, y1 + 16, text="RUN", fill=DARK, font=(FONT, 7, "bold"), tags=tag)
-        ty = y1 + 34
-        for b in entries:
-            c.create_rectangle(x1 + 10, ty, x2 - 10, ty + self.THUMB_H, fill=DARK, outline="",
-                               tags=tag)
-            c.create_image((x1 + x2) // 2, ty + self.THUMB_H // 2, tags=tag,
-                           image=self.photo(b, self.THUMB_W, self.THUMB_H - 4))
-            ty += self.THUMB_H + 6
-        foot = (f"pressed {pressed}x" if pressed else
-                "not pressed in runs yet" if m["learned"] else
-                f"{len(entries)} variant{'s' if len(entries) > 1 else ''}")
-        if any(b["spot"] for b in entries):
-            foot += "  ·  fixed spot"
-        if any(b.get("press") for b in entries):
-            foot += "  ·  presses another"
-        c.create_text(x1 + 10, y2 - 16, anchor="w", text=foot, fill=MUTED, font=(FONT, 8),
-                      tags=tag)
-        c.create_text(x2 - 10, y2 - 16, anchor="e", text=f"#{m['priority'].index(key) + 1}",
-                      fill=MUTED, font=(FONT, 8, "bold"), tags=tag)
-        c.tag_bind(tag, "<Button-1>", lambda _e, k=key: self.select(("step", k)))
-        c.tag_bind(tag, "<Enter>", lambda _e: c.configure(cursor="hand2"))
-        c.tag_bind(tag, "<Leave>", lambda _e: c.configure(cursor=""))
-
-    def extra_card(self, label, b, box):
-        c = self.flow
-        x1, y1, x2, y2 = box
-        sel = self.selected == ("entry", b["id"])
-        tag = self.tag("entry", b["id"])
-        c.create_rectangle(x1, y1, x2, y2, fill=PANEL, outline=BLUE if sel else ORANGE,
-                           width=3 if sel else 1, dash=() if sel else (3, 2), tags=tag)
-        c.create_text(x1 + 10, y1 + 9, anchor="nw", text=b["name"], fill=FG, width=self.CARD_W - 20,
-                      font=(FONT, 9, "bold"), tags=tag)
-        c.create_rectangle(x1 + 10, y1 + 34, x2 - 10, y1 + 34 + self.THUMB_H, fill=DARK, outline="",
-                           tags=tag)
-        c.create_image((x1 + x2) // 2, y1 + 34 + self.THUMB_H // 2, tags=tag,
-                       image=self.photo(b, self.THUMB_W, self.THUMB_H - 4))
-        c.create_text(x1 + 10, y2 - 16, anchor="w", text=label.lower(), fill=ORANGE,
-                      font=(FONT, 8), tags=tag)
-        c.tag_bind(tag, "<Button-1>", lambda _e: self.select(("entry", b["id"])))
-
-    def select(self, what):
-        self.selected = None if self.selected == what else what
-        self.draw_flow()
-        self.draw_detail()
-
-    # ---------- the picked card ----------
-    def draw_detail(self):
-        d, app, m = self.detail, self.app, self.model
-        for child in d.winfo_children():
-            child.destroy()
-        entries = self.find_selected()
-        if not entries:
-            app.label(d, "Click a card", size=11, bold=True).pack(anchor="w")
-            app.label(d, "Its images, what they do, and buttons to re-capture, remove or count "
-                         "it as a run show up here.", size=9, color=MUTED, wraplength=270,
-                      justify="left").pack(anchor="w", pady=(4, 0))
-            if m and m["learned"]:
-                app.label(d, "\nArrows: how often the next step came right after this one in "
-                             "your runs. Grey cards weren't pressed in any run - an old "
-                             "capture, or a screen that just hasn't come up.", size=9,
-                          color=MUTED, wraplength=270, justify="left").pack(anchor="w")
-            return
-        sel = self.selected
-        if sel[0] == "step":
-            key = sel[1]
-            app.label(d, self.step_title(key, entries), size=12, bold=True).pack(anchor="w")
-            nxt = sorted(((n, b) for (a, b), n in m["pairs"].items() if a == key), reverse=True)
-            rank = m["priority"].index(key) + 1
-            info = [f"priority #{rank} of {len(m['priority'])}"
-                    + (" (own order)" if m["custom_priority"] else " (default order)")]
-            if nxt:
-                total = sum(n for n, _ in nxt)
-                info.append("next in runs: " + ", ".join(
-                    f"{self.step_title(b, m['groups'][b]) if b in m['groups'] else b} "
-                    f"{n * 100 // total}%" for n, b in nxt[:4]))
-            app.label(d, "\n".join(info), size=9, color=MUTED, wraplength=270,
-                      justify="left").pack(anchor="w", pady=(2, 6))
-            opts = script_store.step_options(self.script).get(key, set())
-            box = tk.Frame(d, bg=PANEL)
-            box.pack(fill="x", pady=(0, 8))
-            for opt, text in script_store.STEP_OPTIONS.items():
-                var = tk.BooleanVar(value=opt in opts)
-                tk.Checkbutton(box, text=text, variable=var, bg=PANEL,
-                               fg=BLUE if opt in opts else FG, activebackground=PANEL,
-                               activeforeground=FG, selectcolor=FIELD, highlightthickness=0,
-                               bd=0, font=(FONT, 9), wraplength=250, justify="left",
-                               command=lambda o=opt, v=var: self.set_option(key, o, v.get())).pack(
-                    anchor="w")
-        if sel[0] == "step":
-            app.small_button(d, "Add a variant (capture)", lambda: self.add_variant(sel[1])).pack(
-                side="bottom", fill="x", pady=(6, 0))
-        # the variants, scrolling if there are more than fit
-        holder = tk.Frame(d, bg=PANEL)
-        holder.pack(fill="both", expand=True)
-        canvas = tk.Canvas(holder, bg=PANEL, highlightthickness=0, width=270)
-        bar = tk.Scrollbar(holder, command=canvas.yview)
-        canvas.configure(yscrollcommand=bar.set)
-        canvas.pack(side="left", fill="both", expand=True)
-        body = tk.Frame(canvas, bg=PANEL)
-        canvas.create_window(0, 0, window=body, anchor="nw", width=262)
-        self.press_pool = None   # the Press lists' pictures, read once for this panel
-        for b in entries:
-            self.detail_entry(body, b)
-        body.update_idletasks()
-        canvas.configure(scrollregion=(0, 0, 262, body.winfo_reqheight()))
-        if body.winfo_reqheight() > canvas.winfo_height() > 1 or len(entries) > 2:
-            bar.pack(side="right", fill="y")
-        self.detail_canvas = canvas
-
-    def detail_entry(self, parent, b):
-        app = self.app
-        box = tk.Frame(parent, bg=FIELD, padx=8, pady=6)
-        box.pack(fill="x", pady=(0, 6))
-        tk.Label(box, image=self.photo(b, 260, 60), bg=DARK).pack(fill="x")
-        app.label(box, b["name"], size=10, bold=True).pack(anchor="w", pady=(4, 0))
-        global_only = b.get("every") and not b["used"]   # pressed everywhere, not a step here
-        about = (b["about"] if b["action"] else
-                 "marker: only looked at, never tapped" if b["marker"] else
-                 f"captured in: {b['home']}")
-        if global_only:
-            about += "\npressed in every script, before its own steps"
-        if b.get("spot"):
-            about += f"\ntaps a fixed spot ({b['spot'][0]:.0%} across, {b['spot'][1]:.0%} down)"
-        if b.get("press"):
-            about += f"\nwhen seen, presses {flow_data.describe_target(b['press'])} instead"
-        app.label(box, about, size=8, color=MUTED, wraplength=250, justify="left").pack(anchor="w")
-        if not (b["marker"] or b["action"] or global_only):
-            var = tk.BooleanVar(value=b["counter"])
-            tk.Checkbutton(box, text="Counts as a run", variable=var, bg=FIELD,
-                           fg=GREEN if b["counter"] else FG, activebackground=FIELD,
-                           activeforeground=FG, selectcolor=PANEL, highlightthickness=0, bd=0,
-                           font=(FONT, 9), command=lambda: self.count(b, var.get())).pack(
-                anchor="w", pady=(4, 0))
-        if not (b["marker"] or b["action"]):
-            evar = tk.BooleanVar(value=bool(b.get("every")))
-            tk.Checkbutton(box, text="Press in every script (popups like the Peddler Shop's "
-                                     "View Later)", variable=evar, bg=FIELD, wraplength=215,
-                           justify="left", fg=ORANGE if b.get("every") else FG,
-                           activebackground=FIELD, activeforeground=FG, selectcolor=PANEL,
-                           highlightthickness=0, bd=0, font=(FONT, 9),
-                           command=lambda: self.every(b, evar.get())).pack(anchor="w", pady=(4, 0))
-        if not (b["marker"] or b["action"] or global_only):
-            self.step_chooser(box, b)
-            self.press_chooser(box, b)
-        grid = tk.Frame(box, bg=FIELD)
-        grid.pack(fill="x", pady=(4, 0))
-        grid.columnconfigure((0, 1), weight=1)
-        buttons = [] if global_only else [("Remove from script", lambda: self.use(b, False))]
-        if not b["action"]:
-            buttons += [("Delete", lambda: self.delete(b)),
-                        ("Re-capture", lambda: self.grab(b["home"], b["name"])),
-                        ("From file", lambda: self.load_file(b["home"], b["name"]))]
-        for i, (text, cmd) in enumerate(buttons):
-            btn = app.small_button(grid, text, cmd)
-            btn.configure(bg=PANEL)
-            btn.color = PANEL
-            btn.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0, 4) if i % 2 == 0 else 0,
-                     pady=(0, 3))
-
-    def step_chooser(self, parent, b):
-        """'Step: [#2 hire v]' - move this image into another step (as a variant of that
-        button) or make it a step of its own."""
-        m = self.model
-        own = "Its own step"
-        labels = {f"#{i + 1}  {self.step_title(k, m['groups'][k])}": k
-                  for i, k in enumerate(m["priority"])}
-        current = next((lab for lab, k in labels.items() if k == b["step"]), own)
-        alone = len(m["groups"].get(b["step"], [])) <= 1
-        options = list(labels) + ([] if alone else [own])
-        row = tk.Frame(parent, bg=FIELD)
-        row.pack(fill="x", pady=(4, 0))
-        self.app.label(row, "Step", size=9, color=MUTED).pack(side="left")
+    def draw_runs(self, v):
+        band = self.runs_band
+        for w in band.winfo_children():
+            w.destroy()
+        self.app.label(band, "RUNS", size=8, color=MUTED, bold=True).pack(side="left")
+        self.app.label(band, t("cust.runs", "One results screen = one run"), size=10,
+                       key=False).pack(side="left", padx=(10, 0))
+        right = tk.Frame(band, bg=PANEL)
+        right.pack(side="right")
+        steps = v["steps"]
+        none = t("cust.no_counter", "nothing")
+        labels = {s["title"]: s["key"] for s in steps}
+        current = next((s["title"] for s in steps if s["counter"]), none)
+        self.app.label(right, "without the mod, count a run when", size=9, color=MUTED).pack(
+            side="left")
         var = tk.StringVar(value=current)
-        menu = tk.OptionMenu(row, var, *options,
-                             command=lambda lab: self.move_to_step(b, labels.get(lab)))
-        menu.config(bg=PANEL, fg=FG, activebackground=GREY, activeforeground=FG, relief="flat",
-                    bd=0, highlightthickness=0, font=(FONT, 9), anchor="w")
-        menu["menu"].config(bg=FIELD, fg=FG, activebackground=BLUE, activeforeground=DARK,
-                            font=(FONT, 9), bd=0)
-        menu.pack(side="left", fill="x", expand=True, padx=(6, 0))
+        om = tk.OptionMenu(right, var, *(list(labels) + [none]),
+                           command=lambda lab: self.change(self.model.set_counter(labels.get(lab))))
+        om.config(bg=FIELD, fg=FG, activebackground=GREY, activeforeground=FG, relief="flat", bd=0,
+                  highlightthickness=0, font=(FONT, 9), width=12, anchor="w")
+        om["menu"].config(bg=FIELD, fg=FG, activebackground=BLUE, activeforeground=DARK,
+                          font=(FONT, 9), bd=0)
+        om.pack(side="left", padx=6)
+        self.app.label(right, "is pressed", size=9, color=MUTED).pack(side="left")
 
-    PRESS_SELF, PRESS_SPOT = "This image", "A fixed spot..."
+    def draw_list(self, v):
+        for w in self.list.winfo_children():
+            if w is not self.marker:
+                w.destroy()
+        self.rows = {}
+        if not v["steps"]:
+            self.text(self.list, t("cust.empty", "No buttons yet. Press + Add button."), 10,
+                      MUTED).pack(anchor="w", padx=12, pady=16)
+        for i, s in enumerate(v["steps"]):
+            self.rows[s["key"]] = self.step_row(i, s)
+        for b in v["builtins"]:
+            self.builtin_row(b)
+        if v["markers"]:
+            self.text(self.list, "MARKERS", 8, MUTED, True).pack(anchor="w", padx=12, pady=(14, 2))
+            for b in v["markers"]:
+                self.marker_row(b)
+        tk.Frame(self.list, bg=BG, height=40).pack()   # room under the last row for the toast
 
-    def press_chooser(self, parent, b):
-        """'Press [This image v]' - when this image is seen, tap another button (found on
-        screen) or a fixed spot instead of the image itself."""
-        if self.press_pool is None:   # every other picture, this script's first
-            self.press_pool = sorted(
-                (e for e in flow_data.describe_library(self.script)
-                 if not e["action"] and not e["marker"]),
-                key=lambda e: (not e["used"], e["name"].lower(), e["home"]))
-        names = [e["name"] for e in self.press_pool]
-        labels = {}
-        for e in self.press_pool:
-            if e["id"] == b["id"]:
-                continue
-            lab = e["name"] if e["used"] and names.count(e["name"]) == 1 else \
-                f"{e['name']}  (from {e['home']})"
-            labels[lab] = e["id"]
-        target = b.get("press")
-        spot_label = self.PRESS_SPOT
-        if target and "spot" in target:
-            spot_label = f"A fixed spot ({target['spot'][0]:.0%}, {target['spot'][1]:.0%})"
-            current = spot_label
-        elif target:
-            current = next((lab for lab, i in labels.items() if i == target["image"]),
-                           f"{flow_data.describe_target(target)} (picture gone)")
+    # ---------- a step row ----------
+    def step_row(self, i, s):
+        key, is_open = s["key"], s["key"] == self.open_key
+        edge = YELLOW if self.live == key else BLUE if is_open else FIELD
+        row = tk.Frame(self.list, bg=PANEL, highlightthickness=2 if is_open else 1,
+                       highlightbackground=edge, highlightcolor=edge)
+        row.pack(fill="x", padx=(0, 14), pady=(0, 4))
+        head = tk.Frame(row, bg=PANEL, padx=10, pady=5)
+        head.pack(fill="x")
+        grip = self.text(head, "⠿", 14, GREY)
+        grip.own_click = True
+        grip.configure(cursor="fleur")
+        grip.pack(side="left")
+        grip.bind("<ButtonPress-1>", lambda e, k=key: self.drag_start(k, e))
+        grip.bind("<B1-Motion>", self.drag_move)
+        grip.bind("<ButtonRelease-1>", self.drag_end)
+        self.text(head, str(i + 1), 12, FG, True, width=3).pack(side="left")
+        self.text(head, s["title"], 10, FG, True, width=13, anchor="w").pack(side="left")
+        self.pic(head, s["looks"][0], self.PIC_W, self.PIC_H).pack(side="left", padx=(4, 12))
+        chev = self.text(head, "▴" if is_open else "▾", 10, MUTED, width=2)
+        chev.pack(side="right")
+        stat = ("never pressed" if s["never"] else f"{s['pressed']:,}×" if s["pressed"] else "")
+        self.text(head, stat, 9, YELLOW if s["never"] else MUTED, width=13, anchor="e").pack(
+            side="right")
+        tags = tk.Frame(head, bg=PANEL)
+        tags.pack(side="left", fill="x", expand=True)
+        if s["counter"]:
+            tk.Label(tags, text="run", bg=RUN_BG, fg=RUN_FG, font=(FONT, 8, "bold"),
+                     padx=7).pack(side="left", padx=(0, 6))
+        bits = []
+        if len(s["looks"]) > 1:
+            bits.append(f"{len(s['looks'])} looks")
+        if s["when"] != "tap":
+            bits.append({"top": "highest one", "other": f"taps {s['target']}",
+                         "spot": "fixed spot"}[s["when"]])
+        if bits:
+            self.text(tags, " · ".join(bits), 9, MUTED).pack(side="left")
+        self.clickable(head, lambda k=key: self.toggle(k))
+        if is_open:
+            self.step_detail(row, s)
+        return row
+
+    def toggle(self, key):
+        self.open_key = None if self.open_key == key else key
+        self.draw_list(self.model.view())
+        if self.open_key:
+            self.win.after_idle(lambda: self.list.show(self.rows[key]))
+
+    def step_detail(self, row, s):
+        d = tk.Frame(row, bg=PANEL, padx=10)
+        d.pack(fill="x")
+        d.columnconfigure(0, weight=1)
+        d.columnconfigure(1, weight=1)
+        left = tk.Frame(d, bg=PANEL)
+        left.grid(row=0, column=0, sticky="nw", padx=(64, 20), pady=(4, 8))
+        self.text(left, "LOOKS", 8, MUTED, True).pack(anchor="w")
+        tiles = tk.Frame(left, bg=PANEL)
+        tiles.pack(anchor="w", pady=(4, 0))
+        for n, b in enumerate(s["looks"]):
+            self.look_tile(tiles, b, s).grid(row=n // 2, column=n % 2, padx=(0, 8), pady=(0, 6),
+                                              sticky="nw")
+        n = len(s["looks"])
+        add = tk.Label(tiles, text="+ Add a look", bg=PANEL, fg=MUTED, font=(FONT, 9),
+                       width=20, height=3, highlightthickness=1, highlightbackground=GREY,
+                       cursor="hand2")
+        add.grid(row=n // 2, column=n % 2, padx=(0, 8), pady=(0, 6), sticky="nw")
+        add.bind("<Button-1>", lambda _e: self.add_look_menu(add, s))
+
+        right = tk.Frame(d, bg=PANEL)
+        right.grid(row=0, column=1, sticky="nw", pady=(4, 8))
+        self.text(right, "WHEN SEEN", 8, MUTED, True).pack(anchor="w")
+        var = tk.StringVar(value=s["when"])
+        for when, label in WHEN_TEXT.items():
+            if when == s["when"] and s["target"]:
+                label = f"{label.rstrip('…')}: {s['target']}"
+            tk.Radiobutton(right, text=label, value=when, variable=var, bg=PANEL, fg=FG,
+                           activebackground=PANEL, activeforeground=FG, selectcolor=FIELD,
+                           highlightthickness=0, bd=0, font=(FONT, 10), anchor="w",
+                           command=lambda w=when, v=var: self.choose_when(s, w, v)).pack(
+                anchor="w", pady=1)
+        tk.Frame(right, bg=FIELD, height=1).pack(fill="x", pady=6)
+        for opt, label in EXTRA_OPTIONS.items():
+            ov = tk.BooleanVar(value=opt in s["options"])
+            tk.Checkbutton(right, text=label, variable=ov, bg=PANEL, fg=FG, activebackground=PANEL,
+                           activeforeground=FG, selectcolor=FIELD, highlightthickness=0, bd=0,
+                           font=(FONT, 10), anchor="w",
+                           command=lambda o=opt, v=ov: self.change(
+                               self.model.set_option(s["key"], o, v.get()))).pack(anchor="w")
+        foot = tk.Frame(d, bg=PANEL)
+        foot.grid(row=1, column=0, columnspan=2, sticky="ew", padx=(64, 0))
+        tk.Frame(foot, bg=FIELD, height=1).pack(fill="x")
+        rm = self.app.small_button(foot, "Remove step", lambda: self.change(
+            self.model.remove_step(s["key"])))
+        rm.configure(bg=PANEL)
+        rm.color = PANEL
+        rm.pack(side="left", pady=8)
+
+    def look_tile(self, parent, b, s):
+        tile = tk.Frame(parent, bg=PANEL)
+        box = self.pic(tile, b, self.LOOK_W, self.LOOK_H)
+        box.pack()
+        dots = tk.Label(box, text="⋯", bg=FIELD, fg=FG, font=(FONT, 10), width=2, cursor="hand2")
+        dots.place(relx=1.0, x=-4, y=4, anchor="ne")
+        dots.bind("<Button-1>", lambda _e: self.look_menu(dots, b, s))
+        self.text(tile, f"captured in {b['home']}", 8, MUTED).pack(anchor="w")
+        return tile
+
+    def look_menu(self, widget, b, s):
+        m = self.menu()
+        m.add_command(label="Re-capture from the game", command=lambda: self.capture(
+            b["home"], b["name"], replace=True))
+        m.add_command(label="Replace from file…", command=lambda: self.from_file(
+            b["home"], b["name"], replace=True))
+        move = self.menu()
+        for other in self.model.view()["steps"]:
+            if other["key"] != s["key"]:
+                move.add_command(label=other["title"], command=lambda k=other["key"]: self.change(
+                    self.model.move_look(b["name"], k)))
+        if len(s["looks"]) > 1:
+            move.add_separator()
+            move.add_command(label="A step of its own", command=lambda: self.change(
+                self.model.move_look(b["name"], None)))
+        m.add_cascade(label="Move to another step", menu=move)
+        m.add_command(label="Press in every script", command=lambda: self.change(
+            self.model.set_every(b["id"], True)))
+        m.add_separator()
+        m.add_command(label="Remove this look", command=lambda: self.change(
+            self.model.remove_look(b["id"])))
+        self.popup(m, widget)
+
+    def add_look_menu(self, widget, s):
+        m = self.menu()
+        m.add_command(label="Capture from the game", command=lambda: self.capture(
+            self.script, self.model.next_look_name(s["key"]), step=s["key"]))
+        m.add_command(label="From file…", command=lambda: self.from_file(
+            self.script, self.model.next_look_name(s["key"]), step=s["key"]))
+        m.add_command(label="From your other scripts…", command=lambda: self.add_picker(s["key"]))
+        self.popup(m, widget)
+
+    def choose_when(self, s, when, var):
+        if when == "other":
+            m = self.menu()
+            for other in self.model.view()["steps"]:
+                if other["key"] != s["key"]:
+                    m.add_command(label=other["title"], command=lambda b=other["looks"][0]:
+                                  self.change(self.model.set_when(s["key"], "other", b["id"])))
+            m.tk_popup(self.win.winfo_pointerx(), self.win.winfo_pointery())
+            self.win.after(300, self.refresh_if_open)   # closed without a pick: undo the dot
+        elif when == "spot":
+            self.pick_spot(s)
         else:
-            current = self.PRESS_SELF
-        options = [self.PRESS_SELF, spot_label] + list(labels)
-        if current not in options:
-            options.append(current)
-        row = tk.Frame(parent, bg=FIELD)
-        row.pack(fill="x", pady=(4, 0))
-        self.app.label(row, "Press", size=9, color=MUTED).pack(side="left")
-        var = tk.StringVar(value=current)
+            self.change(self.model.set_when(s["key"], when))
 
-        def chosen(lab):
-            if lab == current and lab != spot_label:
-                return
-            if lab == self.PRESS_SELF:
-                self.set_press(b, None)
-            elif lab == spot_label:
-                self.pick_press_spot(b)
-            elif lab in labels:
-                self.set_press(b, {"image": labels[lab]})
-
-        menu = tk.OptionMenu(row, var, *options, command=chosen)
-        menu.config(bg=PANEL, fg=FG, activebackground=GREY, activeforeground=FG, relief="flat",
-                    bd=0, highlightthickness=0, font=(FONT, 9), anchor="w")
-        menu["menu"].config(bg=FIELD, fg=FG, activebackground=BLUE, activeforeground=DARK,
-                            font=(FONT, 9), bd=0)
-        menu.pack(side="left", fill="x", expand=True, padx=(6, 0))
-
-    def set_press(self, b, target):
-        flow_data.set_press_target(self.script, b["name"], target)
-        self.app.log(f"{self.script}: when {b['name']} is seen, it presses "
-                     + (flow_data.describe_target(target) if target else "the image itself"), "info")
-        self.refresh()
-
-    def pick_press_spot(self, b):
+    def pick_spot(self, s):
         if not messagebox.askokcancel(
-                "Fixed spot", "Open the screen in the game where it should press first.\n\n"
-                "After OK, a capture opens: drag a small box on the spot (its centre is "
-                "pressed), then press Enter (C cancels).", parent=self.win):
+                "Fixed spot", "Open the screen in the game where it should tap first.\n\n"
+                "After OK, a capture opens: drag a small box on the spot, then press Enter "
+                "(C cancels).", parent=self.win):
             self.refresh()
             return
-        app, script = self.app, self.script
 
         def job():
             spot = None
             try:
                 spot = flow_data.pick_spot()
             except SystemExit as e:
-                app.q.put(("log", f"Fixed spot: {e}", "bad"))
+                self.app.q.put(("log", f"Fixed spot: {e}", "bad"))
             except Exception as e:
-                app.q.put(("log", f"Fixed spot failed: {e!r}", "bad"))
-            if spot:
-                flow_data.set_press_target(script, b["name"], {"spot": spot})
-                app.q.put(("log", f"{script}: when {b['name']} is seen, it presses "
-                                  f"{flow_data.describe_target({'spot': spot})}", "info"))
-            app.q.put(("grab_done", self.refresh_if_open))
+                self.app.q.put(("log", f"Fixed spot failed: {e!r}", "bad"))
+            done = (lambda: self.change(self.model.set_when(s["key"], "spot", spot))) if spot \
+                else self.refresh_if_open
+            self.app.q.put(("grab_done", done))
 
         threading.Thread(target=job, daemon=True).start()
 
-    def move_to_step(self, b, key):
-        """key = another step (join it as a variant), or None = a step of its own."""
-        target = key or b["name"]
-        if target == b["step"]:
+    def builtin_row(self, b):
+        row = tk.Frame(self.list, bg=BG, highlightthickness=1, highlightbackground=GREY)
+        row.pack(fill="x", padx=(0, 14), pady=(4, 0))
+        head = tk.Frame(row, bg=BG, padx=10, pady=6)
+        head.pack(fill="x")
+        self.text(head, "", 14, width=2).pack(side="left")
+        self.text(head, "-", 12, GREY, True, width=3).pack(side="left")
+        self.text(head, pretty(b["name"].split(" - ")[0]), 10, FG, True, width=13,
+                  anchor="w").pack(side="left")
+        tk.Label(head, text="built-in", bg=DARK, fg="#8cc2ff", font=(FONT, 8), width=22,
+                 height=2).pack(side="left", padx=(4, 12))
+        self.text(head, t("cust.ap_refill", "when the AP window shows · Leaves page limits"), 9,
+                  MUTED).pack(side="left")
+        var = tk.BooleanVar(value=b["on"])
+        tk.Checkbutton(head, text="On", variable=var, bg=BG, fg=FG, activebackground=BG,
+                       activeforeground=FG, selectcolor=FIELD, highlightthickness=0, bd=0,
+                       font=(FONT, 10), command=lambda: self.change(
+                           self.model.set_builtin(b["id"], var.get()))).pack(side="right")
+
+    def marker_row(self, b):
+        row = tk.Frame(self.list, bg=BG)
+        row.pack(fill="x", padx=(0, 14), pady=(0, 2))
+        self.pic(row, b, 120, 30).pack(side="left", padx=(12, 10))
+        self.text(row, b["name"], 9, FG, True).pack(side="left")
+        self.text(row, "  only looked at", 9, MUTED).pack(side="left")
+        rm = self.app.small_button(row, "Remove", lambda: self.change(
+            self.model.remove_look(b["id"])))
+        rm.pack(side="right")
+
+    # ---------- drag to reorder ----------
+    def drag_start(self, key, e):
+        self.drag = {"key": key, "y": e.y_root, "moved": False, "index": None}
+
+    def drag_index(self, y_root):
+        """Where a row dropped at y_root goes (0-based, before the row it's over)."""
+        keys = list(self.rows)
+        for i, k in enumerate(keys):
+            r = self.rows[k]
+            if y_root < r.winfo_rooty() + r.winfo_height() // 2:
+                return i
+        return len(keys)
+
+    def drag_move(self, e):
+        if not self.drag:
             return
-        script_store.set_step(self.script, b["name"], target)
-        self.app.log(f"{self.script}: {b['name']} is now "
-                     + (f"a variant in step {self.step_title(key, self.model['groups'][key])}"
-                        if key else "a step of its own (at the bottom of the priority)"), "info")
-        self.selected = ("step", script_store.group_key(b["name"], script_store.step_map(self.script)))
-        self.refresh()
-
-    # ---------- the pool ----------
-    def draw_pool(self):
-        c = self.pool
-        if self.model is None:
+        if abs(e.y_root - self.drag["y"]) > 4:
+            self.drag["moved"] = True
+        if not self.drag["moved"]:
             return
-        c.delete("all")
-        width = max(c.winfo_width(), self.TILE_W + 20)
-        word = self.search.get().strip().lower()
-        items = [b for b in flow_data.describe_library(self.script) if not b["used"] and not b["every"]
-                 and (not word or word in b["name"].lower() or word in b["home"].lower())]
-        if not items:
-            c.create_text(width // 2, 40, fill=MUTED, font=(FONT, 10), text=(
-                "Nothing matches." if word else
-                "Every captured button is in this script. Capture or import more at the top."))
-            c.configure(scrollregion=(0, 0, width, 80))
+        keys = list(self.rows)
+        i = self.drag_index(e.y_root)
+        self.drag["index"] = i
+        anchor = self.rows[keys[min(i, len(keys) - 1)]]
+        y = anchor.winfo_y() - 3 if i < len(keys) else anchor.winfo_y() + anchor.winfo_height() + 1
+        self.marker.place(x=0, y=y, relwidth=1.0, width=-14)
+        self.marker.lift()
+
+    def drag_end(self, _e):
+        d, self.drag = self.drag, None
+        self.marker.place_forget()
+        if not d or not d["moved"] or d["index"] is None:
             return
-        cols = max(1, (width - 8) // (self.TILE_W + 10))
-        th = self.TILE_H + 52
-        for i, b in enumerate(items):
-            x = 4 + (i % cols) * (self.TILE_W + 10)
-            y = 4 + (i // cols) * (th + 10)
-            tag = f"pool:{b['id']}"
-            c.create_rectangle(x, y, x + self.TILE_W, y + th, fill=PANEL, outline=FIELD, tags=tag)
-            c.create_image(x + self.TILE_W // 2, y + 6 + self.TILE_H // 2, tags=tag,
-                           image=self.photo(b, self.TILE_W - 12, self.TILE_H))
-            name = c.create_text(x + 6, y + self.TILE_H + 12, anchor="nw", fill=FG,
-                                 font=(FONT, 8, "bold"), text=b["name"], width=self.TILE_W - 12,
-                                 tags=tag)
-            c.create_text(x + 6, c.bbox(name)[3] + 1, anchor="nw", fill=MUTED, font=(FONT, 7),
-                          text="built-in" if b["action"] else b["home"], width=self.TILE_W - 12,
-                          tags=tag)
-            c.tag_bind(tag, "<Button-1>", lambda _e, b=b: self.use(b, True))
-            c.tag_bind(tag, "<Enter>", lambda _e: c.configure(cursor="hand2"))
-            c.tag_bind(tag, "<Leave>", lambda _e: c.configure(cursor=""))
-        rows = (len(items) - 1) // cols + 1
-        c.configure(scrollregion=(0, 0, width, 8 + rows * (th + 10)))
+        keys = list(self.rows)
+        i = d["index"]
+        if i > keys.index(d["key"]):
+            i -= 1
+        self.change(self.model.move_step(d["key"], i))
 
-    # ---------- actions ----------
-    def use(self, b, on):
-        script_store.set_used(self.script, b["id"], on)
-        self.app.log(f"{self.script}: {'added' if on else 'removed'} {b['name']} "
-                     f"(captured in {b['home']})", "info")
-        if on and not b["action"] and not b["marker"]:
-            self.selected = ("step", script_store.group_key(b["name"], script_store.step_map(self.script)))
-        self.refresh()
-
-    def every(self, b, on):
-        """Press this button in every script (it then leaves this script's own steps)."""
-        script_store.set_every_script(b["id"], on)
-        if on and b["used"]:
-            script_store.set_used(self.script, b["id"], False)
-        self.app.log(f"{b['name']} is {'now pressed in every script' if on else 'no longer pressed in every script'}"
-                     + ("" if on else f" (add it to a script from the list to use it there)"), "info")
-        self.selected = ("entry", b["id"]) if on else None
-        self.refresh()
-
-    def set_option(self, key, option, on):
-        script_store.set_step_option(self.script, key, option, on)
-        what = script_store.STEP_OPTIONS[option].split(" (")[0].lower()
-        self.app.log(f"{self.script}: step {self.step_title(key, self.model['groups'][key])} - "
-                     f"{what}: {'on' if on else 'off'}", "info")
-        self.refresh()
-
-    def count(self, b, on):
-        script_store.set_counter(self.script, b["name"], on)
-        now = sorted(script_store.counter_names(self.script))
-        self.app.log(f"{self.script}: run counter is now {', '.join(now) or 'nothing'}", "info")
-        self.refresh()
-
-    def reset_arrows(self):
-        if not self.model or not self.model["learned"]:
-            messagebox.showinfo("Reset arrows", "No arrows learned yet - they come from runs.",
-                                parent=self.win)
+    # ---------- changes, toast, undo ----------
+    def change(self, what, images=False):
+        """After a model change: redraw and show what changed, with Undo."""
+        if not what:
+            self.refresh(images)
             return
-        if messagebox.askyesno("Reset arrows", "Forget the order learned from runs? The cards go "
-                               "back to priority order until the next run.", parent=self.win):
+        self.app.log(f"{self.script}: {what}", "info")
+        self.refresh(images)
+        self.show_toast(what, undo=bool(self.model.undo_stack))
+
+    def show_toast(self, what, undo=True):
+        self.toast_text.config(text=what)
+        if undo:
+            self.toast_undo.pack(side="left")
+        else:
+            self.toast_undo.pack_forget()
+        self.toast.place(relx=0.5, rely=1.0, y=-16, anchor="s")
+        self.toast.lift()
+        if self.toast_job:
+            self.win.after_cancel(self.toast_job)
+        self.toast_job = self.win.after(TOAST_FOR, self.toast.place_forget)
+
+    def undo(self):
+        what = self.model.undo()
+        if what:
+            self.app.log(f"{self.script}: undid {what}", "info")
+            self.refresh()
+            self.show_toast(f"Undid: {what}", undo=bool(self.model.undo_stack))
+
+    def refresh_if_open(self, images=False):
+        if self.win.winfo_exists():
+            self.refresh(images)
+
+    def highlight(self, name):
+        """Light up the step of the button the farm just pressed."""
+        key = next((s["key"] for s in self.model.view()["steps"]
+                    if any(b["name"] == name for b in s["looks"])), None)
+        if key == self.live:
+            return
+        old, self.live = self.live, key
+        for k in (old, key):
+            r = self.rows.get(k)
+            if r is not None and r.winfo_exists():
+                edge = YELLOW if k == key else BLUE if k == self.open_key else FIELD
+                r.configure(highlightbackground=edge, highlightcolor=edge)
+
+    # ---------- Usual order (beside the list) ----------
+    def toggle_side(self):
+        self.side_on = not self.side_on
+        if self.side_on:
+            if self.win.winfo_width() < 1180:   # room for the panel beside the list
+                self.win.geometry(f"{self.win.winfo_width() + 330}x{self.win.winfo_height()}")
+            self.side.pack(side="right", fill="y", padx=(0, 0))
+            self.side_btn.configure(bg="#1d3857", fg="#8cc2ff")
+            self.side_btn.color = "#1d3857"
+            self.draw_side()
+        else:
+            self.side.pack_forget()
+            self.side_btn.configure(bg=FIELD, fg=FG)
+            self.side_btn.color = FIELD
+
+    def draw_side(self):
+        p = self.side
+        for w in p.winfo_children():
+            w.destroy()
+        u = self.model.usual_order()
+        top = tk.Frame(p, bg=PANEL, padx=14, pady=10)
+        top.pack(fill="x")
+        self.text(top, "Usual order", 12, FG, True).pack(side="left")
+        if u["runs"]:
+            self.text(top, f"  from {u['runs']:,} runs", 9, MUTED).pack(side="left", pady=(3, 0))
+        x = self.text(top, "✕", 11, MUTED)
+        x.pack(side="right")
+        self.clickable(x, self.toggle_side)
+        body = tk.Frame(p, bg=PANEL, padx=14)
+        body.pack(fill="both", expand=True)
+        if not u["chain"]:
+            self.text(body, t("cust.order_empty", "Shows up after the script has run."), 9,
+                      MUTED).pack(anchor="w", pady=8)
+        for i, node in enumerate(u["chain"]):
+            if i:
+                self.arrow(body, node["share"])
+            n = tk.Frame(body, bg=DARK, padx=8, pady=6)
+            n.pack(fill="x")
+            self.pic(n, node["look"], 110, 28).pack(side="left")
+            self.text(n, node["title"], 10, FG, True).pack(side="left", padx=(10, 0))
+        if len(u["chain"]) > 1:
+            self.text(body, f"↻  back to {u['chain'][0]['title']} · {u['loop']:.0%}", 9,
+                      "#8cc2ff").pack(anchor="w", pady=(4, 0))
+        if u["side"] or u["never"]:
+            tk.Frame(body, bg=FIELD, height=1).pack(fill="x", pady=(12, 8))
+            self.text(body, "SOMETIMES", 8, MUTED, True).pack(anchor="w")
+            for sp in u["side"]:
+                r = tk.Frame(body, bg=PANEL)
+                r.pack(fill="x", pady=2)
+                self.pic(r, sp["look"], 64, 24).pack(side="left")
+                self.text(r, f"  {sp['title']} after {sp['after']}", 9, FG).pack(side="left")
+                self.text(r, f"{sp['share']:.0%}", 9, MUTED).pack(side="right")
+            for title in u["never"]:
+                r = tk.Frame(body, bg=PANEL)
+                r.pack(fill="x", pady=2)
+                self.text(r, f"{title} - never seen", 9, YELLOW).pack(side="left")
+        foot = tk.Frame(p, bg=PANEL, padx=14, pady=10)
+        foot.pack(fill="x", side="bottom")
+        self.text(foot, "Learned while the script runs", 8, MUTED).pack(side="left")
+        if u["chain"]:
+            self.app.small_button(foot, "Reset", self.reset_flow).pack(side="right")
+
+    def arrow(self, parent, share):
+        c = tk.Canvas(parent, bg=PANEL, height=26, highlightthickness=0, bd=0)
+        c.pack(fill="x")
+        c.create_line(63, 2, 63, 24, fill=BLUE, width=2, arrow="last", arrowshape=(7, 8, 4))
+        c.create_text(76, 13, anchor="w", text=f"{share:.0%}", fill="#8cc2ff", font=(FONT, 9))
+
+    def reset_flow(self):
+        if messagebox.askyesno("Usual order", "Forget the order learned from runs?",
+                               parent=self.win):
             flow_data.reset_flow(self.script)
             self.refresh()
 
+    # ---------- ⋯ menu ----------
+    def more_menu(self):
+        m = self.menu()
+        m.add_command(label="Export script…", command=self.export_script)
+        m.add_command(label="Import script…", command=lambda: self.app.import_script(self.win))
+        m.add_command(label="Import buttons…", command=self.import_buttons)
+        m.add_separator()
+        m.add_command(label="Buttons pressed in every script…", command=self.every_dialog)
+        m.add_command(label="Button library…", command=self.library_dialog)
+        if script_store.priority_order(self.script):
+            m.add_separator()
+            m.add_command(label="Steps back in the default order",
+                          command=lambda: self.change(self.model.reset_order()))
+        self.popup(m, self.more_btn)
+
+    def dialog(self, title, w=620, h=520):
+        top = tk.Toplevel(self.win)
+        top.title(title)
+        top.configure(bg=PANEL)
+        top.geometry(f"{w}x{h}+{self.win.winfo_rootx() + 160}+{self.win.winfo_rooty() + 80}")
+        top.transient(self.win)
+        top.bind("<Escape>", lambda _e: top.destroy())
+        return top
+
+    def every_dialog(self):
+        top = self.dialog("Buttons pressed in every script", 560, 420)
+        area = scroll_area(top, PANEL)
+        items = self.model.every_entries()
+        if not items:
+            self.text(area, "None. Use a look's ⋯ menu > Press in every script.", 10,
+                      MUTED).pack(anchor="w", padx=14, pady=14)
+        for b in items:
+            r = tk.Frame(area, bg=PANEL, padx=14, pady=4)
+            r.pack(fill="x")
+            self.pic(r, b, 130, 34).pack(side="left")
+            self.text(r, f"  {b['name']}", 10, FG, True).pack(side="left")
+            self.text(r, f"  {b['home']}", 9, MUTED).pack(side="left")
+            self.app.small_button(r, "Stop", lambda b=b: (
+                top.destroy(), self.change(self.model.set_every(b["id"], False)))).pack(side="right")
+
+    def library_dialog(self):
+        top = self.dialog("Button library", 660, 560)
+        area = scroll_area(top, PANEL)
+        for b in sorted((b for b in flow_data.describe_library(self.script) if not b["action"]),
+                        key=lambda b: (b["name"].lower(), b["home"])):
+            r = tk.Frame(area, bg=PANEL, padx=14, pady=3)
+            r.pack(fill="x")
+            self.pic(r, b, 120, 32).pack(side="left")
+            self.text(r, f"  {b['name']}", 10, FG, True, width=18, anchor="w").pack(side="left")
+            users = self.model.users(b["id"])
+            self.text(r, ", ".join(users) or "no script", 9, MUTED).pack(side="left")
+            self.app.small_button(r, "Delete", lambda b=b: (top.destroy(), self.delete(b))).pack(
+                side="right")
+
+    def delete(self, b):
+        users = self.model.users(b["id"])
+        if not messagebox.askyesno(
+                "Delete button", f"Delete {b['name']} (captured in {b['home']})?\n\n"
+                f"Used by: {', '.join(users) or 'no script'}\n\nThe file is moved to the "
+                f"{b['home']} folder's _old folder.", parent=self.win):
+            return
+        self.change(self.model.delete_picture(b), images=True)
+
+    # ---------- Add button ----------
+    def add_picker(self, step=None):
+        """The picker: capture a new button, or pick one from your other scripts (into `step`
+        as another look, if given)."""
+        title = "Add a look to " + self.model.step_title(step) if step else "Add a button"
+        top = self.dialog(title, 640, 560)
+        head = tk.Frame(top, bg=PANEL, padx=16, pady=12)
+        head.pack(fill="x")
+        self.text(head, title, 12, FG, True).pack(anchor="w")
+        search = tk.StringVar()
+        entry = tk.Entry(head, textvariable=search, bg=FIELD, fg=FG, insertbackground=FG,
+                         relief="flat", font=(FONT, 10), highlightthickness=1,
+                         highlightbackground=BLUE, highlightcolor=BLUE)
+        entry.pack(fill="x", pady=(10, 0), ipady=5)
+        entry.focus_set()
+        row = tk.Frame(head, bg=PANEL)
+        row.pack(fill="x", pady=(10, 0))
+        name = (lambda: self.model.next_look_name(step)) if step else (lambda: self.ask_name())
+
+        def capture():
+            n = name()
+            if n:
+                top.destroy()
+                self.capture(self.script, n, step=step)
+
+        def from_file():
+            n = name()
+            if n:
+                top.destroy()
+                self.from_file(self.script, n, step=step)
+
+        self.app.button(row, "Capture from the game", BLUE, capture).pack(side="left")
+        self.app.small_button(row, "From file…", from_file).pack(side="left", padx=(6, 0))
+        self.text(top, "  FROM YOUR OTHER SCRIPTS", 8, MUTED, True).pack(anchor="w", padx=8,
+                                                                         pady=(6, 4))
+        holder = tk.Frame(top, bg=PANEL)
+        holder.pack(fill="both", expand=True, padx=(16, 4), pady=(0, 12))
+        area = scroll_area(holder, PANEL)
+
+        def draw(*_):
+            for w in area.winfo_children():
+                w.destroy()
+            items = self.model.addable(search.get())
+            if not items:
+                self.text(area, "Nothing matches." if search.get().strip() else
+                          "Every captured button is in this script.", 10, MUTED).grid(
+                    row=0, column=0, sticky="w", pady=8)
+            for i, b in enumerate(items):
+                tile = tk.Frame(area, bg=DARK, padx=6, pady=5, cursor="hand2")
+                tile.grid(row=i // 4, column=i % 4, padx=(0, 8), pady=(0, 8), sticky="nw")
+                self.pic(tile, b, self.TILE_W, self.TILE_H).pack()
+                self.text(tile, b["name"][:18], 9, FG, True, anchor="w").pack(fill="x", pady=(3, 0))
+                used = ", ".join(b["used_in"]) if b["used_in"] else b["home"]
+                self.text(tile, ("used in " + used if b["used_in"] else used)[:24], 8, MUTED,
+                          anchor="w").pack(fill="x")
+                self.clickable(tile, lambda b=b: pick(b))
+
+        def pick(b):
+            top.destroy()
+            what = self.model.add(b["id"], step)
+            self.open_key = step or script_store.group_key(
+                b["name"], script_store.step_map(self.script))
+            self.change(what)
+            if self.open_key in self.rows:
+                self.win.after_idle(lambda: self.list.show(self.rows[self.open_key]))
+
+        search.trace_add("write", draw)
+        draw()
+
+    def ask_name(self):
+        name = simpledialog.askstring(
+            "New button", "Name for the new button (e.g. go, confirm, try again):",
+            parent=self.win)
+        name = (name or "").strip()
+        if name and (BAD_CHARS & set(name) or name.startswith(".")):
+            messagebox.showerror("New button", 'A name can\'t contain \\ / : * ? " < > |',
+                                 parent=self.win)
+            return None
+        if name and (script_store.script_dir(self.script) / f"{name}.png").exists():
+            messagebox.showerror("New button", f"{name} is already in this script's folder - "
+                                 "pick another name.", parent=self.win)
+            return None
+        return name or None
+
+    # ---------- pictures: capture / from file ----------
+    def confirm_replace(self, home, name):
+        users = self.model.users(f"{home}/{name}")
+        return messagebox.askyesno(
+            "Replace picture", f"Replace the picture of {name}?\n\nUsed by: "
+            f"{', '.join(users) or 'no script'}", parent=self.win)
+
+    def capture(self, home, name, step=None, replace=False):
+        if replace and not self.confirm_replace(home, name):
+            return
+        if not messagebox.askokcancel(
+                "Capture from the game", "Open the screen with this button in the game first.\n\n"
+                "After OK, a capture opens: drag a box around the button, then press Enter "
+                "(C cancels).", parent=self.win):
+            return
+
+        def done():
+            if not self.win.winfo_exists():
+                return
+            saved = (script_store.script_dir(home) / f"{name}.png").exists()
+            if replace or not saved:
+                self.refresh(images=True)
+                return
+            self.open_key = step or script_store.group_key(name, script_store.step_map(self.script))
+            self.change(self.model.picked(home, name, step), images=True)
+
+        self.app.grab_image(home, name, done)
+
+    def from_file(self, home, name, step=None, replace=False):
+        path = filedialog.askopenfilename(
+            parent=self.win, title=f"Picture for {name}",
+            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp")])
+        if not path or (replace and not self.confirm_replace(home, name)):
+            return
+        img = app_config.cv2.imread(path, app_config.cv2.IMREAD_UNCHANGED)
+        if img is None:
+            messagebox.showerror("From file", "Couldn't read that image.", parent=self.win)
+            return
+        _, region = gamewin.find_window()
+        width = region[2] if region else 2405   # assume it was cut at the game's current size
+        script_store.save_image(home, name, img, width)
+        self.app.log(f"Saved {name}.png (from {Path(path).name}, window width {width})", "good")
+        if replace:
+            self.refresh(images=True)
+            return
+        self.open_key = step or script_store.group_key(name, script_store.step_map(self.script))
+        self.change(self.model.picked(home, name, step), images=True)
+
+    # ---------- sharing ----------
     def export_script(self):
         path = filedialog.asksaveasfilename(
             parent=self.win, title="Export script", defaultextension=script_share.SHARE_EXT,
@@ -793,111 +772,6 @@ class Customizer:
                             "\n\nSend that one file. Your friend opens it with Import script.",
                             parent=self.win)
 
-    def import_script(self):
-        self.app.import_script(self.win)
-
-    def ask(self, title, prompt):
-        name = simpledialog.askstring(title, prompt, parent=self.win)
-        name = (name or "").strip()
-        if name and (BAD_CHARS & set(name) or name.startswith(".")):
-            messagebox.showerror(title, 'A name can\'t contain \\ / : * ? " < > |',
-                                 parent=self.win)
-            return None
-        return name or None
-
-    def confirm_replace(self, home, name):
-        if not (script_store.script_dir(home) / f"{name}.png").exists():
-            return True
-        users = [s for s in script_store.list_scripts() if f"{home}/{name}" in script_store.used_ids(s)]
-        return messagebox.askyesno(
-            "Replace image", f"Replace the picture of {name}?\n\nUsed by: "
-            f"{', '.join(users) or 'no script'}", parent=self.win)
-
-    def grab(self, home, name, pick=False, step=None):
-        """Capture an image; pick=True adds it to this script (into `step`, if given)."""
-        if not self.confirm_replace(home, name):
-            return
-        if not messagebox.askokcancel(
-                "Capture from game", "Open the screen with this button in the game first.\n\n"
-                "After OK, a capture opens: drag a box around the button, then press Enter "
-                "(C cancels).", parent=self.win):
-            return
-        if pick:
-            script_store.freeze_use(self.script)
-
-        def done():
-            if pick and (script_store.script_dir(home) / f"{name}.png").exists():
-                if step:
-                    script_store.set_step(self.script, name, step)
-                script_store.set_used(self.script, f"{home}/{name}", True)
-                self.selected = ("step", script_store.group_key(name, script_store.step_map(self.script)))
-            self.refresh_if_open()
-
-        self.app.grab_image(home, name, done)
-
-    def refresh_if_open(self):
-        if self.win.winfo_exists():
-            self.refresh()
-
-    def add_grab(self):
-        name = self.ask("Capture new button", NAME_HELP)
-        if name:
-            self.grab(self.script, name, pick=True)
-
-    def add_variant(self, key):
-        """Capture another look of the same step (named <first image>_2, _3 ...)."""
-        names = {b["name"] for b in flow_data.describe_library(self.script)}
-        base = self.model["groups"][key][0]["name"]
-        n = 2
-        while f"{base}_{n}" in names:
-            n += 1
-        self.grab(self.script, f"{base}_{n}", pick=True, step=key)
-
-    def load_file(self, home, name, pick=False):
-        path = filedialog.askopenfilename(
-            parent=self.win, title=f"Image for {name}",
-            filetypes=[("Images", "*.png *.jpg *.jpeg *.webp *.bmp")])
-        if not path or not self.confirm_replace(home, name):
-            return
-        img = app_config.cv2.imread(path, app_config.cv2.IMREAD_UNCHANGED)
-        if img is None:
-            messagebox.showerror("From file", "Couldn't read that image.", parent=self.win)
-            return
-        if pick:
-            script_store.freeze_use(self.script)
-        _, region = gamewin.find_window()
-        width = region[2] if region else 2405  # assume it was cut from the game at its current size
-        script_store.save_image(home, name, img, width)
-        if pick:
-            script_store.set_used(self.script, f"{home}/{name}", True)
-            self.selected = ("step", script_store.group_key(name, script_store.step_map(self.script)))
-        self.app.log(f"Saved {name}.png (from {Path(path).name}, window width {width})", "good")
-        self.refresh()
-
-    def add_file(self):
-        name = self.ask("New button from file", NAME_HELP)
-        if name:
-            self.load_file(self.script, name, pick=True)
-
     def import_buttons(self):
         if self.app.import_from(self.win):
-            self.refresh()
-
-    def delete(self, b):
-        users = [s for s in script_store.list_scripts() if b["id"] in script_store.used_ids(s)]
-        if b.get("every"):
-            users.append("every script")
-        if not messagebox.askyesno(
-                "Delete button", f"Delete {b['name']} (captured in {b['home']}) from the list?\n\n"
-                f"Used by: {', '.join(users) or 'no script'}\n\nThe file is moved to the "
-                f"{b['home']} folder's _old folder, not erased.", parent=self.win):
-            return
-        for s in users:  # keep their current picks fixed, minus this one
-            if s == "every script":
-                continue
-            script_store.set_used(s, b["id"], False)
-        if b.get("every"):
-            script_store.set_every_script(b["id"], False)
-        script_store.remove_image(b["home"], b["name"])
-        self.app.log(f"Deleted {b['name']} (moved to {b['home']}/_old)", "info")
-        self.refresh()
+            self.refresh(images=True)
