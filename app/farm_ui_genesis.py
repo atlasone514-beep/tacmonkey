@@ -45,8 +45,8 @@ class GenesisPage:
         import genesis_farm   # the Genesis units are tiles on the Box events tab (farm_ui_box)
         self.genesis_owners = genesis_farm.shared_owners(self.genesis_data["hard"])
         self.genesis_star = {}
-        self.ex_list(self.page_card(self.pages["ex"], "Ex Genesis farm - chapters (Extra)",
-                                    key="ex.title"))
+        self.ex_list(self.page_card(self.pages["ex"], "Ex Genesis - chapters",
+                                    key="ex.title2"))
 
     @staticmethod
     def chapter_title(name):
@@ -66,11 +66,9 @@ class GenesisPage:
 
     def ex_list(self, frame):
         mode, data = "extra", self.genesis_data["extra"]
-        self.label(frame, "Tick chapters to skip all their Extra stages. Each has 1 attempt a day "
-                          "(1 skip ticket); clear a stage by hand once before it can be skipped. "
-                          "On the right: the units farmed in that chapter's Hard stages.",
+        self.label(frame, "Skips Extra stages of ticked chapters, 1 skip ticket each a day.",
                    size=9, color=MUTED, wraplength=520, justify="left",
-                   key="ex.help").pack(anchor="w")
+                   key="ex.help2").pack(anchor="w")
         grid = tk.Frame(frame, bg=PANEL)
         grid.pack(fill="x", pady=(8, 4))
         for i, key in enumerate(data):

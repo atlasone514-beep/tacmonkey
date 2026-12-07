@@ -46,9 +46,8 @@ class DailyPage:
         card = self.page_card(page, "Daily run", key="daily.title")
         head = tk.Frame(card, bg=PANEL)
         head.pack(fill="x")
-        self.label(head, "Each ticked stage runs until today's attempts are used, top to bottom, "
-                         "with its party.", size=9, color=MUTED, anchor="w", justify="left",
-                   wraplength=300, key="daily.help").pack(side="left")
+        self.label(head, "Ticked stages run top to bottom.", size=9, color=MUTED, anchor="w",
+                   key="daily.help3").pack(side="left")
         self.daily_read_btn = self.small_button(head, "Read from game", self.daily_read,
                                                 key="daily.read")
         self.daily_read_btn.pack(side="right")
@@ -63,9 +62,6 @@ class DailyPage:
         self.daily_add_btn = self.small_button(add, "+ Add the open stage", self.daily_add,
                                                key="daily.add")
         self.daily_add_btn.pack(side="left")
-        self.label(add, "open the stage's list in the game first (Quest > Event > Daily Quests "
-                        "or Event Quest > its banner)", size=8, color=MUTED, wraplength=380,
-                   justify="left", key="daily.add_help").pack(side="left", padx=(8, 0))
 
         opts = tk.Frame(card, bg=PANEL)
         opts.pack(fill="x", pady=(10, 0))
@@ -73,20 +69,11 @@ class DailyPage:
                    key="daily.home").pack(anchor="w")
         self.check(opts, "Put my party back when done", self.daily_restore, self.save_settings,
                    key="daily.restore").pack(anchor="w")
-        self.label(opts, "The game keeps one party for every stage, so picking one here changes "
-                         "it for your own play too. On: the run picks yours again at the end.",
-                   size=8, color=MUTED, anchor="w", justify="left", wraplength=500,
-                   key="daily.restore_help").pack(anchor="w", padx=(24, 0))
         self.check(opts, "Use leaves when AP runs out", self.daily_leaves, self.save_settings,
                    key="daily.leaves").pack(anchor="w", pady=(4, 0))
         tk.Frame(card, bg=GREY, height=1).pack(fill="x", pady=(10, 6))
         self.daily_summary = self.label(card, "", size=9, color=MUTED, anchor="w", key=False)
         self.daily_summary.pack(anchor="w")
-        self.label(card, "Auto battle must be on in the game. Party names come from the game: "
-                         "they're read on the first team screen of a run. A stage of your own "
-                         "with no daily limit runs once per Daily run.",
-                   size=8, color=MUTED, anchor="w", justify="left", wraplength=520,
-                   key="daily.foot").pack(anchor="w", pady=(4, 0))
         self.daily_draw()
         self.daily_tick_clock()
 
@@ -235,7 +222,7 @@ class DailyPage:
             text = t("daily.summary", "Today: {done} of {n} done · ticked ones left: {ap} AP",
                      done=done, n=len(specs), ap=ap_left)
         else:
-            text = t("daily.summary_none", "Today's counts not read yet · ticked: up to {ap} AP",
+            text = t("daily.summary_none", "ticked: up to {ap} AP",
                      ap=ap_left)
         self.daily_summary.config(text=text)
 
@@ -428,8 +415,6 @@ class DailyPage:
         row.pack(fill="x", pady=(10, 0))
         self.label(row, "Party", key="party.label").pack(side="left")
         self.party_menu(row, self.vcr_party).pack(side="left", padx=(8, 0))
-        self.label(row, "Picked on the team screen before the first run.", size=8, color=MUTED,
-                   key="party.vcr_help").pack(side="left", padx=(8, 0))
 
 
 __all__ = ["DailyPage"]

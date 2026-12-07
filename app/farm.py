@@ -69,6 +69,8 @@ import time
 
 import app_config
 import gamewin
+import notify
+from run_count import RunCounter
 from app_config import (
     BACK_MARKER, CLICK_COOLDOWN, COLOR_TOL, DONE_MARKER, QUEST_BUTTON, RESULTS_REPEAT,
     SCAN_INTERVAL, STALL_WARNING, STUCK_DIR, STUCK_REPEAT, STUCK_REPEAT_FOR, TAP_ANYWHERE, cv2,
@@ -112,13 +114,13 @@ def check(script=None):
     templates = load_templates(script)
     hwnd, region = find_window()
     if not region:
-        sys.exit(NO_PICTURE[window_state()].replace("Waiting: ", "Check screen: "))
+        sys.exit(NO_PICTURE[window_state()].replace("Waiting: ", "Test buttons: "))
     frame = capture(hwnd, region)
     source = "Windows"
     if frame is None and mod_can_shot(mod_status()):
         frame, source = game_frame(region), "the game (through the mod)"
     if frame is None:
-        sys.exit(NO_PICTURE["black"].replace("Waiting: ", "Check screen: "))
+        sys.exit(NO_PICTURE["black"].replace("Waiting: ", "Test buttons: "))
     time.sleep(1.0)   # a second look: does Windows keep the picture up to date?
     again = capture(hwnd, region) if source == "Windows" else game_frame(region)
     moved = frame_change(frame, again) if again is not None else None
@@ -213,7 +215,6 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     markers = split_markers(templates)
     spots = load_spots(script)
     counters = counter_names(script, templates)
-    log(f"Run counter: {', '.join(sorted(counters)) or 'none - runs are not counted'}")
     opts = step_options(script)
     top_steps = {k for k, o in opts.items() if "top" in o}
     spot_steps = {k for k, o in opts.items() if "spot" in o}
@@ -249,6 +250,8 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             log("WARNING: " + mod_mismatch(status))
     else:
         log("TAC Auto Tap mod not running - using touch taps.")
+    counting = RunCounter(script, bool(status), templates, gamewin.mod_send, say)
+    log(counting.describe())
     goals = GoalWatch(script, status, say, find_button, on_goal)
     for line in goals.describe():
         log(line)
@@ -351,13 +354,26 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
         elif not frozen_said and time.time() - still_since > FROZEN_AFTER:
             say(f"The game's picture hasn't changed for {FROZEN_AFTER} s. If the game is behind "
                 "other windows, Windows may not be updating its picture on this PC: bring it to "
-                "the front, or press Check screen while it's covered (it says if the picture is "
+                "the front, or press Test buttons on screen while it's covered (it says if the picture is "
                 "live).")
             frozen_said = True
 
         if status and time.time() - last_peddler_check >= ACTION_CHECK:
             last_peddler_check = time.time()
             popup = press_known_popup()
+            if popup and popup[1] is None:   # the server error popup, out of Retry tries
+                gamewin.server_retry_reset()
+                pause.set()
+                say(f"{gamewin.SERVER_ERROR}: Retry didn't help {gamewin.SERVER_RETRIES} times - "
+                    "PAUSED. Check the game's connection, then press Resume (F8)")
+                notify.notify("TACMonkey paused", "The game couldn't reach the server")
+                continue
+            if popup and popup[0] == gamewin.SERVER_ERROR:
+                say(f"{gamewin.SERVER_ERROR} - Retry (try {gamewin.server_retry_count()} of "
+                    f"{gamewin.SERVER_RETRIES}) [mod]")
+                last_action = time.time()
+                time.sleep(gamewin.SERVER_GAP)
+                continue
             if popup:
                 say(f"{popup[0]} popped up - {popup[1]} [mod]")
                 last = f"{popup[1]} ({popup[0]})"
@@ -402,6 +418,14 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
         if goals.on():   # results screen: read the goal items before tapping on
             reason = goals.look(frame, region)
             if reason:
+                break
+
+        if counting.poll():   # a new results screen (the mod): one run
+            runs += 1
+            log(f"  runs completed: {runs}")
+            show("Running")
+            if max_runs and runs >= max_runs:
+                reason = f"Reached {max_runs} runs - stopped on the results screen."
                 break
 
         back = act_finished(frame, groups, markers, quest_steps)
@@ -477,9 +501,10 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 warned = False
                 if button in quest_steps:
                     went_back = False
-                if name in counters and streak == 1 and not button.startswith(EVERY_PREFIX):
-                    # (repeat taps are still the same screen)
-                    runs += 1
+                counted = (counting.pressed(name) if streak == 1   # (repeat taps are still
+                           and not button.startswith(EVERY_PREFIX) else 0)   # the same screen)
+                if counted:
+                    runs += counted
                     log(f"  runs completed: {runs}")
                     if max_runs and runs >= max_runs:
                         if finish_last and is_start_step(button):
@@ -496,7 +521,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             elif time.time() - last_action > STALL_WARNING:
                 if not warned:
                     say(f"nothing recognised for {STALL_WARNING}s - unknown screen/popup? "
-                        "(Check screen / `python farm.py test` shows the scores)")
+                        "(Test buttons on screen / `python farm.py test` shows the scores)")
                     warned = True
                 show(f"Stuck: nothing recognised for {STALL_WARNING}s+")
             else:

@@ -334,9 +334,90 @@ KNOWN_POPUPS = (
 )
 PEDDLER = KNOWN_POPUPS[0][1]
 
+# "サーバーとの通信に失敗しました。" (couldn't reach the server) with リトライ / タイトル画面: found by
+# its two buttons' texts, since its object's name hasn't been read yet (the first sighting logs
+# it). Only Retry is ever pressed - the title screen would throw the run away. After
+# SERVER_RETRIES tries within SERVER_WINDOW s the farm pauses and says so instead.
+SERVER_ERROR = "Couldn't reach the server"
+SERVER_RETRY_TEXTS = ("リトライ", "Retry")
+SERVER_TITLE_TEXTS = ("タイトル画面", "Title Screen", "Title")
+SERVER_RETRIES, SERVER_GAP, SERVER_WINDOW = 5, 10.0, 300.0
+_server_tries = []        # when Retry was pressed (time.time())
+_server_paths_said = set()
+
+
+def _text(e):
+    return str(e.get("text") or "").replace("\xa0", " ").strip()
+
+
+def _usable(e):
+    return (isinstance(e, dict) and e.get("on") and e.get("top", True)
+            and isinstance(e.get("x"), (int, float)) and isinstance(e.get("y"), (int, float)))
+
+
+def server_error(els):
+    """The server error popup's Retry button in the mod's list els, or None."""
+    on = [e for e in els if _usable(e)]
+    retry = next((e for e in on if _text(e) in SERVER_RETRY_TEXTS), None)
+    if retry and any(_text(e) in SERVER_TITLE_TEXTS for e in on):
+        return retry
+    return None
+
+
+def server_retry_allowed():
+    """True while Retry may be pressed again (fewer than SERVER_RETRIES tries lately)."""
+    now = time.time()
+    _server_tries[:] = [t for t in _server_tries if now - t < SERVER_WINDOW]
+    return len(_server_tries) < SERVER_RETRIES
+
+
+def server_retry_pressed():
+    """Count a press of Retry; returns which try it was (1-based)."""
+    _server_tries.append(time.time())
+    return len(_server_tries)
+
+
+def server_retry_count():
+    return len(_server_tries)
+
+
+def server_retry_reset():
+    """Forget the tries (after pausing: Resume gets a fresh set)."""
+    _server_tries.clear()
+
+
+def server_path_note(btn):
+    """The Retry button's object path, once per path (for pinning the popup's name later)."""
+    p = str(btn.get("path", ""))
+    if p in _server_paths_said:
+        return None
+    _server_paths_said.add(p)
+    return p
+
+
+# "There's one or more open slots in your party. Start anyway?" (Cancel / Confirm) after Go on a
+# team screen whose party has empty slots - Road to the Top's fixed party. Found by its buttons'
+# texts over the team screen; answered with Confirm only right after the farm's own Go.
+CONFIRM_TEXTS = ("Confirm", "OK", "はい", "決定")
+CANCEL_TEXTS = ("Cancel", "キャンセル", "いいえ")
+
+
+def team_confirm(els):
+    """Confirm of a Cancel / Confirm dialog over the team screen (PartyEditor2), or None."""
+    if not any("PartyEditor2" in str(e.get("path", "")) for e in els if isinstance(e, dict)):
+        return None
+    on = [e for e in els if _usable(e)]   # the dialog's buttons; the team screen's are under it
+    ok = next((e for e in on if _text(e) in CONFIRM_TEXTS), None)
+    if ok and any(_text(e) in CANCEL_TEXTS for e in on):
+        return ok
+    return None
+
 
 def known_popup(els):
     """(name, answer, button) of a known popup showing in the mod's list els, or None."""
+    retry = server_error(els)
+    if retry:
+        return SERVER_ERROR, "Retry", retry
     for name, obj, end, answer in KNOWN_POPUPS:
         btn = next((e for e in els if isinstance(e, dict) and obj in str(e.get("path", ""))
                     and str(e["path"]).endswith(end) and e.get("on")
@@ -347,18 +428,32 @@ def known_popup(els):
     return None
 
 
+# pieces of the mod's raw list reply that mean a known popup may be up (the list is JSON, so a
+# Japanese text may come escaped)
+_POPUP_HINTS = tuple(obj for _, obj, _, _ in KNOWN_POPUPS) + tuple(
+    h for t in SERVER_RETRY_TEXTS for h in {t, json.dumps(t)[1:-1]})
+
+
 def press_known_popup():
     """If a known popup is showing, press its safe button (through the mod). Returns (name,
-    answer) if one was pressed, else None."""
+    answer) if one was pressed, else None. The server error popup: Retry while tries are left
+    (counted; the caller waits SERVER_GAP), else (SERVER_ERROR, None) - nothing pressed, the
+    caller pauses."""
     reply = mod_send("list", timeout=5.0)
-    if not reply or not any(obj in reply for _, obj, _, _ in KNOWN_POPUPS):
+    if not reply or not any(h in reply for h in _POPUP_HINTS):
         return None
     try:
         els = json.loads(reply)
     except ValueError:
         return None
     hit = known_popup(els)
-    if hit and mod_send(f"tap {hit[2]['x']:.4f} {hit[2]['y']:.4f}", timeout=5.0) is not None:
+    if not hit:
+        return None
+    if hit[0] == SERVER_ERROR:
+        if not server_retry_allowed():
+            return SERVER_ERROR, None
+        server_retry_pressed()
+    if mod_send(f"tap {hit[2]['x']:.4f} {hit[2]['y']:.4f}", timeout=5.0) is not None:
         return hit[:2]
     return None
 

@@ -15,6 +15,7 @@ the one the game had when the run started (when "put my party back" is on).
 import re
 import time
 
+import app_config
 import event_scan
 from event_scan import QUEST_LIST
 from genesis_farm import LeafLimit, Stop
@@ -330,6 +331,8 @@ class DailyFarm(VcrFarm):
                 self.sleep(1.0)
             elif state == "popup":
                 self.dismiss_popup(els)
+            elif state == "confirm":
+                self.confirm_open_slots(els)
             elif state == "result":
                 if read_at != since:
                     read_at = since
@@ -400,9 +403,16 @@ class DailyFarm(VcrFarm):
         self.log(f"Daily run: {len(self.rows)} stage{'s' * (len(self.rows) != 1)}, "
                  f"up to {total} AP" + ("" if self.use_leaves else " (no leaves)"))
         reason = "Finished."
+        failed = []
         try:
             for r in self.rows:
-                self.stage(r)
+                try:
+                    self.stage(r)
+                except RuntimeError as e:   # this stage went wrong: say so, go on to the next
+                    failed.append(r["name"])
+                    saved = app_config.log_error(f"Daily run: {r['name']}")
+                    self.say(f"{r['name']}: {e} - skipped (details saved in {saved})", "bad")
+                    self.recover()
         except Stop:
             reason = "Stopped."
         except LeafLimit as e:
@@ -411,12 +421,28 @@ class DailyFarm(VcrFarm):
         finally:
             if reason != "Stopped.":
                 self.wrap_up()
+        if failed:
+            self.say(f"Daily run: {len(failed)} stage{'s' * (len(failed) != 1)} skipped - "
+                     + ", ".join(failed), "bad")
         if reason == "Finished.":
             self.log(f"Daily run finished: {self.done_runs} run{'s' * (self.done_runs != 1)}.")
         else:
             self.log(f"Daily run stopped after {self.done_runs} run"
                      f"{'s' * (self.done_runs != 1)}.")
         return reason
+
+    def recover(self):
+        """After a stage failed: close what's in the way and get back to a list, or home, so
+        the next stage starts from somewhere open_stage knows."""
+        try:
+            self.dismiss_popup()
+            self.close_popups()
+            if self.on_stage_list():
+                self.scanner.back_to_event_list()
+            elif not self.on_chapter_list():
+                self.navigator.go("home")
+        except RuntimeError as e:
+            self.log(f"  (couldn't tidy up after it: {e})")
 
     def wrap_up(self):
         try:

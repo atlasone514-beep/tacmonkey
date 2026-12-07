@@ -23,33 +23,9 @@ from texts import t
 from ui_theme import (
     BG, PANEL, FIELD, FG, MUTED, DARK, GREEN, YELLOW, ORANGE, RED, GREY, BLUE, ACCENT_TEXT,
     NAV_SEL, TILE, FONT)
+from ui_widgets import scroll_area
 
 ARCHIVE_BG, ARCHIVE_FG = "#352f4f", "#c4b5fd"   # the Archive tags
-
-
-def scroll_area(parent, bg):
-    """A frame that scrolls (wheel and bar) inside parent; the bar shows only when needed."""
-    canvas = tk.Canvas(parent, bg=bg, highlightthickness=0)
-    bar = tk.Scrollbar(parent, command=canvas.yview)
-    inner = tk.Frame(canvas, bg=bg)
-    item = canvas.create_window(0, 0, window=inner, anchor="nw")
-    canvas.configure(yscrollcommand=bar.set)
-
-    def fit(_e=None):
-        canvas.configure(scrollregion=canvas.bbox("all"))
-        need = inner.winfo_reqheight() > canvas.winfo_height() + 2
-        if need and not bar.winfo_manager():
-            bar.pack(side="right", fill="y", before=canvas)
-        elif not need and bar.winfo_manager():
-            bar.pack_forget()
-            canvas.yview_moveto(0)
-    inner.bind("<Configure>", fit)
-    canvas.bind("<Configure>", lambda e: (canvas.itemconfigure(item, width=e.width), fit()))
-    wheel = lambda e: canvas.yview_scroll(-e.delta // 120, "units") if bar.winfo_manager() else None
-    canvas.bind("<Enter>", lambda _e: canvas.bind_all("<MouseWheel>", wheel))
-    canvas.bind("<Leave>", lambda _e: canvas.unbind_all("<MouseWheel>"))
-    canvas.pack(side="left", fill="both", expand=True)
-    return inner
 
 
 def fmt_wait(secs):
@@ -127,7 +103,7 @@ class BoxTab:
         self.box_counter = box_farm.DayCounter()
         self.genesis_vars["box"], self.genesis_counts["box"], self.genesis_spins["box"] = {}, {}, {}
         page = scroll_area(page, BG)
-        card = self.page_card(page, "Box events - units", key="box.title")
+        card = self.page_card(page, "Box events", key="box.title2")
         row = tk.Frame(card, bg=PANEL)
         row.pack(fill="x")
         self.box_search = tk.StringVar()
@@ -163,8 +139,8 @@ class BoxTab:
         self.box_order_btn.pack(side="left", padx=(6, 0))
         self.check(srow, "Solo stages only: all events", self.box_solo, self.box_solo_changed,
                    key="box.solo_all").pack(side="right")
-        self.box_star_note = self.label(card, "* only shared stages, kept", size=8, color=MUTED,
-                                        key="box.star_note")   # its own line, under the row
+        self.box_star_note = self.label(card, "* all its stages are shared, so it keeps them",
+                                        size=8, color=MUTED, key="box.star_note2")   # its own line, under the row
         self.box_body = tk.Frame(card, bg=PANEL)
         self.box_body.pack(fill="x", pady=(6, 0))
         foot = tk.Frame(card, bg=GREY, height=1)
@@ -174,7 +150,7 @@ class BoxTab:
         self.box_today.pack(anchor="w")
         self.genesis_info["box"] = self.label(card, "", size=9, color=MUTED, anchor="w")
         self.genesis_info["box"].pack(anchor="w", pady=(2, 0))
-        gcard = self.page_card(page, "Genesis (Hard) - units", key="genesis.title")
+        gcard = self.page_card(page, "Genesis (Hard)", key="genesis.title2")
         self.genesis_body = tk.Frame(gcard, bg=PANEL)
         self.genesis_body.pack(fill="x")
         self.genesis_info["hard"] = self.label(gcard, "", size=9, color=MUTED, anchor="w")
@@ -237,9 +213,8 @@ class BoxTab:
         self.genesis_star = {}
         self.box_star = {}   # box units with only shared quests: a * with Solo stages only
         if not self.live.get("events"):
-            self.label(self.box_body, t("box.empty", "No box events are live right now. When one "
-                                        "is published it shows up here - on start, or press "
-                                        "Refresh."),
+            self.label(self.box_body, t("box.empty2", "No box events are live right now. "
+                                        "Press Refresh to check again."),
                        size=9, color=MUTED, wraplength=540, justify="left",
                        key=False).pack(anchor="w", pady=(8, 0))
         picked, counts = keep.get("box", (set(), {}))
@@ -281,7 +256,7 @@ class BoxTab:
             g = self.box_group("", "genesis", self.genesis_body)
             self.check(g["head"], "Solo stages only", self.genesis_solo,
                        self.genesis_changed).pack(side="right")
-            self.genesis_star_note = self.label(g["head"], "* only shared stages, kept",
+            self.genesis_star_note = self.label(g["head"], "* all its stages are shared, so it keeps them",
                                                 size=8, color=MUTED)
             for u in sorted(gdata, key=str.lower):
                 self.box_tile(g, "hard", u, u in picked, counts.get(u))
@@ -404,7 +379,7 @@ class BoxTab:
             hidden = [k for k in others if k not in shown]
             g["fold"].config(text=(t("box.others_hide", "▾  Hide the other units")
                                    if fold and not hidden else
-                                   t("box.others", "▸  {n} other units ({names})", n=len(hidden),
+                                   t("box.others2", "▸  {n} other unit{s} ({names})", n=len(hidden), s="s" * (len(hidden) != 1),
                                      names=", ".join(self.box_tiles[k]["unit"] for k in hidden[:5])
                                      + ("..." if len(hidden) > 5 else ""))))
             for k in g["keys"]:
@@ -441,10 +416,15 @@ class BoxTab:
             left = sum(1 for k, most in qs if not c.finished(k, most))
             done = bool(qs) and left == 0
             word = "quest" if w["mode"] == "box" else "stage"
-            w["sub"].config(text=t("box.done_today", "done for today") if done else
-                            t("box.tile", "{quests} {word}{s} · {left} left", quests=len(qs),
-                              word=word, s="" if len(qs) == 1 else "s", left=left),
-                            fg=GREEN if done else MUTED)
+            if done:
+                sub = t("box.done_today", "done for today")
+            elif left == len(qs):   # none done yet: the count alone says it
+                sub = t("box.tile_all", "{quests} {word}{s}", quests=len(qs), word=word,
+                        s="" if len(qs) == 1 else "s")
+            else:
+                sub = t("box.tile", "{quests} {word}{s} · {left} left", quests=len(qs),
+                        word=word, s="" if len(qs) == 1 else "s", left=left)
+            w["sub"].config(text=sub, fg=GREEN if done else MUTED)
             w["name"].config(fg=MUTED if done else FG)
         for g in self.box_groups:
             if g["id"] == "genesis":
@@ -616,21 +596,12 @@ class VcrPage:
 
     def build_vcr(self, page):
         card = self.page_card(page, "VCR farm", key="vcr.title")
-        self.label(card, "Replays the quest you're on until every equipped memento is at 100% "
-                         "(each finished run adds 0.1%). Start it on the quest's team screen "
-                         "(Go). Any stage works.", size=9, color=MUTED, wraplength=520,
-                   justify="left", anchor="w", key="vcr.help").pack(anchor="w")
-        self.label(card, "Each run: Go → the battle plays on auto → Quest Missions → Try Again! "
-                         "→ Go again. It stops by itself once all the mementos are at 100%.",
+        self.label(card, "Replays the open quest until every equipped memento is at 100%.",
                    size=9, color=MUTED, wraplength=520, justify="left", anchor="w",
-                   key="vcr.loop").pack(anchor="w", pady=(6, 0))
+                   key="vcr.help2").pack(anchor="w")
         self.vcr_leaves = tk.BooleanVar(value=True)
-        self.check(card, "Use leaves when AP runs out", self.vcr_leaves, self.save_settings,
-                   key="vcr.leaves").pack(fill="x", pady=(10, 0))
-        self.label(card, "Alchemy Drops per refill and the limits come from the Leaves page. "
-                         "Off: it stops when AP runs out.", size=9, color=MUTED, wraplength=500,
-                   justify="left", anchor="w", key="vcr.leaves_help").pack(anchor="w",
-                                                                         padx=(24, 0))
+        self.check(card, "Use leaves when AP runs out (Leaves page)", self.vcr_leaves,
+                   self.save_settings, key="vcr.leaves2").pack(fill="x", pady=(10, 0))
         self.vcr_party_row(card)
 
     def vcr_go(self):
@@ -736,7 +707,7 @@ class ScriptOffers:
                 self.save_settings()
                 self.refresh_scripts()
                 self.log(f"Added the script '{name}' ({images} button images). Pick it on the "
-                         "Scripts page and press Check screen to see whether its images match."
+                         "Scripts page and press Test buttons on screen to see whether its images match."
                          + (f" ({'; '.join(notes)})" if notes else ""), "good")
             self.q.put(("grab_done", done))
         threading.Thread(target=job, daemon=True).start()

@@ -296,8 +296,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         main.pack(side="left", fill="both", expand=True)
         self.build_status(main)
         # bottom part first, so the page in the middle is what shrinks
-        self.label(main, "F8 pause / resume  ·  F9 stop  —  these work from any window",
-                   size=8, color=MUTED).pack(side="bottom", pady=(4, 8))
+        tk.Frame(main, bg=BG, height=8).pack(side="bottom")
         self.build_log(main)
         self.build_controls(main)
 
@@ -473,8 +472,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         controls.pack(side="bottom", fill="x", padx=12, pady=(8, 0))
         self.start_btn = self.button(controls, "Start script", GREEN, self.start_any,
                                      key="start.script")
-        self.pause_btn = self.button(controls, "Pause", FIELD, self.pause_any)
-        self.stop_btn = self.button(controls, "Stop", FIELD, self.stop_any)
+        self.pause_btn = self.button(controls, "Pause  (F8)", FIELD, self.pause_any,
+                                     key="ctl.pause")
+        self.stop_btn = self.button(controls, "Stop  (F9)", FIELD, self.stop_any, key="ctl.stop")
         for b in (self.pause_btn, self.stop_btn):   # quiet grey buttons, like Claude's
             b.config(fg=FG, activeforeground=FG, activebackground=GREY, disabledforeground=GREY)
         self.start_btn.grid(row=0, column=0, sticky="ew")
@@ -555,38 +555,32 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         home = self.check(opts, "Then finish the last quest and go to the home screen",
                           self.finish_home, self.save_settings)
         home.pack(anchor="w", padx=(52, 0), pady=(4, 0))
-        self.label(opts, "Needs the mod. Counted on Go: the last quest runs to the end, Go isn't "
-                         "pressed again.", size=8, color=MUTED, anchor="w").pack(
-            anchor="w", padx=(76, 0))
         # item goals: a list, one row per item (farm_ui_goal)
         self.build_goals(opts, PANEL)
         self.section(opts, "While running")
         self.act_check = self.check(opts, "Go to the next act when one is finished",
                                     self.act_switch)
         self.act_check.pack(fill="x")
-        self.check(opts, "Skip the mercenary (go without hiring) - works mid-run",
+        self.check(opts, "Skip the mercenary",
                    self.skip_merc, self.toggle_merc).pack(fill="x")
-        self.wip_team_row(opts)
         row = tk.Frame(opts, bg=PANEL)
         row.pack(fill="x", pady=(12, 0))
-        self.check_btn = self.button(row, "Check screen", BLUE, self.check_screen)
+        self.check_btn = self.button(row, "Test buttons on screen", BLUE, self.check_screen,
+                                     key="scripts.test")
         self.check_btn.pack(side="left")
-        self.label(row, "  scores each button image on the game now", size=9,
-                   color=MUTED).pack(side="left")
 
     def build_leaves(self, page):
-        card = self.page_card(page, "Leaves - Alchemy Drops for AP refills", key="leaves.title")
-        self.label(card, "Used by the box event, Genesis and Ex farms and the AP refill action. "
-                         "Leave a limit blank for none. A limit stops the farm instead of "
-                         "refilling.",
-                   size=9, color=MUTED, wraplength=520, justify="left",
-                   key="leaves.help").pack(anchor="w")
+        card = self.page_card(page, "Leaves", key="leaves.title2")
+        self.label(card, "Alchemy Drops used for AP refills", size=10, key="leaves.sub").pack(
+            anchor="w")
         self.leaf_per, self.leaf_most, self.leaf_floor = (tk.StringVar(value="7"),
                                                           tk.StringVar(), tk.StringVar())
         self.leaf_spins = []
         for var, lo, text, hint in ((self.leaf_per, 1, "Per refill", "Alchemy Drops"),
-                                    (self.leaf_most, 0, "Max / session", "blank = no limit"),
-                                    (self.leaf_floor, 0, "Stop below", "owned")):
+                                    (self.leaf_most, 0, "Max / session",
+                                     "blank = no limit · then the farm stops"),
+                                    (self.leaf_floor, 0, "Stop below",
+                                     "owned · then the farm stops")):
             row = tk.Frame(card, bg=PANEL)
             row.pack(fill="x", pady=(8, 0))
             self.label(row, text, width=13, anchor="w").pack(side="left")
@@ -745,7 +739,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.enable(self.pause_btn, busy)
         self.enable(self.stop_btn, busy)
         paused = (run and self.state == "Paused") or (grun and self.genesis_pause.is_set())
-        self.pause_btn.config(text="Resume" if paused else "Pause")
+        self.pause_btn.config(text=t("ctl.resume", "Resume  (F8)") if paused
+                              else t("ctl.pause", "Pause  (F8)"))
         for w in (self.max_spin, self.thr_spin, self.act_check, self.script_menu):
             w.config(state="disabled" if run else "normal")
         self.goal_states(run)   # the goals are read at Start
@@ -902,7 +897,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         messagebox.showinfo(
             "Import script", f"Added the script '{name}' with {images} button images.\n\n"
             "Its images were captured on another PC. Open the game on a screen the script "
-            "uses and press Check screen: if a button scores low, re-capture it in Customize."
+            "uses and press Test buttons on screen: if a button scores low, re-capture it in Customize."
             + ("\n\nNote: " + "; ".join(notes) if notes else ""), parent=parent)
         self.customize()
 
@@ -1088,7 +1083,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 self.update_buttons()
             elif kind == "check":
                 _, (w, h), scores, action = msg
-                self.log(f"--- Check screen (window {w}x{h}, threshold {app_config.THRESHOLD:.2f}) ---",
+                self.log(f"--- Test buttons on screen (window {w}x{h}, threshold {app_config.THRESHOLD:.2f}) ---",
                          "muted")
                 for name, score, diff in scores:
                     note = farm.check_note(score, diff)

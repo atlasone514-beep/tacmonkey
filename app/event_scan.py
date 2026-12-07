@@ -143,17 +143,37 @@ class EventScanner(ModClient):
         self.scroll_list(EVENT_LIST, 1)
         return seen
 
-    def open_event(self, name):
+    def settled_event(self, name, hold=0.5, timeout=4.0):
+        """The event's list entry once it stays in the same place for `hold` s (a list that has
+        just opened, from the home screen say, is still sliding in), or None."""
+        last, since, end = None, time.time(), time.time() + timeout
+        while time.time() < end:
+            e = self.visible_events().get(name)
+            spot = (round(e["x"], 3), round(e["y"], 3)) if e else None
+            if spot != last:
+                last, since = spot, time.time()
+            elif spot and time.time() - since >= hold:
+                return e
+            self.sleep(0.15)
+        return self.visible_events().get(name)
+
+    def open_event(self, name, tries=3):
         self.back_to_event_list()
         for step in range(11):
             self.scroll_list(EVENT_LIST, 1 - step / 10)
-            e = self.visible_events().get(name)
-            if e:
+            if not self.visible_events().get(name):
+                continue
+            for _ in range(tries):
+                e = self.settled_event(name)
+                if not e:
+                    break
                 self.tap((e["x"], e["y"]))
-                if self.wait_for(self.on_quest_list, 10):
+                if self.wait_for(self.on_quest_list, 8):
                     self.sleep(1.0)
                     return
-                raise RuntimeError(f"{name}: the event's quest list didn't open")
+                if not self.on_event_list():   # something else opened: not ours to retry
+                    break
+            raise RuntimeError(f"{name}: the event's quest list didn't open")
         raise RuntimeError(f"{name}: not in the event list")
 
     # ---------- quest list ----------

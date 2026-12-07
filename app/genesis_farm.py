@@ -24,6 +24,7 @@ import time
 
 import app_config
 import gamewin
+import notify
 from mod_client import LAG_MAX, POLL, ModClient, Stop
 
 SHARDS_FILE = app_config.RES_DIR / "genesis_shards.json"
@@ -297,10 +298,32 @@ class GenesisFarm(ModClient):
         if not hit:
             return False
         name, answer, btn = hit
+        if name == gamewin.SERVER_ERROR:
+            return self.server_retry(btn)
         self.press(btn)
         self.log(f"  {name} popped up - {answer}")
         self.gone(btn, 3)
         self.sleep(SETTLE)
+        return True
+
+    def server_retry(self, btn):
+        """The server error popup: Retry (up to gamewin.SERVER_RETRIES tries, SERVER_GAP s
+        apart); out of tries, pause and say so - never the title screen."""
+        note = gamewin.server_path_note(btn)
+        if note:
+            self.log(f"  (server error popup: {note})")
+        if not gamewin.server_retry_allowed():
+            gamewin.server_retry_reset()
+            self.say(f"  {gamewin.SERVER_ERROR}: Retry didn't help {gamewin.SERVER_RETRIES} "
+                     "times - paused. Check the game's connection, then press Resume (F8)", "bad")
+            notify.notify("TACMonkey paused", "The game couldn't reach the server")
+            self.pause.set()
+            self.wait_if_paused()
+            return True
+        n = gamewin.server_retry_pressed()
+        self.press(btn)
+        self.log(f"  {gamewin.SERVER_ERROR} - Retry (try {n} of {gamewin.SERVER_RETRIES})")
+        self.sleep(gamewin.SERVER_GAP)
         return True
 
     dismiss_peddler = dismiss_popup   # its old name
