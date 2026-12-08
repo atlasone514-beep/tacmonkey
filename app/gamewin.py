@@ -174,6 +174,7 @@ def _touch(x, y, flags):
 MOD_PORT = 47613
 USE_MOD = True
 last_tap = ""  # how the last successful tap was done: "mod" or "touch" (for the log)
+last_tap_path = None   # the button the last mod tap pressed ("ok <path>" reply), else None
 MOD_RETRY = 30.0      # after failing to reach the mod, wait this long before trying again
 MOD_TAP_WAIT = 4.0    # a tap's reply wait: longer than the mod's own 3 s, so "err timeout" arrives
 _mod_down_until = 0.0
@@ -285,11 +286,14 @@ def tap(hwnd, x, y):
 
     Returns False (and taps nothing) if the touch tap is needed but another window covers the point.
     """
-    global _touch_ready, last_tap
+    global _touch_ready, last_tap, last_tap_path
     x, y = int(x), int(y)
     reply = mod_tap(hwnd, x, y) if USE_MOD else None
+    last_tap_path = None
     if reply:
         last_tap = "mod, late - the game was busy" if reply == "late" else "mod"
+        if reply.startswith("ok "):
+            last_tap_path = reply[3:].split(" (", 1)[0].strip() or None
         return True
     if user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
         return False

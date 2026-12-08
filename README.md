@@ -122,12 +122,18 @@ script, the button library (see which scripts use a picture, delete it) and, for
 its own order, *Steps back in the default order*. A built-in action (AP refill) is a row of its
 own with an On tick.
 
-**Runs** (1.9): with the mod, one results screen is one run (found by its End Quest / Try Again!
-button), whatever the script presses. Without the mod, one setting per script counts them: *count
-a run when [step] is pressed* (the Runs line at the top of Customize). It replaces the old
-"Counts as a run" tick on each picture; a script keeps the step its ticked picture was in. With the
-mod, if the counter step is pressed 3 times and no results screen was seen (a screen TACMonkey
-doesn't know yet), the log says so and runs are counted on the step instead.
+**Runs** (rebuilt in 1.9.1.1): one visit to a results screen is one run. With the mod it's seen
+when the farm's own tap presses End Quest / Try Again! (the mod says which button it pressed), or
+in the mod's list as a backup. The Runs line at the top of Customize picks a counter step (*or
+when [step] is pressed*):
+- a step on the results screen ("back" in a multiplayer script, "end quest") counts its visit,
+  with or without the mod;
+- a step that starts a run (Go, Try Again) can't tell a run finished: with the mod it's only used
+  when no results screen was seen after 3 presses, or the mod stopped answering for 15 s, and only
+  from then on. Pressed again within 10 s it's the same run (AP ran out: Go, leaf, Go).
+
+Taps on one results screen are one run: the x2 taps, a level-up or Peddler popup between them, a
+screen that stays up. The log's fallback line lists the buttons the mod pressed, for a bug report.
 
 **Button names are free.** `go.png`, `try again.png` and so on all work. The priority and the
 looks are saved in the script, not in file names. A new button goes to the bottom of the

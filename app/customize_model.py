@@ -248,11 +248,12 @@ class CustomizeModel:
                              f"{'on' if on else 'off'}")
 
     def set_counter(self, key):
-        """The step that counts a run without the mod (None: not counted)."""
+        """The step that counts a run (None: only results screens, with the mod). A step on
+        the results screen counts its visit; a step that starts a run (Go) is the fallback."""
         self._keep("run counter")
         script_store.set_counter_step(self.script, key)
-        return self._changed(f"Without the mod, a run counts when {self.step_title(key)} is "
-                             "pressed" if key else "Without the mod, runs aren't counted")
+        return self._changed(f"Runs: one results screen, or {self.step_title(key)} pressed"
+                             if key else "Runs: results screens only (needs the mod)")
 
     def add(self, button_id, step=None):
         """Pick a library picture into this script: a step of its own (at the bottom), or a
