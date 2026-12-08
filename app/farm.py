@@ -219,7 +219,8 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     top_steps = {k for k, o in opts.items() if "top" in o}
     spot_steps = {k for k, o in opts.items() if "spot" in o}
     quest_steps = [k for k, o in opts.items() if "quest" in o and k in groups]
-    results_steps = {k for k, v in groups.items() if any(n in counters for n, _, _ in v)}
+    results_steps = {k for k, v in groups.items() if any(n in counters for n, _, _ in v)
+                     and not is_start_step(k)}   # (Go as the counter isn't a results screen)
     finishing = None   # time the run limit was reached on a Go (finish_last: the last quest)
     if spots:
         log("Fixed tap spots: " + ", ".join(f"{b} at {x:.0%} across, {y:.0%} down"
@@ -420,7 +421,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             if reason:
                 break
 
-        if counting.poll():   # a new results screen (the mod): one run
+        if counting.poll():   # a new results screen (the mod's list): one run
             runs += 1
             log(f"  runs completed: {runs}")
             show("Running")
@@ -501,8 +502,9 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 warned = False
                 if button in quest_steps:
                     went_back = False
-                counted = (counting.pressed(name) if streak == 1   # (repeat taps are still
-                           and not button.startswith(EVERY_PREFIX) else 0)   # the same screen)
+                # every tap, repeats too: the counter knows one screen from the next
+                counted = counting.press(name, gamewin.last_tap_path,
+                                         every=button.startswith(EVERY_PREFIX))
                 if counted:
                     runs += counted
                     log(f"  runs completed: {runs}")
