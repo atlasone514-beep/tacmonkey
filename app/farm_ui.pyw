@@ -32,6 +32,7 @@ import farm_ui_daily
 import farm_ui_genesis
 import farm_ui_goal
 import farm_ui_log
+import farm_ui_shop
 import farm_ui_update
 import live_data
 import notify
@@ -47,7 +48,8 @@ SETTINGS = app_config.APP_DIR / "ui_settings.json"  # remembers script and check
 
 
 class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
-          farm_ui_box.VcrPage, farm_ui_daily.DailyPage, farm_ui_genesis.GenesisPage,
+          farm_ui_box.VcrPage, farm_ui_daily.DailyPage, farm_ui_shop.ShopPage,
+          farm_ui_genesis.GenesisPage,
           farm_ui_goal.GoalPanel, farm_ui_log.LogPanel, farm_ui_update.UpdateBar):
     def __init__(self, root):
         self.root = root
@@ -270,6 +272,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         ("story", "", "Scripts"),
         ("farms", "", "Box events"),
         ("daily", "\ue787", "Daily"),
+        ("shops", "\ue719", "Shops"),
         ("vcr", "", "VCR"),
         ("leaves", "", "Leaves"),
         ("buttons", "", "Buttons"),
@@ -314,6 +317,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.build_settings(self.pages["settings"])
         self.build_box(self.pages["box"])     # after the others: it updates their buttons
         self.build_daily(self.pages["daily"])
+        self.build_shops(self.pages["shops"])
         self.build_dev(self.pages["dev"])
         self.show_page("story")
 
@@ -673,6 +677,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
     def start_any(self):
         if self.page == "daily":
             self.daily_go()
+        elif self.page == "shops":
+            self.shop_scan_go()
         elif self.page == "vcr":
             self.vcr_go()
         elif self.page in self.PAGE_MODE:
@@ -732,6 +738,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
             text, can = t("start.vcr", "Start VCR farm"), not busy
         elif self.page == "daily":
             text, can = t("start.daily", "Start daily run"), not busy and bool(self.daily_rows())
+        elif self.page == "shops":
+            text, can = t("start.shops", "Scan shops"), not busy
         else:
             text, can = t("start.script", "Start script"), not busy
         self.start_btn.config(text=text)
@@ -1092,7 +1100,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 self.log(action, "info")
             elif kind == "check_done":
                 self.enable(self.check_btn, True)
-            elif kind == "grab_done":
+            elif kind in ("grab_done", "call"):   # run this on the window's thread
                 if msg[1]:
                     msg[1]()
             elif kind == "goal_read":
@@ -1152,8 +1160,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 self.notify_end(t("notify.farm", "{farm} finished", farm=self.genesis_name),
                                 msg[1], t("notify.shards", "Shards: {got}", got=got) if got else "")
                 self.update_buttons()
-                if self.genesis_mode == "daily":
-                    self.daily_done(msg[1])
+                self.job_done(msg[1])
         if self.genesis_running():   # F8 pause / resume and F9 stop work for the Genesis farm too
             keys = (gamewin.key_down(gamewin.VK_F8), gamewin.key_down(gamewin.VK_F9))
             if keys[0] and not self.genesis_keys_prev[0]:

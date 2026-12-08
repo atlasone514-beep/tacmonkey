@@ -32,7 +32,7 @@ If the game has a different mod version than the app expects, the log says so.
 
 | Folder | What's in it |
 |---|---|
-| `app/` | The story farm (`farm.py`, with `app_config.py` for the version and folders, `gamewin.py` for the game window and the mod connection, `script_store.py` / `script_share.py` / `flow_data.py` for scripts, `vision.py` for finding buttons and `item_goal.py`), its window (`farm_ui.pyw`, with `farm_ui_box.py`), the Genesis / Ex Genesis farm (`genesis_farm.py`), the box event farm (`box_farm.py`), the event scanner (`event_scan.py`), the shared mod client (`mod_client.py`), live data (`live_data.py`, `texts.py`) and unit portraits (`portraits/`) |
+| `app/` | The story farm (`farm.py`, with `app_config.py` for the version and folders, `gamewin.py` for the game window and the mod connection, `script_store.py` / `script_share.py` / `flow_data.py` for scripts, `vision.py` for finding buttons and `item_goal.py`), its window (`farm_ui.pyw`, with `farm_ui_box.py`), the Genesis / Ex Genesis farm (`genesis_farm.py`), the box event farm (`box_farm.py`), the Daily run (`daily_farm.py`, `daily_model.py`), the coin shop scanner (`shop_scan.py`, `shop_model.py`), the event scanner (`event_scan.py`), the shared mod client (`mod_client.py`), live data (`live_data.py`, `texts.py`) and unit portraits (`portraits/`) |
 | `data/live/` | What the Dev page publishes: box events, pushed scripts and changed wording (every TACMonkey downloads it) |
 | `mod/TACAutoTap/` | BepInEx 6 IL2CPP plugin: presses UI buttons from inside the game over 127.0.0.1:47613 |
 | `tools/` | `modtest.py` (talk to the mod by hand), Genesis loot reader (`--extra` for Extra stages) and reports, and the BepInEx loader patcher |
@@ -218,6 +218,26 @@ spent. Needs TAC Auto Tap 1.3.1. Both are on by default; the Dev page has a swit
 **Where the events come from:** a file on GitHub (`data/live/box_events.json`) that TACMonkey
 downloads on start with the update check (or **Refresh** / **Check now**). Publishing a new box
 event doesn't make a new release, so nobody gets an update prompt.
+
+## Daily run
+
+The **Daily** page runs each ticked once-a-day stage until today's attempts are used ("Available
+x/y" in the game: x runs done of y), with a party picked per stage.
+
+- **+ Add stages** lists every banner in Quest > Event > Daily Quests and Event Quest from a saved
+  scan (`daily_scan.json`). Pick a banner, tick its stages, **Add**. **Rescan** reads every banner
+  again; **Rescan this banner** reads one. The scan opens each banner and backs out: no runs, no AP.
+- A banner with several stages shows as one group; its stages run back to back.
+
+## Coin shops
+
+The **Shops** page shows every shop in Shop > Coin Exchange Shop: how many of each item you've
+bought, what's left and what's sold out, from a saved scan (`shops.json`). Tick what you want to
+buy, and **Set … goal** adds the coins needed as an item goal on the script picked on the
+Scripts page.
+
+**Scan shops** opens each shop, reads it and closes it. It never presses an item (that opens
+Confirm Exchange) or a shop's Update. Needs TAC Auto Tap 1.3.2 (its `shopitems` command).
 
 ## VCR farm
 

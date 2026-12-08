@@ -16,6 +16,7 @@ import re
 import time
 
 import app_config
+import daily_model
 import event_scan
 from event_scan import QUEST_LIST
 from genesis_farm import LeafLimit, Stop
@@ -23,13 +24,13 @@ from party import KEEP
 from vcr_farm import VcrFarm, GO_END, RETRY_END, EMPTY
 
 # (chapter id, list, name in the game, Japanese banner name, AP, per day) - read 2026-11-30;
-# per day is only used until the game's row is read, and the row's "[N/Day]" always wins
-# (Treasure Chamber: reported as 3/day on 2026-12-04; this account's row says [1/Day])
+# per day is only used until the game's row is read: its "Available x/y" always wins (y is the
+# limit). Road to the Top is 3/day (the row also says "[1/Day]", which isn't the limit).
 STAGES = (
     ("quest_ev_rune_personal_get_mon_01", "daily", "Seal Named Material Acquisition Quest",
      "刻印銘名 素材獲得クエスト", 10, 1),
     ("quest_material_super_01", "daily", "Treasure Chamber", "財宝の間", 30, 1),
-    ("quest_uexp_super_cp_02", "daily", "Road to the Top", "頂点への道", 50, 1),
+    ("quest_uexp_super_cp_02", "daily", "Road to the Top", "頂点への道", 50, 3),
     ("quest_ev_vision_clear_cp_14", "daily", "Super Vision Clear Quest",
      "超ビジョンクリアクエスト", 10, 1),
     ("quest_ev_vision_clear_cp_16", "daily", "Vision Clear Quest", "ビジョンクリアクエスト", 10, 3),
@@ -49,11 +50,13 @@ def builtin_specs():
 
 
 def custom_spec(found):
-    """A stage the user added (from add_open): its key is chapter id + the stage's title."""
-    return {"key": f"{found['id']}|{found['title']}", "id": found["id"],
+    """A stage the user added (from the "+ Add stages" picker): its key is the banner's id + the
+    stage's title (+ which one, when the banner repeats a title - daily_model.stage_key)."""
+    nth = found.get("nth") or 1
+    return {"key": daily_model.stage_key(found["id"], found["title"], nth), "id": found["id"],
             "list": found.get("list"), "title": found["title"], "name": found["title"],
             "jp": "", "ap": found.get("ap"), "per_day": found.get("per_day"), "custom": True,
-            "note": ""}
+            "note": "", "nth": nth, "banner": found.get("banner") or ""}
 
 
 def norm(t):
@@ -74,24 +77,28 @@ BATTLE_MAX = 30 * 60
 
 
 def parse_row(text):
-    """A limited stage row -> {"title", "ap", "used", "limit"} (missing parts left out).
+    """A limited stage row -> {"title", "ap", "used", "limit", "options"} (missing parts left
+    out).
+
+    "Available x/y" is the count: x runs done today out of y (1.9.1 - Road to the Top shows
+    "[1/Day]" next to "Available 0/3", and 3 is right). "[N/Day]" is only the limit when the row
+    has no "Available".
 
     The mod's row text drops repeats, so "3/3 stars · Available 0/1" reads
-    "3 | / | Available | 0 | 1 | [1/Day] | Name | 10". The limit is taken from "[N/Day]"; "used"
-    is the number after "Available". When that number is missing (it repeated one shown before),
-    it's one of the earlier numbers - the highest that fits (never more than the limit), so a
-    stage is only ever taken as done, never run past its limit. A row without "[N/Day]" takes
-    its limit from "Available x/y" when both numbers are there."""
+    "3 | / | Available | 0 | 1 | [1/Day] | Name | 10". When y is missing it repeated a number
+    shown before (or x itself): those are its "options", and read_count picks one with what it
+    knows of the stage. When x is missing too, both repeated earlier numbers: the stage is taken
+    as done, never run past its limit."""
     parts = [event_scan.clean(p) for p in text.split("|")]
     out = {}
     lim = next((m for m in (re.match(r"\[(\d+)/Day", p) for p in parts) if m), None)
-    if lim:
-        out["limit"] = int(lim.group(1))
     titles = [p for p in parts if p and not p.isdigit() and p not in ("/", "Available")
               and not p.startswith("[")]
     if titles:
         out["title"] = titles[0]
     if "Available" not in parts:
+        if lim:
+            out["limit"] = int(lim.group(1))
         return out
     i = parts.index("Available")
     before = [int(p) for p in parts[:i] if p.isdigit()]
@@ -103,30 +110,48 @@ def parse_row(text):
     rest = [int(p) for p in parts[i + 1 + len(after):] if p.isdigit()]
     if rest:
         out["ap"] = rest[-1]
-    n = out.get("limit")
-    if n is None:
-        if after:
-            out["used"] = after[0]
-        if len(after) >= 2 and after[1] > 0:
-            out["limit"] = after[1]
-        return out
-    if len(after) >= 2:
+    if len(after) >= 2 and after[1] > 0:
+        out["used"], out["limit"] = after[0], after[1]
+    elif len(after) == 1:   # y repeated an earlier number, or x itself ("Available 1/1")
         out["used"] = after[0]
-    elif len(after) == 1 and after[0] != n:
-        out["used"] = after[0]
-    else:   # "used" repeated an earlier number (or is the limit itself)
-        fits = [v for v in before + after if v <= n]
-        out["used"] = max(fits) if fits else n
+        out["options"] = sorted({v for v in before + after if v >= after[0] and v > 0})
+    elif before:            # x and y both repeated earlier numbers: done
+        out["used"] = out["limit"] = max(before)
     return out
+
+
+def pick_limit(info, known=None):
+    """The limit from a parsed row: its own y, else the one of its options that matches what's
+    known of the stage (the built-in list, or what was read before), else the smallest that
+    fits - so a stage is taken as done rather than run past its limit."""
+    if info.get("limit"):
+        return info["limit"]
+    options = info.get("options") or []
+    if known and known in options:
+        return known
+    return options[0] if options else known
 
 
 def row_info(text):
     """Any stage row: a once-a-day one ("Available x/y", "[N/Day]") or a plain one."""
     if "Available" in text or "/Day" in text:
         return parse_row(text)
-    info = event_scan.parse_quest_text(text)
+    parts = [p for p in text.split("|")]
+    tags = [event_scan.clean(p) for p in parts if event_scan.clean(p).startswith("[")]
+    rest = [p for p in parts if not event_scan.clean(p).startswith("[")]
+    # "[Hard] | Phantom Soldier Manifestation ~Agatha~ | 10 | 0 | / | 4": the name is after the tag
+    info = event_scan.parse_quest_text("|".join(rest) if tags and rest else text)
     if "max" in info:
         info["limit"] = info.pop("max")
+    nums = [event_scan.clean(p) for p in rest]
+    if nums and nums[-1] == "/" and len([n for n in nums if n.isdigit()]) >= 2:
+        # "AP | used | /" - the limit repeated a number shown before, so the mod dropped it
+        digits = [int(n) for n in nums if n.isdigit()]
+        info["ap"], info["used"] = digits[0], digits[-1]
+        info["options"] = sorted({v for v in digits if v >= digits[-1] and v > 0})
+    if tags:
+        info["tag"] = tags[0]
+        info.setdefault("title", tags[0])   # "[Hell] | 10 | 0 | / | 4": the tag is all it has   # 1.9.0 saved "[Hard]" as the title; find_row still matches it
     return info
 
 
@@ -147,6 +172,8 @@ class DailyFarm(VcrFarm):
         self.done_runs = 0
         self.result_buttons_logged = False
         self.party_stage = None   # the last stage seen with a party button
+        self.rows_logged = set()  # stages whose raw row text was logged
+        self.open_banner = None   # the banner whose stage list this farm opened last
 
     # ---------- lists and stages ----------
     def on_chapter_list(self):
@@ -171,14 +198,16 @@ class DailyFarm(VcrFarm):
         return [e for e in self.elements() if e["top"] and ROW_PART in e["path"]
                 and e["path"].endswith("(Clone)") and e["text"]]
 
-    def find_row(self, title):
-        """The open chapter's row titled `title`, scrolled into view (most chapters have one)."""
+    def find_row(self, title, nth=1):
+        """The open chapter's row titled `title` (the nth of that title), scrolled into view
+        (most chapters have one)."""
         want = norm(title)
         for step in range(11):
-            rows = self.stage_rows()
-            hit = next((r for r in rows if norm(row_info(r["text"]).get("title")) == want
-                        and 0.2 < r["y"] < 0.92), None)
-            if hit:
+            rows = sorted(self.stage_rows(), key=lambda r: r["y"])
+            same = [r for r in rows if want in (norm(row_info(r["text"]).get("title")),
+                                                norm(row_info(r["text"]).get("tag")))]
+            hit = same[nth - 1] if len(same) >= nth else None
+            if hit and 0.2 < hit["y"] < 0.92:
                 return hit
             if step == 0 and len(rows) <= 1 and \
                     not self.scanner.find(QUEST_LIST + "/contents/Down"):
@@ -187,7 +216,13 @@ class DailyFarm(VcrFarm):
         return None
 
     def open_stage(self, spec):
-        """Open the stage's chapter from wherever the game is: its stage row."""
+        """Open the stage's chapter from wherever the game is: its stage row. A stage of the
+        banner already open (the one before it in a group) is found right there."""
+        if self.open_banner == spec["id"] and self.on_stage_list():
+            row = self.find_row(spec["title"], spec.get("nth") or 1)
+            if row:
+                return row
+        self.open_banner = None
         lists = [spec["list"]] if spec.get("list") in LIST_BUTTON else []
         lists += [k for k in ("daily", "event") if k not in lists]
         if self.on_stage_list():
@@ -207,7 +242,8 @@ class DailyFarm(VcrFarm):
                     continue   # the other list was open, or it's gone
                 raise
             self.wait_for(self.stage_rows, 8)
-            row = self.find_row(spec["title"])
+            self.open_banner = spec["id"]
+            row = self.find_row(spec["title"], spec.get("nth") or 1)
             if row:
                 return row
             raise RuntimeError(f"{spec['name']}: its chapter is there, but not this stage")
@@ -215,9 +251,12 @@ class DailyFarm(VcrFarm):
 
     def read_count(self, spec, row=None):
         row = row or self.open_stage(spec)
+        if spec["key"] not in self.rows_logged:   # the raw row once a run: what was read from
+            self.rows_logged.add(spec["key"])
+            self.log(f"  ({spec['name']} row: {event_scan.clean(row['text'])})", "muted")
         info = row_info(row["text"])
-        limit = info.get("limit") or spec.get("per_day")
-        used = info.get("used", 0) if limit else 0
+        limit = pick_limit(info, spec.get("per_day"))
+        used = min(info.get("used", 0), limit) if limit else 0
         self.counts[spec["key"]] = (used, limit)
         self.on_counts(dict(self.counts))
         return used, limit, row
@@ -225,8 +264,9 @@ class DailyFarm(VcrFarm):
     def leave_to_list(self):
         if self.on_stage_list():
             self.scanner.back_to_event_list()
+        self.open_banner = None
 
-    # ---------- adding stages ----------
+    # ---------- adding stages: the banner scan ----------
     def open_rows(self):
         """The open chapter's stages: [{"title", "ap", "per_day"}] (scrolled through)."""
         out = []
@@ -234,38 +274,65 @@ class DailyFarm(VcrFarm):
             info = row_info(q["text"])
             if info.get("title"):
                 out.append({"title": info["title"], "ap": info.get("ap"),
-                            "per_day": info.get("limit")})
+                            "per_day": pick_limit(info)})
         return out
 
-    def add_open(self):
-        """Read-only: the stages of the chapter open in the game (its stage list), for the user
-        to add. The chapter's id isn't on its own screen, so the farm backs out to the list and
-        opens the banners showing there (2-3) until one has the same stages. No team screen, no
-        Go. on_scan gets [{"id", "list", "title", "ap", "per_day"}]."""
+    def banner_texts(self):
+        """Every banner in the open list, top to bottom: {id: its text} (scrolled through)."""
+        seen = {}
+        for step in range(11):
+            self.scanner.scroll_list(event_scan.EVENT_LIST, 1 - step / 10)
+            for cid, e in sorted(self.scanner.visible_events().items(), key=lambda kv: kv[1]["y"]):
+                seen.setdefault(cid, event_scan.clean(e.get("text") or ""))
+        self.scanner.scroll_list(event_scan.EVENT_LIST, 1)
+        return seen
+
+    def read_banner(self, cid, kind, text, order):
+        """Open one banner, read its stages, back out (no team screen, no Go). A banner that
+        opens some other screen (a point quest, a story) is noted as one that can't be added,
+        and the farm finds its way back to the list."""
         try:
-            if not self.on_stage_list():
-                raise RuntimeError("open the stage's list in the game first (Quest > Event > "
-                                   "Daily Quests or Event Quest > its banner)")
-            rows = self.open_rows()
-            if not rows:
-                raise RuntimeError("no stages on the open screen")
-            titles = [norm(r["title"]) for r in rows]
-            self.log("Open stage" + ("s" if len(rows) > 1 else "") + ": "
-                     + ", ".join(r["title"] for r in rows))
-            self.scanner.back_to_event_list()
-            self.sleep(0.5)
-            seen = sorted(self.scanner.visible_events().items(), key=lambda kv: kv[1]["y"])
-            for cid, _ in seen:
-                self.scanner.open_event(cid)
-                self.wait_for(self.stage_rows, 6)
-                here = [norm(row_info(r["text"]).get("title")) for r in self.stage_rows()]
-                if here and here[0] == titles[0]:
-                    self.log(f"  It's in the banner {cid}")
-                    self.on_scan([{"id": cid, "list": None, **r} for r in rows])
-                    return "Read."
-                self.scanner.back_to_event_list()
-            raise RuntimeError("couldn't tell which banner it's in - open the stage's list "
-                               "straight from the banner list and try again")
+            self.scanner.open_event(cid)
+        except RuntimeError as e:
+            if "not in the event list" in str(e):
+                raise
+            self.recover()
+            self.go_list(kind)
+            return daily_model.make_banner(cid, kind, [], text, other=True, order=order)
+        self.wait_for(self.stage_rows, 8)
+        rows = self.open_rows()
+        self.scanner.back_to_event_list()
+        return daily_model.make_banner(cid, kind, rows, text, order=order)
+
+    def scan_banners(self, only=None):
+        """Read-only: every banner in Daily Quests and Event Quest with its stages, for the
+        "+ Add stages" picker (only=(id, list): just that banner). on_scan(banner) gets each as
+        it's read (daily_model.make_banner). No team screen, no Go, no AP."""
+        try:
+            n = 0
+            for kind in ([only[1]] if only else [k for k, _ in daily_model.LISTS]):
+                self.status(f"Daily: reading {dict(daily_model.LISTS)[kind]}")
+                self.go_list(kind)
+                texts = self.banner_texts()
+                ids = [only[0]] if only else list(texts)
+                for cid in ids:
+                    order = list(texts).index(cid) if cid in texts else 0
+                    try:
+                        banner = self.read_banner(cid, kind, texts.get(cid, ""), order)
+                    except RuntimeError as e:
+                        self.say(f"  {cid}: {e}", "bad")
+                        self.recover()
+                        self.go_list(kind)
+                        continue
+                    n += 1
+                    stages = len(banner["stages"])
+                    self.log(f"  {banner['name']}: " + (
+                        "can't be added" if banner["kind"] == "other" else
+                        f"{stages} stage{'s' * (stages != 1)}"))
+                    self.on_scan(banner)
+            self.leave_to_list()
+            self.log(f"Daily scan finished: {n} banner{'s' * (n != 1)} read.")
+            return "Read."
         except Stop:
             return "Stopped."
 
@@ -476,5 +543,5 @@ class DailyFarm(VcrFarm):
         self.wait_for(lambda: self.team_el() is None, 6)
 
 
-__all__ = ["DailyFarm", "STAGES", "builtin_specs", "custom_spec", "KEEP", "parse_row",
+__all__ = ["DailyFarm", "STAGES", "builtin_specs", "custom_spec", "KEEP", "parse_row", "pick_limit",
            "row_info", "LeafLimit", "Stop"]
