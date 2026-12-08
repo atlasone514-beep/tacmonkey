@@ -18,6 +18,9 @@
 //   scroll FX FY V -> move the list under the point to V (0..1).
 //   itemsof PART  -> like items, but the list is found by a piece of its path (for lists with
 //                    something over them, like a quest's results screen).
+//   shopitems PART -> (1.3.2) every item of the shop list whose path contains PART, as "ok [JSON]":
+//                    the game's shop item fields with real numbers (bought, max, sold out, price),
+//                    plus the entry's visible texts and pictures. Read-only.
 //   shot [Q]      -> the frame the game just drew, as "ok <w>x<h> <base64 JPEG>" (quality Q,
 //                    default 70) - read inside the game, so it works while the window is covered.
 // Several programs can be connected at once (up to 8); each command still runs on the game's
@@ -50,11 +53,12 @@ namespace TACAutoTap;
 public class Plugin : BasePlugin
 {
     public const string Guid = "tac.autotap";
-    public const string Version = "1.3.1";
+    public const string Version = "1.3.2";
     public const int Port = 47613;
     private const int MaxLine = 512;
     private static readonly string[] Commands =
-        { "ping", "tap", "probe", "list", "click", "items", "inspect", "scroll", "itemsof", "shot" };
+        { "ping", "tap", "probe", "list", "click", "items", "inspect", "scroll", "itemsof", "shopitems",
+          "shot" };
     private const int MaxClients = 8;
     private static int _clients;
 
@@ -256,6 +260,9 @@ public class TapRunner : MonoBehaviour
             case "itemsof":
                 if (p.Length < 2) return "err usage: itemsof PART-OF-THE-LIST'S-PATH";
                 return UiInspect.ItemsOf(line.Substring(line.IndexOf(' ') + 1).Trim());
+            case "shopitems":
+                if (p.Length < 2) return "err usage: shopitems PART-OF-THE-LIST'S-PATH";
+                return UiShop.ShopItems(line.Substring(line.IndexOf(' ') + 1).Trim());
             case "click":
                 if (p.Length < 2) return "err usage: click <text on the button> [#N]";
                 return UiQuery.Click(line.Substring(line.IndexOf(' ') + 1), Press);

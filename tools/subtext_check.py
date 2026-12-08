@@ -16,7 +16,8 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent / "app"
 MAX_WORDS = 12
 FILES = ["farm_ui.pyw", "farm_ui_box.py", "farm_ui_daily.py", "farm_ui_genesis.py",
-         "farm_ui_goal.py", "farm_ui_log.py", "farm_ui_update.py", "customizer.py"]
+         "farm_ui_goal.py", "farm_ui_log.py", "farm_ui_update.py", "farm_ui_shop.py",
+         "customizer.py"]
 
 
 def text_of(node):

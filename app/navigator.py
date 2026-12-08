@@ -65,6 +65,12 @@ ROUTES = {
                     "back": "GenesisQuestEventMap(Clone)/Button/left/back",
                     "parent": "genesis chapter"},
     "team": {"marker": "PartyEditor2", "open": None, "back": "@0.062,0.941", "parent": None},
+    # Shop > Coin Exchange Shop (1.9.1): the list of coin shops. Home's Shop asks "Convert Zeni
+    # items to Zeni?" every time - a known dialog, answered Cancel on the way.
+    "coin shops": {"marker": "EventShopWindow",
+                   "open": ["HomeBG/HomeBGUI/CanvasBoundsPanel/shop/normalshop",
+                            "ShopMenu(Clone)/shop_coin"],
+                   "back": "EventShopWindow/window/Bottom/back", "parent": "home"},
 }
 
 

@@ -4,14 +4,17 @@ Mixed into farm_ui.App like farm_ui_box: it uses the App's helpers (label, check
 page_card, style_menu, log, q ...) and the Genesis farm's worker / stop / pause machinery, with
 "daily" as one more genesis_mode.
 
-Rows are stage specs (daily_farm.builtin_specs, then the user's own from "Add the open stage",
-which reads the stage list open in the game - picked from when its banner has several).
+Rows are stage specs (daily_farm.builtin_specs, then the user's own from "+ Add stages"). Since
+1.9.1 the picker works from a saved scan of every banner (daily_model, daily_scan.json), and a
+banner's stages show as one group that runs back to back. Only drawing lives here: the scan, the
+picker's contents and the groups come from daily_model, so a WebView page can replace this.
 """
 import threading
 import tkinter as tk
 
 import box_farm
 import daily_farm
+import daily_model
 import app_config
 from farm_ui_box import scroll_area
 from daily_farm import builtin_specs, custom_spec
@@ -28,6 +31,11 @@ def fmt_wait(secs):
     return f"{h} h {m:02d} min" if h else f"{m} min"
 
 
+def short_stage(title, group):
+    """A grouped stage's own part: "激闘クエスト 初級" in the group 激闘クエスト -> "初級"."""
+    return daily_model.short_title(title, group)
+
+
 class DailyPage:
     # ---------- layout ----------
     def build_daily(self, page):
@@ -37,7 +45,8 @@ class DailyPage:
         self.daily_restore = tk.BooleanVar(value=True)
         self.daily_leaves = tk.BooleanVar(value=False)
         self.daily_counts = {"day": None, "c": {}}
-        self.daily_found = []                  # the last "Add stages..." scan
+        self.daily_scan = daily_model.load()   # the saved banner scan behind "+ Add stages"
+        self.picker = None                     # the "+ Add stages" window, while it's open
         self.parties = getattr(self, "parties", [])
         self.party_menus = getattr(self, "party_menus", [])
         self.daily_today_lbl, self.daily_name_lbl = {}, {}
@@ -59,8 +68,8 @@ class DailyPage:
         self.daily_grid.pack(fill="x", pady=(10, 0))
         add = tk.Frame(card, bg=PANEL)
         add.pack(fill="x", pady=(6, 0))
-        self.daily_add_btn = self.small_button(add, "+ Add the open stage", self.daily_add,
-                                               key="daily.add")
+        self.daily_add_btn = self.small_button(add, "+ Add stages", self.daily_add,
+                                               key="daily.add_stages")
         self.daily_add_btn.pack(side="left")
 
         opts = tk.Frame(card, bg=PANEL)
@@ -88,7 +97,8 @@ class DailyPage:
         return self.daily_ticks[k], self.daily_party[k]
 
     def daily_draw(self):
-        """(Re)build the stage rows."""
+        """(Re)build the stage rows: one row per stage, and a banner with several stages as a
+        group (its name, then its stages indented)."""
         grid = self.daily_grid
         for w in grid.winfo_children():
             w.destroy()
@@ -104,43 +114,89 @@ class DailyPage:
                            key=key).grid(row=0, column=col, sticky="w", padx=4)
         tk.Frame(grid, bg=FIELD, height=1).grid(row=1, column=0, columnspan=6, sticky="ew",
                                                 pady=(2, 4))
-        for i, spec in enumerate(self.daily_specs()):
-            r, k = 2 + i, spec["key"]
-            tick, party = self.daily_vars(spec)
-            tk.Checkbutton(grid, variable=tick, command=self.daily_changed, bg=PANEL,
-                           fg="#ffffff", activeforeground="#ffffff",   # the check: white
-                           selectcolor=FIELD, activebackground=PANEL, bd=0,
-                           highlightthickness=0).grid(row=r, column=0, sticky="w", pady=1)
-            cell = tk.Frame(grid, bg=PANEL)
-            cell.grid(row=r, column=1, sticky="w", padx=4)
-            note = f"  ·  {spec['note']}" if spec.get("note") else ""
-            self.daily_name_lbl[k] = self.label(cell, spec["name"] + note, size=10, anchor="w",
-                                                key=False)
-            self.daily_name_lbl[k].pack(anchor="w")
-            sub = "  ·  ".join(x for x in (spec.get("jp"),
-                                            f"{spec['ap']} AP" if spec.get("ap") else "",
-                                            "" if spec.get("per_day") else
-                                            t("daily.no_limit", "no daily limit")) if x)
-            if sub:
-                self.label(cell, sub, size=8, color=MUTED, anchor="w", key=False).pack(anchor="w")
-            if spec.get("custom"):
-                tag = (t("daily.mine", "Mine"), MINE_BG, MINE_FG)
-            elif spec.get("list") == "event":
-                tag = (t("daily.event", "Event"), EVENT_BG, EVENT_FG)
+        r = 2
+        for g in daily_model.group_specs(self.daily_specs()):
+            if g["group"]:
+                self.daily_group_row(grid, r, g)
+                r += 1
+                for spec in g["specs"]:
+                    self.daily_stage_row(grid, r, spec, group=g["name"])
+                    r += 1
             else:
-                tag = (t("daily.daily", "Daily"), FIELD, MUTED)
-            tk.Label(grid, text=tag[0], bg=tag[1], fg=tag[2], font=(FONT, 8), padx=6).grid(
-                row=r, column=2, sticky="w", padx=4)
-            self.daily_today_lbl[k] = self.label(grid, "", size=10, anchor="w", width=9,
-                                                 key=False)
-            self.daily_today_lbl[k].grid(row=r, column=3, sticky="w", padx=4)
-            self.party_menu(grid, party).grid(row=r, column=4, sticky="ew", padx=4)
-            if spec.get("custom"):
-                x = tk.Label(grid, text="✕", bg=PANEL, fg=MUTED, font=(FONT, 9), cursor="hand2",
-                             padx=4)
-                x.grid(row=r, column=5, sticky="w")
-                x.bind("<Button-1>", lambda _e, key=k: self.daily_remove(key))
+                self.daily_stage_row(grid, r, g["specs"][0])
+                r += 1
         self.daily_paint()
+
+    def daily_tag(self, spec):
+        if spec.get("custom"):
+            return t("daily.mine", "Mine"), MINE_BG, MINE_FG
+        if spec.get("list") == "event":
+            return t("daily.event", "Event"), EVENT_BG, EVENT_FG
+        return t("daily.daily", "Daily"), FIELD, MUTED
+
+    def daily_group_row(self, grid, r, g):
+        """A banner's header: one tick for all its stages, its name, remove-all."""
+        specs = g["specs"]
+        var = tk.BooleanVar(value=all(self.daily_vars(s)[0].get() for s in specs))
+
+        def tick_all():
+            for s in specs:
+                self.daily_vars(s)[0].set(var.get())
+            self.daily_changed()
+        tk.Checkbutton(grid, variable=var, command=tick_all, bg=PANEL, fg="#ffffff",
+                       activeforeground="#ffffff", selectcolor=FIELD, activebackground=PANEL,
+                       bd=0, highlightthickness=0).grid(row=r, column=0, sticky="w", pady=(6, 1))
+        cell = tk.Frame(grid, bg=PANEL)
+        cell.grid(row=r, column=1, sticky="w", padx=4, pady=(6, 0))
+        self.label(cell, g["name"], size=10, bold=True, anchor="w", key=False).pack(anchor="w")
+        self.label(cell, t("daily.group_sub", "{n} stages · run back to back", n=len(specs)),
+                   size=8, color=MUTED, anchor="w", key=False).pack(anchor="w")
+        text, bg, fg = self.daily_tag(specs[0])
+        tk.Label(grid, text=text, bg=bg, fg=fg, font=(FONT, 8), padx=6).grid(
+            row=r, column=2, sticky="w", padx=4, pady=(6, 0))
+        if specs[0].get("custom"):
+            x = tk.Label(grid, text="✕", bg=PANEL, fg=MUTED, font=(FONT, 9), cursor="hand2",
+                         padx=4)
+            x.grid(row=r, column=5, sticky="w", pady=(6, 0))
+            x.bind("<Button-1>", lambda _e: self.daily_remove([s["key"] for s in specs]))
+
+    def daily_stage_row(self, grid, r, spec, group=None):
+        k = spec["key"]
+        tick, party = self.daily_vars(spec)
+        cell = tk.Frame(grid, bg=PANEL)
+        cell.grid(row=r, column=1, sticky="w", padx=(24 if group else 4, 4))
+        box = tk.Checkbutton(cell if group else grid, variable=tick, command=self.daily_changed,
+                             bg=PANEL, fg="#ffffff", activeforeground="#ffffff",   # check: white
+                             selectcolor=FIELD, activebackground=PANEL, bd=0,
+                             highlightthickness=0)
+        if group:
+            box.pack(side="left", anchor="n", padx=(0, 4))
+        else:
+            box.grid(row=r, column=0, sticky="w", pady=1)
+        names = tk.Frame(cell, bg=PANEL)
+        names.pack(side="left")
+        note = f"  ·  {spec['note']}" if spec.get("note") else ""
+        self.daily_name_lbl[k] = self.label(names, short_stage(spec["name"], group) + note,
+                                            size=10, anchor="w", key=False)
+        self.daily_name_lbl[k].pack(anchor="w")
+        sub = "  ·  ".join(x for x in (spec.get("jp"),
+                                        f"{spec['ap']} AP" if spec.get("ap") else "",
+                                        "" if spec.get("per_day") else
+                                        t("daily.no_limit", "no daily limit")) if x)
+        if sub:
+            self.label(names, sub, size=8, color=MUTED, anchor="w", key=False).pack(anchor="w")
+        if not group:
+            text, bg, fg = self.daily_tag(spec)
+            tk.Label(grid, text=text, bg=bg, fg=fg, font=(FONT, 8), padx=6).grid(
+                row=r, column=2, sticky="w", padx=4)
+        self.daily_today_lbl[k] = self.label(grid, "", size=10, anchor="w", width=9, key=False)
+        self.daily_today_lbl[k].grid(row=r, column=3, sticky="w", padx=4)
+        self.party_menu(grid, party).grid(row=r, column=4, sticky="ew", padx=4)
+        if spec.get("custom"):
+            x = tk.Label(grid, text="✕", bg=PANEL, fg=MUTED, font=(FONT, 9), cursor="hand2",
+                         padx=4)
+            x.grid(row=r, column=5, sticky="w")
+            x.bind("<Button-1>", lambda _e, key=k: self.daily_remove([key]))
 
     def party_menu(self, parent, var):
         """A party pulldown: Keep current + the game's parties (filled as they're read)."""
@@ -240,7 +296,8 @@ class DailyPage:
                 "known": keys,
                 "party": {k: self.daily_party[k].get() for k in keys
                           if self.daily_party[k].get() != KEEP},
-                "custom": [{x: s.get(x) for x in ("id", "list", "title", "ap", "per_day")}
+                "custom": [{x: s.get(x) for x in ("id", "list", "title", "ap", "per_day", "nth",
+                                                  "banner")}
                            for s in self.daily_custom],
                 "home": self.daily_home.get(), "restore": self.daily_restore.get(),
                 "leaves": self.daily_leaves.get(), "counts": self.daily_counts}
@@ -269,85 +326,246 @@ class DailyPage:
             self.daily_counts = {"day": c.get("day"), "c": c["c"]}
         self.daily_draw()
 
-    # ---------- adding / removing stages ----------
-    def daily_remove(self, key):
-        spec = next((s for s in self.daily_custom if s["key"] == key), None)
-        if not spec or self.genesis_running():
+    # ---------- removing stages ----------
+    def daily_remove(self, keys):
+        gone = [s for s in self.daily_custom if s["key"] in keys]
+        if not gone or self.genesis_running():
             return
-        self.daily_custom.remove(spec)
-        self.daily_ticks.pop(key, None)
-        self.daily_party.pop(key, None)
-        self.log(f"Daily: removed {spec['name']}", "muted")
+        for spec in gone:
+            self.daily_custom.remove(spec)
+            self.daily_ticks.pop(spec["key"], None)
+            self.daily_party.pop(spec["key"], None)
+        self.log("Daily: removed " + ", ".join(s["name"] for s in gone), "muted")
         self.daily_draw()
         self.save_settings()
         self.update_buttons()
+        self.picker_draw()
+
+    # ---------- "+ Add stages": the picker ----------
+    def picker_have(self):
+        return {s["key"] for s in self.daily_specs()}
+
+    def picker_builtin(self):
+        return {s["id"] for s in builtin_specs()}
 
     def daily_add(self):
-        """Read the stage list open in the game (no runs), then add it (or pick, if several)."""
-        self.daily_found = []
-        self.daily_start(t("daily.scan_name", "Daily: reading the open stage"),
-                         t("daily.scan_state", "no runs"),
-                         lambda: self.daily_farm(on_scan=lambda f: self.q.put(("daily_found",
-                                                                                 f))).add_open(),
-                         then=self.daily_pick)
-
-    def daily_pick(self):
-        have = {s["key"] for s in self.daily_specs()}
-        builtin_ids = {s["id"] for s in builtin_specs()}
-        offer = [f for f in self.daily_found
-                 if custom_spec(f)["key"] not in have and f["id"] not in builtin_ids]
-        if not offer:
-            self.log("Daily: that stage is already on the list.", "muted")
+        """Open the picker on the saved banner scan; with no scan yet, start one."""
+        if self.picker and self.picker.winfo_exists():
+            self.picker.lift()
             return
-        if len(offer) == 1:
-            self.daily_add_specs([custom_spec(offer[0])])
-            return
-        win = tk.Toplevel(self.root, bg=PANEL, padx=16, pady=12)
-        win.title(t("daily.pick_title", "Add stages"))
+        win = tk.Toplevel(self.root, bg=PANEL, padx=18, pady=14)
+        win.title(t("daily.pick_title", "Add daily stages"))
         win.transient(self.root)
-        win.geometry("560x420")
-        self.label(win, t("daily.pick_head", "This banner has several stages: tick the ones to add"), size=11,
-                   bold=True, anchor="w", key=False).pack(anchor="w")
-        box = tk.Frame(win, bg=PANEL)
-        box.pack(fill="both", expand=True, pady=(8, 8))
-        canvas = tk.Canvas(box, bg=PANEL, highlightthickness=0)
-        bar = tk.Scrollbar(box, command=canvas.yview)
-        inner = tk.Frame(canvas, bg=PANEL)
-        canvas.create_window(0, 0, window=inner, anchor="nw")
-        canvas.configure(yscrollcommand=bar.set)
-        inner.bind("<Configure>", lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind("<MouseWheel>", lambda e: canvas.yview_scroll(-e.delta // 120, "units"))
-        canvas.pack(side="left", fill="both", expand=True)
-        bar.pack(side="right", fill="y")
-        picks = []
-        for f in offer:
-            v = tk.BooleanVar(value=False)
-            bits = [f"{f['ap']} AP" if f.get("ap") else "",
-                    f"{f['per_day']}/day" if f.get("per_day") else
-                    t("daily.no_limit", "no daily limit")]
-            self.check(inner, f"{f['title']}   ({'  ·  '.join(b for b in bits if b)})", v,
-                       key=False).pack(anchor="w")
-            picks.append((v, f))
-        row = tk.Frame(win, bg=PANEL)
+        win.geometry("780x500")
+        win.protocol("WM_DELETE_WINDOW", self.picker_close)
+        self.picker = win
+        self.picker_pick = None                 # the banner shown on the right
+        self.picker_show_added = set()          # lists whose already-added banners are shown
+        self.picker_ticks = {}                  # stage key -> BooleanVar (kept across banners)
+        self.picker_build()
+        if not self.daily_scan["banners"] and not self.genesis_running():
+            self.picker_scan()
+
+    def picker_close(self):
+        if self.picker and self.picker.winfo_exists():
+            self.picker.destroy()
+        self.picker = None
+
+    def picker_build(self):
+        win = self.picker
+        head = tk.Frame(win, bg=PANEL)
+        head.pack(fill="x")
+        self.label(head, t("daily.pick_title", "Add daily stages"), size=13, bold=True,
+                   key=False).pack(side="left")
+        self.picker_scan_btn = self.small_button(head, "", self.picker_scan_toggle, key=False)
+        self.picker_scan_btn.pack(side="right")
+        self.picker_sub = self.label(win, "", size=9, color=MUTED, anchor="w", key=False)
+        self.picker_sub.pack(anchor="w", pady=(2, 10))
+        body = tk.Frame(win, bg=PANEL)
+        body.pack(fill="both", expand=True)
+        left = tk.Frame(body, bg=PANEL, width=330)
+        left.pack(side="left", fill="y")
+        left.pack_propagate(False)
+        self.picker_left = scroll_area(left, PANEL)
+        tk.Frame(body, bg=GREY, width=1).pack(side="left", fill="y", padx=(0, 14))
+        right = tk.Frame(body, bg=PANEL)
+        right.pack(side="left", fill="both", expand=True)
+        self.picker_right = scroll_area(right, PANEL)
+        foot = tk.Frame(win, bg=PANEL)
+        foot.pack(fill="x", pady=(12, 0))
+        self.picker_add_btn = self.button(foot, "", GREEN, self.picker_add, key=False)
+        self.picker_add_btn.pack(side="right")
+        self.small_button(foot, t("daily.pick_cancel", "Cancel"), self.picker_close,
+                          key=False).pack(side="right", padx=(0, 8))
+        self.picker_draw()
+
+    def picker_scanning(self):
+        return self.genesis_running() and self.genesis_mode == "daily_scan"
+
+    def picker_draw(self):
+        """Redraw the picker from the saved scan (nothing happens when it's closed)."""
+        if not (self.picker and self.picker.winfo_exists()):
+            return
+        scanning = self.picker_scanning()
+        self.picker_scan_btn.config(text=t("daily.stop_scan", "Stop scan") if scanning
+                                    else t("daily.rescan", "↻  Rescan"))
+        self.enable(self.picker_scan_btn, scanning or not self.genesis_running())
+        self.picker_sub.config(text=t("daily.scanning", "Reading the game (no runs)…")
+                               if scanning else daily_model.scanned_text(self.daily_scan))
+        have, builtin = self.picker_have(), self.picker_builtin()
+        view = daily_model.picker_view(self.daily_scan, have, builtin)
+        left = self.picker_left
+        for w in left.winfo_children():
+            w.destroy()
+        for sec in view["sections"]:
+            self.label(left, sec["label"].upper(), size=8, color=MUTED, anchor="w",
+                       key=False).pack(anchor="w", padx=10, pady=(10, 3))
+            shown = sec["list"] in self.picker_show_added
+            banners = daily_model.picker_view(self.daily_scan, have, builtin, True)["sections"] \
+                if shown else None
+            rows = next(s for s in banners if s["list"] == sec["list"])["banners"] if shown \
+                else sec["banners"]
+            for b in rows:
+                self.picker_banner_row(left, b)
+            if not rows and not sec["added"] and not sec["other"]:
+                self.label(left, t("daily.pick_none", "nothing read yet") if not scanning
+                           else "…", size=9, color=MUTED, anchor="w",
+                           key=False).pack(anchor="w", padx=10)
+            if sec["added"] and not shown:
+                row = tk.Frame(left, bg=PANEL, padx=10, pady=4)
+                row.pack(fill="x")
+                self.label(row, t("daily.pick_added", "{n} already on your list", n=sec["added"]),
+                           size=9, color=MUTED, key=False).pack(side="left")
+                show = self.label(row, t("daily.pick_show", "show"), size=9, color=ACCENT_TEXT,
+                                  key=False, cursor="hand2")
+                show.pack(side="left", padx=(6, 0))
+                show.bind("<Button-1>", lambda _e, k=sec["list"]: self.picker_show(k))
+            if sec["other"]:
+                self.label(left, t("daily.pick_other_n", "{n} open their own screen", n=sec["other"]),
+                           size=9, color=MUTED, anchor="w", key=False).pack(anchor="w", padx=10,
+                                                                           pady=(2, 0))
+        self.picker_draw_banner()
+
+    def picker_banner_row(self, parent, b):
+        on = b["id"] == self.picker_pick
+        bg = NAV_SEL if on else PANEL
+        dim = b["state"] in ("added", "empty")
+        row = tk.Frame(parent, bg=bg, padx=10, pady=5, cursor="hand2")
         row.pack(fill="x")
+        left = tk.Frame(row, bg=bg)
+        left.pack(side="left", fill="x", expand=True)
+        name = tk.Label(left, text=b["name"], bg=bg, font=(FONT, 10), anchor="w",
+                        fg=MUTED if dim else ACCENT_TEXT if on else FG)
+        name.pack(anchor="w")
+        widgets = [row, left, name]
+        arrow = tk.Label(row, text="›", bg=bg, fg=ACCENT_TEXT if on else MUTED, font=(FONT, 12))
+        arrow.pack(side="right")
+        widgets.append(arrow)
+        for w in widgets:
+            w.bind("<Button-1>", lambda _e, bid=b["id"]: self.picker_open(bid))
 
-        def add():
-            new = [custom_spec(f) for v, f in picks if v.get()]
-            win.destroy()
-            self.daily_add_specs(new)
-        self.button(row, t("daily.pick_add", "Add ticked"), GREEN, add, key=False).pack(
-            side="left")
-        self.small_button(row, t("daily.pick_cancel", "Cancel"), win.destroy, key=False).pack(
-            side="left", padx=(8, 0))
+    def picker_draw_banner(self):
+        right = self.picker_right
+        for w in right.winfo_children():
+            w.destroy()
+        have = self.picker_have()
+        view = daily_model.banner_view(self.daily_scan, self.picker_pick, have,
+                                       self.picker_builtin()) if self.picker_pick else None
+        if not view:
+            self.label(right, t("daily.pick_hint", "Pick a banner to see its stages."), size=10,
+                       color=MUTED, anchor="w", key=False).pack(anchor="w", pady=(28, 0))
+            self.picker_paint_add()
+            return
+        self.label(right, view["name"], size=12, bold=True, anchor="w",
+                   key=False).pack(anchor="w", pady=(8, 0))
+        info = tk.Frame(right, bg=PANEL)
+        info.pack(fill="x", pady=(0, 10))
+        self.label(info, view["info"], size=9, color=MUTED, anchor="w",
+                   key=False).pack(side="left")
+        again = self.label(info, t("daily.rescan_one", "Rescan this banner"), size=9,
+                           color=ACCENT_TEXT, key=False, cursor="hand2")
+        again.pack(side="right")
+        again.bind("<Button-1>", lambda _e: self.picker_scan((view["id"], view["list"])))
+        for s in view["stages"]:
+            r = tk.Frame(right, bg=PANEL)
+            r.pack(fill="x", pady=2)
+            var = self.picker_ticks.setdefault(s["key"], tk.BooleanVar(value=False))
+            if s["on_list"]:
+                var = tk.BooleanVar(value=True)
+            box = self.check(r, s["short"], var, self.picker_paint_add, key=False)
+            box.pack(side="left")
+            if s["on_list"]:
+                box.config(state="disabled")
+            self.label(r, t("daily.pick_on_list", "on your list") if s["on_list"]
+                       else daily_model.stage_bits(s), size=9, color=MUTED,
+                       key=False).pack(side="right")
+        self.picker_paint_add()
 
-    def daily_add_specs(self, new):
+    def picker_new(self):
+        """The ticked stages that aren't on the list yet, as Daily specs."""
+        have, out = self.picker_have(), []
+        for b in self.daily_scan["banners"]:
+            for s in b["stages"]:
+                key = daily_model.stage_key(b["id"], s["title"], s.get("nth", 1))
+                var = self.picker_ticks.get(key)
+                if var is not None and var.get() and key not in have:
+                    out.append(custom_spec(daily_model.stage_spec(b, s)))
+        return out
+
+    def picker_paint_add(self):
+        if not (self.picker and self.picker.winfo_exists()):
+            return
+        n = len(self.picker_new())
+        self.picker_add_btn.config(text=t("daily.pick_add_n", "Add {n} stages", n=n) if n != 1
+                                   else t("daily.pick_add_1", "Add 1 stage"))
+        self.enable(self.picker_add_btn, n > 0)
+
+    def picker_open(self, bid):
+        self.picker_pick = bid
+        self.picker_draw()
+
+    def picker_show(self, kind):
+        self.picker_show_added.add(kind)
+        self.picker_draw()
+
+    def picker_add(self):
+        new = self.picker_new()
         if not new:
             return
-        self.daily_custom.extend(new)
+        self.daily_custom = daily_model.insert_specs(self.daily_custom, new)
         self.log("Daily: added " + ", ".join(s["name"] for s in new), "good")
         self.daily_draw()
         self.save_settings()
         self.update_buttons()
+        self.picker_close()
+
+    # ---------- the banner scan ----------
+    def picker_scan_toggle(self):
+        if self.picker_scanning():
+            self.genesis_halt()
+        else:
+            self.picker_scan()
+
+    def picker_scan(self, only=None):
+        """Read the banners in the game (no runs): all of them, or only=(id, list)."""
+        put = self.q.put
+
+        def got(banner):
+            put(("call", lambda: self.daily_scan_got(banner)))
+
+        self.job_start("daily_scan", t("daily.scan_name", "Daily: reading banners"),
+                       t("daily.scan_state", "no runs"),
+                       lambda: self.daily_farm(on_scan=got).scan_banners(only),
+                       then=self.picker_draw)
+        self.picker_draw()
+
+    def daily_scan_got(self, banner):
+        daily_model.put_banner(self.daily_scan, banner)
+        try:
+            daily_model.save(self.daily_scan)
+        except OSError as e:
+            self.log(f"Daily: couldn't save the scan ({e})", "bad")
+        self.picker_draw()
 
     # ---------- running ----------
     def daily_farm(self, **kw):
@@ -359,10 +577,15 @@ class DailyPage:
             on_parties=lambda p: put(("parties", p)), parties=list(self.parties), **kw)
 
     def daily_start(self, name, state, work, then=None):
+        self.job_start("daily", name, state, work, then)
+
+    def job_start(self, mode, name, state, work, then=None):
+        """A job on the farm worker (Stop / Pause / F9 work on it): work() returns the reason it
+        ended. then() runs on the window's thread once it has ended, whatever the reason."""
         if self.running() or self.genesis_running():
             return
-        self.genesis_mode = "daily"
-        self.daily_then = then   # called (on the window's thread) once it's done
+        self.genesis_mode = mode
+        self.job_then = then
         self.save_settings()
         self.genesis_stop, self.genesis_pause = threading.Event(), threading.Event()
         self.genesis_name = name
@@ -384,10 +607,10 @@ class DailyPage:
         self.genesis_worker.start()
         self.update_buttons()
 
-    def daily_done(self, reason):
-        """From the gdone message: run what was waiting for this job (the stage picker)."""
-        then, self.daily_then = getattr(self, "daily_then", None), None
-        if then and reason in ("Read.",):
+    def job_done(self, reason):
+        """From the gdone message: run what was waiting for this job (the picker's redraw)."""
+        then, self.job_then = getattr(self, "job_then", None), None
+        if then:
             then()
 
     def daily_go(self):
@@ -417,4 +640,4 @@ class DailyPage:
         self.party_menu(row, self.vcr_party).pack(side="left", padx=(8, 0))
 
 
-__all__ = ["DailyPage"]
+__all__ = ["DailyPage", "short_stage"]
