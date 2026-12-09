@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-04 00:39",
+ "updated": "2026-12-09 19:18",
  "events": {
   "ADVANCE_ORION_CC": {
    "quests": [
@@ -7664,6 +7664,599 @@
    ],
    "id": "ADVANCE_BUTAI_01",
    "added": "2026-12-04"
+  },
+  "ADVANCE_ALSO_SPRACH_02": {
+   "name": "Septicolored Amber Sans Serif",
+   "quests": [
+    {
+     "title": "Septicolored Amber Sans Serif - Hard 1",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_02_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_DREI01",
+       "name": "Ring of Thorns Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ZYVA_ACC",
+       "name": "Thorn Cross Barrette Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_HOURGLASS",
+       "name": "Rainbow Hourglass Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Septicolored Amber Sans Serif - Hard 2",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_02_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_DREI01",
+       "name": "Ring of Thorns Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ZYVA_ACC",
+       "name": "Thorn Cross Barrette Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROD",
+       "name": "Skull Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_STAFF",
+       "name": "Star Staff Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Septicolored Amber Sans Serif - Hard 3",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_02_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_DREI01",
+       "name": "Ring of Thorns Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ZYVA_ACC",
+       "name": "Thorn Cross Barrette Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_PARKA",
+       "name": "Magus Hood Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Septicolored Amber Sans Serif - Hard 4",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_02_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_DREI01",
+       "name": "Ring of Thorns Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ZYVA_ACC",
+       "name": "Thorn Cross Barrette Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_JACKET",
+       "name": "Cloth Jacket Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_WATCH",
+       "name": "Old Pocket Watch Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_VIER",
+       "name": "Vier Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZYVA",
+       "name": "Sieba Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ACHAD",
+       "name": "Acht Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NOIN",
+       "name": "Neun Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZENN",
+       "name": "Zehn Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ZWEI",
+       "name": "Zwei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Septicolored Amber Sans Serif - Hard 5",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_02_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_DREI01",
+       "name": "Ring of Thorns Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ZYVA_ACC",
+       "name": "Thorn Cross Barrette Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_SMALL",
+       "name": "Picmy Figurine Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_DREI",
+       "name": "Drei Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CHESS",
+       "name": "Knight Chess Piece Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_PARKA",
+       "name": "Magus Hood Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_ALSO_SPRACH_02",
+   "list": "archive",
+   "main": [
+    "Drei"
+   ],
+   "id": "ADVANCE_ALSO_SPRACH_02",
+   "added": "2026-12-09"
   }
  },
  "scripts": {},
