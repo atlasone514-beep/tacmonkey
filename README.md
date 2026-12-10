@@ -51,7 +51,9 @@ If the game has a different mod version than the app expects, the log says so.
 Without the mod, the farm uses touch taps (the game window must stay uncovered).
 
 **Item goals:** under *Stop when*, a list of items, each with a number (1.8.4; a script made
-before has its one goal as the list's first entry). Open a results screen and press **Pick from
+before has its one goal as the list's first entry). It shows 5 at a time; **Show all** (1.9.2)
+opens it to 15. **Copy / move...** puts ticked goals on another script (pictures and
+readings too; an item it already has gets the copied number). Open a results screen and press **Pick from
 results** to add one of its drops (it reads the name, the "(Owned: N)" and cuts the icon). On each
 results screen the farm finds every listed item by name, through the mod, and reads its Owned:
 the listed items that drop there are that stage's goals, the rest are left alone, and the script
@@ -161,6 +163,17 @@ its two buttons' texts; the first time it shows, the log notes its object's name
 (Road to the Top's fixed party) gets **Confirm** in the Daily run and the VCR farm, but only
 within 15 s of their own Go.
 
+**Unknown popups** (1.9.2): when a farm or script has been stuck a while, it looks for a window
+no farm knows. It saves a screenshot and the window's texts in the `popups` folder (once a
+session), then closes it only through **Close**, **Later**, **Cancel** or **Back** - never OK,
+Buy, Exchange or Summon. With none of those, a built-in farm pauses and says so. A screen no route
+knows is handled too: a results screen is left with End Quest, a battle is waited out, a loading
+screen given 30 s.
+
+**From the title screen** (1.9.2): Box events, Genesis, Daily and Shops can start on the game's
+title screen too. The farm taps to start and waits for the home screen. VCR still starts on an
+open quest.
+
 **Every script:** for other popups that can show up in any script (or the Peddler Shop without
 the mod), capture the button once and pick **Press in every script** in its look's ⋯ menu. Every
 script then checks it before its own steps. It isn't part of any script's steps or priority.
@@ -244,6 +257,8 @@ Scripts page.
 
 **Scan shops** opens each shop, reads it and closes it. It never presses an item (that opens
 Confirm Exchange) or a shop's Update. Needs TAC Auto Tap 1.3.2 (its `shopitems` command).
+**Sort by** orders the shop list: coins for all left, coins still to farm, coins owned, the share
+you can buy, items not bought or sold out, name, or last read; the button next to it flips it.
 
 ## VCR farm
 

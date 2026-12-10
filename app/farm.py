@@ -79,7 +79,7 @@ from gamewin import (
     FROZEN_AFTER, GAME_PICTURE_FOR, NO_PICTURE, STALE_BACKOFF_MAX, STALE_CHECK, STALE_DIFF,
     STALE_STUCK, STILL, USE_MOD, VK_F8, VK_F9, ap_window_open, capture, find_window,
     frame_change, game_frame, key_down, mod_can_shot, mod_mismatch, mod_status,
-    press_known_popup, tap, window_state)
+    press_known_popup, stuck_popup, tap, window_state)
 from script_store import (
     ACTIONS, ACTION_CHECK, AP_REFILL, EMPTY_SPOT, EVERY_PREFIX, FINISH_WAIT, REFILL_TRIES,
     counter_names, every_script_groups, every_script_templates, grab, group_templates,
@@ -185,6 +185,10 @@ def test(script=None):
     print(action)
 
 
+UNPRESSABLE_SAY = 15   # s a picture can show without the game taking the press before the log says
+POPUP_CHECK_EVERY = 10   # s between stuck-popup checks once nothing is recognised
+
+
 def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_switch=True,
         skip_merc=None, script=None, leaves=None, finish_last=False, on_goal=None):
     """Farm until stopped and return why it stopped.
@@ -251,6 +255,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             log("WARNING: " + mod_mismatch(status))
     else:
         log("TAC Auto Tap mod not running - using touch taps.")
+    popup_checked = 0.0   # when the stuck-popup check last ran (popup_watch)
     counting = RunCounter(script, bool(status), templates, gamewin.mod_send, say)
     log(counting.describe())
     goals = GoalWatch(script, status, say, find_button, on_goal)
@@ -279,6 +284,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     went_back = False  # tapped "back" for a finished act, no new quest found since
     last_action = time.time()
     warned = covered_warned = False
+    unpressable, unpressable_said = {}, set()   # picture up, the game takes no press there yet
     last, shown, reason = "", None, None
     repeat_button, repeats = None, 0  # same button tapped how many times in a row
 
@@ -477,12 +483,25 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                     cx, cy = int(region[2] * fx), int(region[3] * fy)
                     where = " - tapping the empty area instead"
                 if not tap(hwnd, region[0] + cx, region[1] + cy):
+                    if gamewin.last_tap_why == "not pressable":
+                        # the picture is up but the game doesn't take presses there yet (a
+                        # results screen still animating): try again next look, quietly
+                        since = unpressable.setdefault(name, time.time())
+                        if time.time() - since > UNPRESSABLE_SAY and name not in unpressable_said:
+                            unpressable_said.add(name)
+                            say(f"{name} has shown for {UNPRESSABLE_SAY} s but the game takes no "
+                                "press there - is it the right picture? (Test buttons on screen)")
+                        show(f"Waiting: {name} is showing, not pressable yet")
+                        break
+                    unpressable.pop(name, None)
                     if not covered_warned:
                         say(f"{name} is covered by another window - waiting until it's visible")
                         covered_warned = True
                     show(f"Waiting: {name} is covered by another window")
                     break
                 covered_warned = False
+                unpressable.pop(name, None)
+                unpressable_said.discard(name)
                 repeat_button, repeats = button, streak
                 say(f"click {name} ({score:.2f}){f' x{streak}' if streak > 1 else ''}{where}"
                     f" [{gamewin.last_tap}]")
@@ -520,6 +539,12 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             if refill and status and time.time() - last_action > 5 and refill.close_success(0):
                 say("Closed the \"AP successfully replenished\" popup [mod]")
                 last_action = time.time()
+            elif time.time() - last_action > STALL_WARNING and status and \
+                    time.time() - popup_checked > POPUP_CHECK_EVERY and \
+                    (popup_checked := time.time()) and \
+                    stuck_popup(lambda m, tag=None: log(m)) in ("dialog", "closed"):
+                last_action = time.time()
+                warned = False
             elif time.time() - last_action > STALL_WARNING:
                 if not warned:
                     say(f"nothing recognised for {STALL_WARNING}s - unknown screen/popup? "

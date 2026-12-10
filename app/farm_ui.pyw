@@ -33,6 +33,7 @@ import farm_ui_genesis
 import farm_ui_goal
 import farm_ui_log
 import farm_ui_shop
+import shop_model
 import farm_ui_update
 import live_data
 import notify
@@ -955,10 +956,13 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.finish_home.set(s.get("finish_home", True))
         self.archive_unlock.set(s.get("archive_unlock", True))
         self.vcr_leaves.set(s.get("vcr_leaves", True))
+        self.goal_open = bool(s.get("goal_open", False))
+        if s.get("shop_sort") in {k for k, _, _ in shop_model.SORTS}:
+            self.shop_sort, self.shop_desc = s["shop_sort"], bool(s.get("shop_desc", True))
+            self.shop_paint_sort()
+            self.shop_draw()
         if isinstance(s.get("parties"), list):
             self.parties = [p for p in s["parties"] if isinstance(p, str)]
-        if isinstance(s.get("vcr_party"), str):
-            self.vcr_party.set(s["vcr_party"])
         self.daily_load(s.get("daily"))
         self.editor_view = s.get("editor_view", "flow")
         lw = s.get("log_window") if isinstance(s.get("log_window"), dict) else {}
@@ -1025,7 +1029,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                             "finish_home": self.finish_home.get(),
                                             "archive_unlock": self.archive_unlock.get(),
                                             "vcr_leaves": self.vcr_leaves.get(),
-                                            "vcr_party": self.vcr_party.get(),
+                                            "goal_open": getattr(self, "goal_open", False),
+                                            "shop_sort": getattr(self, "shop_sort", "left"),
+                                            "shop_desc": getattr(self, "shop_desc", True),
                                             "parties": self.parties,
                                             "daily": self.daily_settings(),
                                             "editor_view": self.editor_view,

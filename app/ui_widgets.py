@@ -8,8 +8,9 @@ import tkinter as tk
 def scroll_area(parent, bg, max_height=None):
     """A frame that scrolls (wheel and bar) inside parent; the bar shows only when needed.
     max_height: the area grows with its contents up to this many pixels, then scrolls (None:
-    it fills what parent gives it)."""
+    it fills what parent gives it; inner.set_max(px) changes it later)."""
     holder = tk.Frame(parent, bg=bg) if max_height else parent
+    cap = {"max": max_height}
     canvas = tk.Canvas(holder, bg=bg, highlightthickness=0, bd=0)
     bar = tk.Scrollbar(holder, command=canvas.yview)
     inner = tk.Frame(canvas, bg=bg)
@@ -17,6 +18,7 @@ def scroll_area(parent, bg, max_height=None):
     canvas.configure(yscrollcommand=bar.set)
 
     def fit(_e=None):
+        max_height = cap["max"]
         if max_height:
             canvas.configure(height=max(1, min(inner.winfo_reqheight(), max_height)))
         canvas.configure(scrollregion=canvas.bbox("all"))
@@ -46,4 +48,9 @@ def scroll_area(parent, bg, max_height=None):
         elif y + h > bottom:
             canvas.yview_moveto((y + h - (bottom - top)) / total)
     inner.show = show
+
+    def set_max(px):
+        cap["max"] = px
+        fit()
+    inner.set_max = set_max
     return inner

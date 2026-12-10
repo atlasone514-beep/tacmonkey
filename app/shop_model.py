@@ -3,7 +3,7 @@ the saved scan with its ticks, and the numbers the Shops page shows.
 
 A front end (the Tk page in farm_ui_shop.py today, a WebView page later) only calls:
     load() / save(store)              the saved scan + ticks (shops.json in the app folder)
-    shops_view(store)                 the shop list, biggest "for everything left" first
+    shops_view(store, sort, desc)     the shop list in one of SORTS' orders
     shop_view(store, key, show)       one shop's items, with its totals and the goal it adds up to
     toggle_tick(store, key, iname)    tick / untick an item (then save)
     put_shop(store, shop)             a shop just read by shop_scan.ShopScanner
@@ -19,6 +19,11 @@ SCAN_FILE = app_config.APP_DIR / "shops.json"
 UNLIMITED = 9_999        # a stock this big is "unlimited" (Summon / Friendship coin shops)
 NOT_FOR_SALE = 9_999_999  # the price the game puts on items you can't buy here (Summon Coin shop)
 SHOWS = ("not_bought", "sold_out", "all")
+# the shop list's orders (1.9.2): key, label, its natural direction (True: biggest first)
+SORTS = (("left", "Coins for all left", True), ("to_farm", "Coins still to farm", True),
+         ("coins", "Coins owned", True), ("share", "Share you can buy", True),
+         ("not_bought", "Items not bought", True), ("sold_out", "Items sold out", True),
+         ("name", "Name", False), ("read", "Last read", True))
 
 NUM_RE = re.compile(r"^[\d,]+$")
 TIMER_RE = re.compile(r"^L?\d+\s*[dhmDHM]$")   # "3d", "L5d": time left on a time-limited item
@@ -228,17 +233,24 @@ def scanned_text(store):
     return f"Saved scan from {when} · {n} shop{'s' * (n != 1)}"
 
 
-def shops_view(store):
-    """[{"key", "title", "coins", "left_total", "items", "not_bought", "sold_out", "share"}]:
-    share = coins owned / left_total (0..1, for the little bar), biggest left_total first."""
+def shops_view(store, sort="left", desc=True):
+    """[{"key", "title", "coins", "left_total", "to_farm", "items", "not_bought", "sold_out",
+    "share", "read_at"}]: share = coins owned / left_total (0..1, for the little bar); sorted by
+    `sort` (SORTS), biggest first when desc. Ties keep the biggest left_total first."""
     out = []
     for s in store["shops"]:
         tot = shop_totals(s)
         coins = s.get("coins") or 0
         share = min(1.0, coins / tot["left_total"]) if tot["left_total"] else (1.0 if coins else 0)
         out.append({"key": s["key"], "title": s["title"], "coins": s.get("coins"),
-                    "share": share, **tot})
-    return sorted(out, key=lambda r: -r["left_total"])
+                    "share": share, "to_farm": max(0, tot["left_total"] - coins),
+                    "read_at": s.get("read_at") or 0, **tot})
+    out.sort(key=lambda r: -r["left_total"])   # the tie-break, kept by the stable sort below
+    pick = {"left": lambda r: r["left_total"], "to_farm": lambda r: r["to_farm"],
+            "coins": lambda r: r["coins"] or 0, "share": lambda r: r["share"],
+            "not_bought": lambda r: r["not_bought"], "sold_out": lambda r: r["sold_out"],
+            "name": lambda r: r["title"].lower(), "read": lambda r: r["read_at"]}
+    return sorted(out, key=pick.get(sort, pick["left"]), reverse=desc)
 
 
 def shop_view(store, key, show="all"):
@@ -267,7 +279,7 @@ def fmt(n):
     return "-" if n is None else f"{n:,}"
 
 
-__all__ = ["SCAN_FILE", "SHOWS", "NOT_FOR_SALE", "item_from_entry", "parse_shopitems",
+__all__ = ["SCAN_FILE", "SHOWS", "SORTS", "NOT_FOR_SALE", "item_from_entry", "parse_shopitems",
            "parse_coin_list", "name_coins", "coin_name", "make_shop",
            "empty", "load", "save", "put_shop", "toggle_tick", "find", "rest_cost",
            "shop_totals", "scanned_text", "shops_view", "shop_view", "fmt"]

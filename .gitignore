@@ -7,6 +7,8 @@ __pycache__/
 app/buttons/
 app/scripts/
 app/stuck/
+app/popups/
+app/traces/
 app/ui_settings.json
 
 # Genesis loot screenshots (results.json and the tables are kept)

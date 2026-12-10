@@ -33,6 +33,8 @@ class ShopPage:
         self.shop_key = None
         self.shop_show = "all"
         self.shop_ticks = {}
+        self.shop_sort = getattr(self, "shop_sort", "left")   # load_settings may set these
+        self.shop_desc = getattr(self, "shop_desc", True)
 
         card = tk.Frame(page, bg=PANEL, padx=16, pady=12)
         card.pack(fill="both", expand=True, padx=12, pady=(10, 0))
@@ -42,6 +44,23 @@ class ShopPage:
                    key=False).pack(side="left")
         self.shop_scanned = self.label(head, "", size=9, color=MUTED, key=False)
         self.shop_scanned.pack(side="right")
+
+        # Sort by [order v] [High first / Low first] (shop_model.SORTS)
+        srow = tk.Frame(card, bg=PANEL)
+        srow.pack(fill="x", pady=(8, 0))
+        self.label(srow, t("shops.sort", "Sort by"), size=9, color=MUTED,
+                   key=False).pack(side="left")
+        labels = {k: t(f"shops.sort_{k}", text) for k, text, _ in shop_model.SORTS}
+        self.shop_sort_var = tk.StringVar(value=labels.get(self.shop_sort, labels["left"]))
+        menu = tk.OptionMenu(srow, self.shop_sort_var, *labels.values(),
+                             command=lambda text: self.shop_set_sort(
+                                 next(k for k, v in labels.items() if v == text)))
+        self.style_menu(menu)
+        menu.config(width=18)
+        menu.pack(side="left", padx=(6, 4))
+        self.shop_dir_btn = self.small_button(srow, "", self.shop_flip_sort, key=False)
+        self.shop_dir_btn.pack(side="left")
+        self.shop_paint_sort()
 
         body = tk.Frame(card, bg=PANEL)
         body.pack(fill="both", expand=True, pady=(8, 0))
@@ -65,7 +84,7 @@ class ShopPage:
     # ---------- drawing ----------
     def shop_draw(self):
         self.shop_scanned.config(text=shop_model.scanned_text(self.shop_store))
-        rows = shop_model.shops_view(self.shop_store)
+        rows = shop_model.shops_view(self.shop_store, self.shop_sort, self.shop_desc)
         if self.shop_key not in {r["key"] for r in rows}:
             self.shop_key = rows[0]["key"] if rows else None
         for w in self.shop_list.winfo_children():
@@ -189,6 +208,30 @@ class ShopPage:
     # ---------- actions ----------
     def shop_pick(self, key):
         self.shop_key = key
+        self.shop_draw()
+
+    def shop_paint_sort(self):
+        """The direction button: "High first" / "Low first" (A-Z / Z-A, newest / oldest)."""
+        words = {"name": ("Z-A", "A-Z"), "read": ("Newest first", "Oldest first")}.get(
+            self.shop_sort, ("High first", "Low first"))
+        text = words[0] if self.shop_desc else words[1]
+        self.shop_dir_btn.config(text=("↓ " if self.shop_desc else "↑ ") + t(
+            "shops.dir_" + text.lower().replace(" ", "_").replace("-", ""), text))
+        labels = {k: t(f"shops.sort_{k}", text) for k, text, _ in shop_model.SORTS}
+        self.shop_sort_var.set(labels.get(self.shop_sort, labels["left"]))
+
+    def shop_set_sort(self, key):
+        """A new order starts in its natural direction (biggest first; names A-Z)."""
+        self.shop_sort = key
+        self.shop_desc = next(d for k, _, d in shop_model.SORTS if k == key)
+        self.shop_paint_sort()
+        self.save_settings()
+        self.shop_draw()
+
+    def shop_flip_sort(self):
+        self.shop_desc = not self.shop_desc
+        self.shop_paint_sort()
+        self.save_settings()
         self.shop_draw()
 
     def shop_set_show(self, show):

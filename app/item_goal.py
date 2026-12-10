@@ -178,6 +178,34 @@ def clear_goals(script):
     _save_goals(script, [])
 
 
+def transfer_goals(src, dst, gids, move=False):
+    """Copy (or move) goals `gids` of script src to script dst, pictures and readings with them
+    (1.9.2). An item dst already has by name gets the copied number; the rest go at the end.
+    Moved goals leave src (their pictures go to its _old folder, as when removed). Returns
+    (added, updated): how many of each."""
+    if src == dst:
+        return 0, 0
+    added = updated = 0
+    for g in [g for g in _raw_goals(src) if g["id"] in set(gids)]:
+        fields = {k: v for k, v in g.items() if k != "id"}
+        have = {x.get("name") for x in _raw_goals(dst)}
+        gid = add_goal(dst, **fields)
+        if fields.get("name") and fields["name"] in have:
+            if fields.get("count"):
+                update_goal(dst, gid, count=fields["count"])
+            updated += 1
+        else:
+            added += 1
+        pic = goal_image_path(src, g["id"])
+        if pic.exists():
+            out = goal_image_path(dst, gid)
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_bytes(pic.read_bytes())
+        if move:
+            remove_goal(src, g["id"])
+    return added, updated
+
+
 def set_goal_image(script, img, ref_width, gid=None):
     """Save a goal item's picture (cut from the game at window width ref_width): for goal
     `gid`, or as a new goal (no name yet) when gid is None. Returns the goal's id."""

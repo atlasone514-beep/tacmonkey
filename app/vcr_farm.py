@@ -193,6 +193,8 @@ class VcrFarm(PartyMixin, GenesisFarm):
     def nudge(self):
         """A screen that hasn't moved for a while: close a game notice or known popup if one is
         up (close_popups), else tap empty space."""
+        if self.unknown_popup():
+            return
         before = self.probe(EMPTY)
         self.close_popups()
         if self.probe(EMPTY) == before:
