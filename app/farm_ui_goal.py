@@ -20,6 +20,7 @@ from ui_widgets import scroll_area
 BAR_W = 44
 ROW_H = 28        # px per goal row
 GOAL_ROWS = 5     # rows shown before the list scrolls
+GOAL_ROWS_OPEN = 15   # ... when it's expanded (Show all)
 NAME_CHARS = 18   # an item name longer than this is cut with "…"
 
 
@@ -33,9 +34,13 @@ class GoalPanel:
         self.label(row, "Item goals", anchor="w").pack(side="left")
         self.goal_pick_btn = self.small_button(row, "Pick from results", self.goal_pick)
         self.goal_pic_btn = self.small_button(row, "Picture...", self.goal_picture_menu)
-        self.goal_buttons = [self.goal_pic_btn, self.goal_pick_btn]
+        self.goal_move_btn = self.small_button(row, "Copy / move...", self.goal_transfer_dialog)
+        self.goal_buttons = [self.goal_pic_btn, self.goal_pick_btn, self.goal_move_btn]
         for b in self.goal_buttons:
             b.pack(side="right", padx=(4, 0))
+        # Show all / Show less: only there when the list is longer than GOAL_ROWS
+        self.goal_open = getattr(self, "goal_open", False)
+        self.goal_open_btn = self.small_button(row, "", self.goal_toggle_open, key=False)
         wrap = tk.Frame(opts, bg=DARK, padx=6, pady=4)
         wrap.pack(fill="x", pady=(4, 0))
         self.goal_box = scroll_area(wrap, DARK, max_height=GOAL_ROWS * ROW_H)
@@ -49,6 +54,7 @@ class GoalPanel:
             w.destroy()
         self.goal_widgets, self.goal_vars, self.goal_photos = [], [], []
         rows = item_goal.goal_view(item_goal.load_goals(self.script.get()))
+        self.goal_paint_open(len(rows))
         if not rows:
             self.label(self.goal_box, t("ui.goal_empty", "No item goals. Open a results screen "
                                         "and press Pick from results."),
@@ -62,6 +68,84 @@ class GoalPanel:
         self.goal_states(self.running())
         if shown is not None:
             self.root.after_idle(lambda: self.goal_box.show(shown))
+
+    def goal_paint_open(self, n):
+        """The list's height (GOAL_ROWS, or GOAL_ROWS_OPEN when expanded) and the Show all /
+        Show less button, shown only when there are more goals than fit."""
+        self.goal_box.set_max((GOAL_ROWS_OPEN if self.goal_open else GOAL_ROWS) * ROW_H)
+        if n > GOAL_ROWS:
+            self.goal_open_btn.config(text=t("ui.goal_less", "Show less") if self.goal_open
+                                      else t("ui.goal_all", "Show all ({n})", n=n))
+            if not self.goal_open_btn.winfo_manager():
+                self.goal_open_btn.pack(side="right", padx=(4, 0))
+        elif self.goal_open_btn.winfo_manager():
+            self.goal_open_btn.pack_forget()
+
+    def goal_transfer_dialog(self):
+        """Copy or move some of this script's goals to another script (item_goal.transfer_goals):
+        tick the goals, pick the script."""
+        import script_store
+        from ui_theme import PANEL
+        src = self.script.get()
+        goals = item_goal.goal_view(item_goal.load_goals(src))
+        others = [s for s in script_store.list_scripts() if s != src]
+        if not goals or not others:
+            self.log(t("ui.goal_move_none", "Copy / move: this script has no item goals")
+                     if not goals else t("ui.goal_move_alone", "Copy / move: there's no other "
+                                         "script to copy them to"), "warn")
+            return
+        win = tk.Toplevel(self.root, bg=PANEL, padx=18, pady=14)
+        win.title("TACMonkey")
+        win.transient(self.root)
+        win.resizable(False, False)
+        self.label(win, t("ui.goal_move_title", "Item goals of '{script}'", script=src), size=11,
+                   bold=True, anchor="w", key=False).pack(anchor="w")
+        ticks = {}
+        box = tk.Frame(win, bg=PANEL)
+        box.pack(fill="x", pady=(8, 0))
+        for g in goals:
+            ticks[g["id"]] = tk.BooleanVar(value=True)
+            text = (g["name"] or t("ui.goal_a_picture", "(a picture)")) + (
+                f"  - {g['count']:,}" if g["count"] else "")
+            self.check(box, text, ticks[g["id"]], key=False).pack(anchor="w")
+        row = tk.Frame(win, bg=PANEL)
+        row.pack(fill="x", pady=(10, 0))
+        self.label(row, t("ui.goal_move_to", "To script"), anchor="w", key=False).pack(side="left")
+        dst = tk.StringVar(value=others[0])
+        menu = tk.OptionMenu(row, dst, *others)
+        self.style_menu(menu)
+        menu.pack(side="left", padx=(8, 0))
+        btns = tk.Frame(win, bg=PANEL)
+        btns.pack(fill="x", pady=(14, 0))
+
+        def go(move):
+            gids = [gid for gid, v in ticks.items() if v.get()]
+            if not gids:
+                return
+            to = dst.get()
+            added, updated = item_goal.transfer_goals(src, to, gids, move=move)
+            win.destroy()
+            parts = []
+            if added:
+                parts.append(t("ui.goal_moved_added", "{n} added", n=added))
+            if updated:
+                parts.append(t("ui.goal_moved_updated", "{n} already there (number updated)",
+                               n=updated))
+            self.log(t("ui.goal_moved" if move else "ui.goal_copied",
+                       ("Moved" if move else "Copied") + " {n} item goal(s) to '{to}': {what}",
+                       n=len(gids), to=to, what=", ".join(parts)), "good")
+            self.refresh_goal()
+        self.button(btns, t("ui.goal_copy", "Copy"), GREEN, lambda: go(False),
+                    key=False).pack(side="left")
+        self.small_button(btns, t("ui.goal_move", "Move"), lambda: go(True),
+                          key=False).pack(side="left", padx=(8, 0))
+        self.small_button(btns, t("ui.cancel", "Cancel"), win.destroy,
+                          key=False).pack(side="left", padx=(8, 0))
+
+    def goal_toggle_open(self):
+        self.goal_open = not self.goal_open
+        self.save_settings()
+        self.goal_paint_open(len(item_goal.load_goals(self.script.get())))
 
     def goal_states(self, run):
         """The goals are read at Start: while a script runs the list can't be changed."""

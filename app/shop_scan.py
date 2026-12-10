@@ -138,6 +138,22 @@ class ShopScanner(GenesisFarm):
             self.sleep(0.4)
         return coins
 
+    def read_node(self, idx, node):
+        """Open a banner, read its shop and close it again: the shop, or None if it couldn't
+        be read."""
+        try:
+            kind = self.open_shop(node)
+            shop = self.read_open(kind, node["text"])
+        except RuntimeError as e:
+            self.say(f"  Shop {idx + 1}: {e} - skipped", "bad")
+            self.close_shop()
+            return None
+        self.close_shop()
+        tot = shop_model.shop_totals(shop)
+        self.log(f"  {shop['title']}: {tot['items']} items, "
+                 f"{tot['not_bought']} not bought, {tot['sold_out']} sold out")
+        return shop
+
     # ---------- every shop ----------
     def scan(self):
         """Read every shop in the Coin Exchange list. Returns "Read." / "Stopped."."""
@@ -163,18 +179,10 @@ class ShopScanner(GenesisFarm):
                     if idx in done:
                         continue
                     done.add(idx)
-                    try:
-                        kind = self.open_shop(node)
-                        shop = self.read_open(kind, node["text"])
-                    except RuntimeError as e:
-                        self.say(f"  Shop {idx + 1}: {e} - skipped", "bad")
-                        self.close_shop()
+                    shop = self.read_node(idx, node)
+                    if not shop:
                         continue
-                    self.close_shop()
                     read += 1
-                    tot = shop_model.shop_totals(shop)
-                    self.log(f"  {shop['title']}: {tot['items']} items, "
-                             f"{tot['not_bought']} not bought, {tot['sold_out']} sold out")
                     self.status(f"Shops: {read} read")
                     self.on_shop(shop)
                     self.scroll(1 - step / 40)   # closing can move the list

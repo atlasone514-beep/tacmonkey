@@ -25,6 +25,7 @@ import time
 import app_config
 import gamewin
 import notify
+import popup_watch
 from mod_client import LAG_MAX, POLL, ModClient, Stop
 
 SHARDS_FILE = app_config.RES_DIR / "genesis_shards.json"
@@ -305,6 +306,25 @@ class GenesisFarm(ModClient):
         self.gone(btn, 3)
         self.sleep(SETTLE)
         return True
+
+    def unknown_popup(self, els=None):
+        """For a stuck farm: answer a known dialog, or close a popup no farm knows through its
+        Close / Later / Cancel / Back (its screenshot and texts saved in the popups folder
+        first). One with no such button: pause and say so. True if something was done."""
+        els = els if els is not None else self.elements()
+        got = popup_watch.handle(els, lambda e: self.press(e, "popup"),
+                                 lambda m, tag=None: self.log(m, tag) if tag else self.log(m))
+        if got in ("dialog", "closed"):
+            self.sleep(1.0)
+            return True
+        if got == "unknown":
+            self.say("  A popup the farm doesn't know is up, with no Close / Cancel / Back - "
+                     "paused. Close it in the game, then press Resume (F8)", "bad")
+            notify.notify("TACMonkey paused", "A popup the farm doesn't know")
+            self.pause.set()
+            self.wait_if_paused()
+            return True
+        return False
 
     def server_retry(self, btn):
         """The server error popup: Retry (up to gamewin.SERVER_RETRIES tries, SERVER_GAP s

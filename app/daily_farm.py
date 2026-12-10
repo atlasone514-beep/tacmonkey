@@ -53,8 +53,9 @@ def custom_spec(found):
     """A stage the user added (from the "+ Add stages" picker): its key is the banner's id + the
     stage's title (+ which one, when the banner repeats a title - daily_model.stage_key)."""
     nth = found.get("nth") or 1
+    name = found["title"] + (f" - {found['sub']}" if found.get("sub") else "")
     return {"key": daily_model.stage_key(found["id"], found["title"], nth), "id": found["id"],
-            "list": found.get("list"), "title": found["title"], "name": found["title"],
+            "list": found.get("list"), "title": found["title"], "name": name,
             "jp": "", "ap": found.get("ap"), "per_day": found.get("per_day"), "custom": True,
             "note": "", "nth": nth, "banner": found.get("banner") or ""}
 
@@ -149,6 +150,12 @@ def row_info(text):
         digits = [int(n) for n in nums if n.isdigit()]
         info["ap"], info["used"] = digits[0], digits[-1]
         info["options"] = sorted({v for v in digits if v >= digits[-1] and v > 0})
+    words = [w for w in (event_scan.clean(p) for p in rest)
+             if w and not w.isdigit() and w != "/"]
+    if len(words) >= 2 and words[0] == info.get("title"):
+        # "Crystal Quest | Raging Fire Crystal Acquisition | 50 | 0 | / | 4": the banner's name,
+        # then the stage's own (all its stages share the first, so it stays the title / key)
+        info["sub"] = words[1]
     if tags:
         info["tag"] = tags[0]
         info.setdefault("title", tags[0])   # "[Hell] | 10 | 0 | / | 4": the tag is all it has   # 1.9.0 saved "[Hard]" as the title; find_row still matches it
@@ -274,7 +281,7 @@ class DailyFarm(VcrFarm):
             info = row_info(q["text"])
             if info.get("title"):
                 out.append({"title": info["title"], "ap": info.get("ap"),
-                            "per_day": pick_limit(info)})
+                            "per_day": pick_limit(info), "sub": info.get("sub")})
         return out
 
     def banner_texts(self):

@@ -602,7 +602,6 @@ class VcrPage:
         self.vcr_leaves = tk.BooleanVar(value=True)
         self.check(card, "Use leaves when AP runs out (Leaves page)", self.vcr_leaves,
                    self.save_settings, key="vcr.leaves2").pack(fill="x", pady=(10, 0))
-        self.vcr_party_row(card)
 
     def vcr_go(self):
         if self.running() or self.genesis_running():
@@ -616,7 +615,6 @@ class VcrPage:
         self.genesis_name = name
         self.last_shards = {}
         use = self.vcr_leaves.get()
-        party = self.vcr_party.get()
         self.set_state(name, t("vcr.state", "until every memento is at 100%"))
         self.log(f"--- {name} ---", "muted")
         put = self.q.put
@@ -624,7 +622,7 @@ class VcrPage:
         def job():
             try:
                 reason = vcr_farm.VcrFarm(
-                    use_leaves=use, party=party, on_parties=lambda p: put(("parties", p)),
+                    use_leaves=use, on_parties=lambda p: put(("parties", p)),
                     parties=list(self.parties),
                     log=lambda m, tag=None: put(("log", m, tag)), stop=self.genesis_stop,
                     pause=self.genesis_pause, leaves=leaves,

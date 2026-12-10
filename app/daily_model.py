@@ -52,7 +52,7 @@ def make_banner(bid, kind_list, rows, text="", other=False, order=0):
     for r in rows:
         seen[r["title"]] = seen.get(r["title"], 0) + 1
         stages.append({"title": r["title"], "ap": r.get("ap"), "per_day": r.get("per_day"),
-                       "nth": seen[r["title"]]})
+                       "nth": seen[r["title"]], **({"sub": r["sub"]} if r.get("sub") else {})})
     return {"id": bid, "list": kind_list, "name": banner_name(text, stages, bid),
             "kind": "other" if other else "stages", "stages": stages, "order": order,
             "read_at": time.time()}
@@ -110,7 +110,7 @@ def stage_key(bid, title, nth=1):
 def stage_spec(banner, stage):
     return {"id": banner["id"], "list": banner["list"], "title": stage["title"],
             "ap": stage.get("ap"), "per_day": stage.get("per_day"), "nth": stage.get("nth", 1),
-            "banner": banner["name"]}
+            "banner": banner["name"], "sub": stage.get("sub")}
 
 
 def insert_specs(custom, new):
@@ -176,9 +176,12 @@ def picker_view(store, have_keys, builtin_ids=(), show_added=False):
     return {"scanned": scanned_text(store), "sections": sections}
 
 
-def short_title(title, group):
+def short_title(title, group, sub=None):
     """A stage's own part when its banner's name starts it: "激闘クエスト 初級" -> "初級",
-    "Phantom Soldier Manifestation ~Agatha~" -> "Agatha"."""
+    "Phantom Soldier Manifestation ~Agatha~" -> "Agatha"; its own name when the row has one
+    after the banner's ("Crystal Quest | Raging Fire Crystal Acquisition")."""
+    if sub:
+        return sub
     if group and title.startswith(group):
         rest = title[len(group):].strip(" ~-–:")
         if rest:
@@ -194,7 +197,7 @@ def banner_view(store, bid, have_keys, builtin_ids=()):
         return None
     builtin = bid in builtin_ids
     stages = [{**s, "key": stage_key(bid, s["title"], s.get("nth", 1)),
-               "short": short_title(s["title"], b["name"]),
+               "short": short_title(s["title"], b["name"], s.get("sub")),
                "on_list": builtin or stage_key(bid, s["title"], s.get("nth", 1)) in have_keys}
               for s in b["stages"]]
     n = len(stages)

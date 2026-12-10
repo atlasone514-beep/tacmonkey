@@ -629,15 +629,5 @@ class DailyPage:
                          t("daily.read_state", "today's counts (no runs)"),
                          lambda: self.daily_farm(rows=rows).read_all())
 
-    def vcr_party_row(self, card):
-        """The VCR page's party row (built by build_vcr)."""
-        self.vcr_party = tk.StringVar(value=KEEP)
-        self.parties = getattr(self, "parties", [])
-        self.party_menus = getattr(self, "party_menus", [])
-        row = tk.Frame(card, bg=PANEL)
-        row.pack(fill="x", pady=(10, 0))
-        self.label(row, "Party", key="party.label").pack(side="left")
-        self.party_menu(row, self.vcr_party).pack(side="left", padx=(8, 0))
-
 
 __all__ = ["DailyPage", "short_stage"]

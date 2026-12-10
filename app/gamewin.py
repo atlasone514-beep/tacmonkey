@@ -255,6 +255,7 @@ def mod_mismatch(status):
 
 
 last_mod_miss = 0.0   # when a mod tap last found nothing pressable at the point (stale picture?)
+last_tap_why = None   # why the last tap() pressed nothing: "covered", "not pressable" or None
 
 
 def mod_tap(hwnd, x, y):
@@ -286,16 +287,20 @@ def tap(hwnd, x, y):
 
     Returns False (and taps nothing) if the touch tap is needed but another window covers the point.
     """
-    global _touch_ready, last_tap, last_tap_path
+    global _touch_ready, last_tap, last_tap_path, last_tap_why
     x, y = int(x), int(y)
+    asked = time.time()
     reply = mod_tap(hwnd, x, y) if USE_MOD else None
-    last_tap_path = None
+    last_tap_path = last_tap_why = None
     if reply:
         last_tap = "mod, late - the game was busy" if reply == "late" else "mod"
         if reply.startswith("ok "):
             last_tap_path = reply[3:].split(" (", 1)[0].strip() or None
         return True
     if user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
+        # the mod answered "nothing there takes presses": the screen isn't ready for it yet (a
+        # results screen still animating) - not a window in the way
+        last_tap_why = "not pressable" if last_mod_miss >= asked else "covered"
         return False
     last_tap = "touch"
     if not _touch_ready:
@@ -460,6 +465,23 @@ def press_known_popup():
     if mod_send(f"tap {hit[2]['x']:.4f} {hit[2]['y']:.4f}", timeout=5.0) is not None:
         return hit[:2]
     return None
+
+
+def stuck_popup(log):
+    """For a script that's seen nothing it knows for a while: answer a known dialog, or close a
+    popup no farm knows through its Close / Later / Cancel / Back (popup_watch: saved in the
+    popups folder first). Returns popup_watch.handle's answer: "dialog", "closed", "unknown"
+    (nothing safe to press) or None."""
+    import popup_watch
+    reply = mod_send("list", timeout=5.0)
+    try:
+        els = json.loads(reply) if reply else None
+    except ValueError:
+        els = None
+    if not isinstance(els, list):
+        return None
+    press = lambda e: mod_send(f"tap {e['x']:.4f} {e['y']:.4f}", timeout=5.0)
+    return popup_watch.handle(els, press, log)
 
 
 def ap_window_open():

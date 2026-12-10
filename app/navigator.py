@@ -22,6 +22,9 @@ MAP_FILES = (app_config.RES_DIR / "screen_map.json",
 # its Back goes to. Steps are path ends to press ("@x,y" = a spot, for screens without names).
 QUEST = "HomeBG/HomeBGUI/CanvasBoundsPanel/quest/event"
 ARCHIVE_BOSS_TAB = "EventQuestLibrary(Clone)/CanvasBoundsPanel/window/tab/tab_event4"
+# home's Shop button: another object while the Bazaar is in business (a step's "|" = either)
+SHOP = ("HomeBG/HomeBGUI/CanvasBoundsPanel/shop/normalshop|"
+        "HomeBG/HomeBGUI/CanvasBoundsPanel/shop/guerrillashop2/button")
 ROUTES = {
     "title": {"marker": "SRPG_TITLE", "open": None, "back": None,
               "forward": "SRPG_TITLE/2D/CanvasBoundsPanel/UI/Play", "parent": "home"},
@@ -67,10 +70,25 @@ ROUTES = {
     "team": {"marker": "PartyEditor2", "open": None, "back": "@0.062,0.941", "parent": None},
     # Shop > Coin Exchange Shop (1.9.1): the list of coin shops. Home's Shop asks "Convert Zeni
     # items to Zeni?" every time - a known dialog, answered Cancel on the way.
+    "shop": {"open": [SHOP]},
+    # while the Bazaar is in business, Shop opens with the Bazaar's window on top (DIALOGS)
     "coin shops": {"marker": "EventShopWindow",
-                   "open": ["HomeBG/HomeBGUI/CanvasBoundsPanel/shop/normalshop",
-                            "ShopMenu(Clone)/shop_coin"],
+                   "open": [SHOP, "ShopMenu(Clone)/shop_coin"],
                    "back": "EventShopWindow/window/Bottom/back", "parent": "home"},
+}
+
+# screens no route knows, met on the way (1.9.2): a results screen is left by its End Quest
+# (or the steps before it), a battle is waited out, a loading screen given a while
+RESULT_WINDOW = "/BattleResult(Clone)/"
+RESULT_LEAVE = ("/CloseMissionDetail", "/expskip", "/btn_owaru")
+BATTLE_WAIT = 15 * 60
+LOADING_WAIT = 30
+UNKNOWN_TRIES = 6
+
+# dialogs on top of the map's: (marker, the button that closes it without doing anything)
+DIALOGS = {
+    "Bazaar": {"marker": "GuerrillaShopBuyWindow",
+               "safe": "GuerrillaShopBuyWindow(Clone)/CanvasBoundsPanel/window/btn_close"},
 }
 
 
@@ -86,7 +104,7 @@ def load_map():
     screens = {k: dict(v) for k, v in d.get("screens", {}).items()}
     for k, v in ROUTES.items():
         screens[k] = {**screens.get(k, {}), **v}
-    return screens, d.get("dialogs", {})
+    return screens, {**d.get("dialogs", {}), **DIALOGS}
 
 
 class Navigator:
@@ -172,7 +190,8 @@ class Navigator:
 
     def find_step(self, step, els=None):
         els = els if els is not None else self.f.elements()
-        return next((e for e in els if e.get("top") and e.get("on") and e["path"].endswith(step)),
+        ends = tuple(step.split("|"))
+        return next((e for e in els if e.get("top") and e.get("on") and e["path"].endswith(ends)),
                     None)
 
     def moved_on(self, here, timeout=4.0):
@@ -221,8 +240,10 @@ class Navigator:
             if here is None and self.f.wait_for(lambda: self.where() is not None, 1.5):
                 continue   # it was between two screens
             if here is None:
+                if self.off_route(els):
+                    continue
                 unknown += 1
-                if unknown > 3:
+                if unknown > UNKNOWN_TRIES:
                     raise RuntimeError("the game is on a screen the farm doesn't know - "
                                        "go to the home screen and press Start again")
                 self.back(None, els)
@@ -240,9 +261,40 @@ class Navigator:
                 if self.where(els) != here:
                     continue
             if not self.back(here, els):
+                if self.unknown_popup(els):
+                    continue
                 raise RuntimeError(f"can't leave {here}")
             self.moved_on(here)
         raise RuntimeError(f"couldn't get to {target}")
+
+    def unknown_popup(self, els):
+        """The farm's unknown-popup check (popup_watch), if it has one. True if it did something."""
+        check = getattr(self.f, "unknown_popup", None)
+        return bool(check and check(els))
+
+    def off_route(self, els):
+        """A screen no route knows: leave a results screen, wait out a battle or a loading
+        screen, close a popup (known or not). True if it did something (look again)."""
+        paths = [e["path"] for e in els]
+        on = [e for e in els if e.get("top") and e.get("on")]
+        if any(RESULT_WINDOW in p for p in paths):
+            btn = next((e for end in RESULT_LEAVE for e in on if e["path"].endswith(end)), None)
+            if btn:
+                self.log("  A results screen - leaving it")
+                self.f.press(btn, "leave the results")
+                self.f.sleep(1.5)
+                return True
+        if any("BattleUI" in p for p in paths):
+            self.log("  A battle is on - waiting for it to end")
+            if self.f.wait_for(lambda: not any("BattleUI" in e["path"] and RESULT_WINDOW not in
+                                               e["path"] for e in self.f.elements()),
+                               BATTLE_WAIT):
+                return True
+            raise RuntimeError("a battle has been on for 15 minutes - is auto on?")
+        if not on:   # nothing to press: still loading
+            return bool(self.f.wait_for(lambda: any(e.get("top") and e.get("on")
+                                                    for e in self.f.elements()), LOADING_WAIT))
+        return self.unknown_popup(els)
 
     def forward(self, steps, target=None):
         """Press the route's next buttons, each once it shows (and has stopped moving). True if
