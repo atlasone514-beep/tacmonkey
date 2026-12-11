@@ -17,11 +17,22 @@ your mouse.
 Windows may warn that the setup is from an unknown publisher (it isn't code-signed): click
 **More info > Run anyway**. To remove it, run the setup again and use its **Uninstall...** button.
 
+### The 2.0 window
+
+From 2.0, TACMonkey opens in a new window (Microsoft Edge WebView2, which Windows 10 and 11
+normally have): Scripts, Box events, Daily, Shops (with a search box for shops and items), VCR,
+Leaves, Buttons and Settings, with the messages on the right and **Pause F8** / **Stop F9** at the
+top. Everything runs the same farms as before, on the same buttons, scripts and settings.
+
+The 1.9 window is still there: **Settings > Open the old window**, or turn on **Start in the old
+window**. **Customize** opens it for editing scripts. If a PC has no WebView2, TACMonkey opens
+the old window by itself and says why in its log.
+
 ### Updates
 
 On start, TACMonkey asks GitHub whether a newer release exists (turn this off with **Check for
 updates when TACMonkey starts**, or press **Check now**). If there is one, a bar offers
-**Update**. The new setup is downloaded and checked against the release's `SHA256SUMS.txt`.
+**Update** (in the 2.0 window: the yellow **Update to ...** button at the top). The new setup is downloaded and checked against the release's `SHA256SUMS.txt`.
 TACMonkey then closes, the setup updates the app and the mod (BepInEx is left as it is), and
 the app opens again. Buttons, scripts and settings stay. Close the game first so the mod can be
 updated too. Running the new setup by hand works the same way.

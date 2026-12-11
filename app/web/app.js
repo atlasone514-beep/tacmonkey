@@ -1,0 +1,465 @@
+/* TACMonkey 2.0 window: every page draws from api.py (window.pywebview.api, or web_bridge.py's
+   /api/<method> in a plain browser). poll() a few times a second brings log lines, status and the
+   queue's progress; a page is redrawn when its data changes, never per log line. */
+"use strict";
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const num = n => n == null ? "–" : Number(n).toLocaleString("en");
+const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s / 60 | 0) % 60, x = s % 60;
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
+const bare = s => String(s ?? "").replace(/^\d\d:\d\d:\d\d /, "").trim();   // the farms put their own time first
+const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+
+async function call(name, ...args) {
+  try {
+    if (window.pywebview && window.pywebview.api && window.pywebview.api[name])
+      return await window.pywebview.api[name](...args);
+    const r = await fetch("/api/" + name, {method: "POST", body: JSON.stringify(args)});
+    const j = await r.json();
+    if (j && j.error) throw new Error(j.error);
+    return j;
+  } catch (e) { toast("Something went wrong: " + e.message); console.error(name, e); return null; }
+}
+
+const PAGES = [["today", "Today"], ["scripts", "Scripts"], ["box", "Box events"], ["daily", "Daily"],
+  ["shops", "Shops"], ["vcr", "VCR"], ["leaves", "Leaves"], ["buttons", "Buttons"], ["dev", "Dev"], ["settings", "Settings"]];
+const S = {page: "scripts", seq: 0, poll: {state: "idle"}, data: {}, pics: null, search: "", shopSearch: "", shopShow: "all",
+  info: {}, fresh: new Set(), stale: false, busyLoad: false};
+
+/* ---------- small pieces ---------- */
+const qBtn = html => S.info.queue ? html : "";   // the task queue is held out of 2.0 for now (api.QUEUE)
+const tg = (act, on, label, extra = "") => `<button class="opt" data-act="${act}" ${extra}><span class="tg" role="switch" aria-checked="${!!on}"></span>${label}</button>`;
+const stepper = (act, v, blank = "") => `<span class="step"><button data-act="${act}" data-d="-1" aria-label="Less">−</button><input data-in="${act}" inputmode="numeric" value="${v == null || v === "" ? blank : esc(v)}" aria-label="Value"><button data-act="${act}" data-d="1" aria-label="More">+</button></span>`;
+function row(o) {
+  const tag = "div";   // a div even when clickable: rows can hold their own buttons (Retry, ↑ ↓)
+  return `<${tag} class="row ${o.act ? "click" : ""} ${o.cls || ""}" ${o.act ? `role="button" tabindex="0" data-act="${o.act}" data-k="${esc(o.k)}"` : ""}>` +
+    `<span class="pos">${o.pos}</span><i class="bar" style="background:var(--${o.c || "off"})"></i>` +
+    `<div style="min-width:0"><div class="t">${o.t}</div><div class="d">${o.d || ""}</div></div>` +
+    `<div class="tm">${o.extra || ""}${o.tm != null || o.sm ? `<span class="stack">${o.tm ?? ""}${o.sm ? `<small>${o.sm}</small>` : ""}</span>` : ""}</div></${tag}>`;
+}
+function msgs(list, title) {
+  const m = (list || []).map(e => `<div class="msg ${e.tag || ""}"><time>${hm(e.t)}</time><span>${esc(bare(e.text))}</span></div>`).join("");
+  return `<section class="rc"><h2>${title || "Messages"}</h2><div class="scroll" id="msgs">${m || '<div class="empty">Nothing yet this session.</div>'}</div></section>`;
+}
+function badge() {
+  const st = S.poll.state;
+  return st === "live" ? '<span class="badge live">LIVE</span>' : st === "paused" ? '<span class="badge paused">PAUSED</span>'
+    : st === "stopping" ? '<span class="badge stopped">STOPPING</span>' : '<span class="badge">READY</span>';
+}
+const busy = () => S.poll.state !== "idle";
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("show"), 2800); }
+const DROP = '<svg viewBox="0 0 24 24"><path d="M12 3c3.2 4.2 6 7.3 6 11a6 6 0 0 1-12 0c0-3.7 2.8-6.8 6-11z"/></svg>';
+const goBtn = (act, label, extra = "") => `<button class="btn go" data-act="${act}" ${busy() ? "disabled" : ""} ${extra}>${label}</button>`;
+
+/* ---------- loading ---------- */
+const LOAD = {today: () => call("today"), scripts: k => call("scripts", k || null), box: () => call("box_view"),
+  daily: () => call("daily_view"), shops: k => call("shops_view", k || null, S.shopShow), vcr: () => call("settings_view"),
+  leaves: () => call("settings_view"), buttons: () => call("buttons_view"), dev: () => call("dev_view"), settings: () => call("settings_view")};
+
+async function load(page = S.page, arg) {
+  S.busyLoad = true;
+  const d = await LOAD[page](arg);
+  S.busyLoad = false;
+  if (d) { S.data[page] = d; if (page === S.page) draw(); }
+}
+async function go(page) {
+  S.page = page; call("set_page", page);
+  draw();   // the old data at once, then the fresh
+  await load(page);
+}
+
+/* ---------- drawing ---------- */
+function draw() {
+  $("#nav").innerHTML = PAGES.filter(([k]) => (k !== "dev" || S.info.dev) && (k !== "today" || S.info.queue))
+    .map(([k, n]) => `<button data-page="${k}" ${k === S.page ? 'aria-current="page"' : ""}>${n}</button>`).join("");
+  const d = S.data[S.page];
+  const keep = [...document.querySelectorAll("#page .scroll, #page .units")].map(e => e.scrollTop);
+  const focus = document.activeElement && document.activeElement.id;
+  $("#page").innerHTML = d ? R[S.page](d) : "";
+  document.querySelectorAll("#page .scroll, #page .units").forEach((e, i) => { if (keep[i]) e.scrollTop = keep[i]; });
+  if (focus === "search" || focus === "shopsearch") { const s = $("#" + focus); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
+  paintTop();
+}
+function paintTop() {
+  const p = S.poll, st = p.state;
+  const pb = $("#pause"), sb = $("#stop");
+  pb.disabled = sb.disabled = st === "idle";
+  pb.innerHTML = st === "paused" ? "Go on <kbd>F8</kbd>" : "Pause <kbd>F8</kbd>";
+  pb.classList.toggle("on", st === "paused");
+  const u = p.update, ub = $("#upd");
+  if (ub) {
+    ub.hidden = !u || S.updLater === (u && u.version);
+    if (u) {
+      ub.disabled = !!u.busy;
+      ub.textContent = u.busy ? `Downloading ${u.pct || 0}%` : u.ready ? `Install ${u.version}` : `Update to ${u.version}`;
+    }
+  }
+  const f = p.foot || {};
+  const what = p.job ? `<b>${esc(p.job)}</b>${p.status ? " · " + esc(p.status) : ""}` : "Nothing running";
+  $("#foot").innerHTML = (S.info.queue ? `<span><b>${f.done || 0}</b> done</span><span><b>${f.out || 0}</b> stopped</span>` +
+    `<span><b>${f.run || 0}</b> running</span><span><b>${Math.max(0, f.later || 0)}</b> to go</span>` : "") +
+    `<span class="st">${what}</span><span class="sp"></span><span>TACMonkey ${esc(S.info.version || "")} · mod ${esc(S.info.mod || "")}</span>` +
+    `<button id="openlog">Open log</button>`;
+}
+
+const R = {};
+
+/* Today: the queue as the tower */
+R.today = d => {
+  const tasks = d.tasks, on = tasks.filter(t => t.on);
+  const run = tasks.find(t => t.st === "run");
+  let n = 0;
+  const tower = tasks.map(t => {
+    const ticked = t.on || t.st !== "off";
+    const pos = t.st === "out" ? "OUT" : ticked ? ++n : "–";
+    const c = {done: "grn", out: "red", run: "yel", stopped: "red"}[t.st] || "off";
+    const tm = t.st === "out" ? null : t.took != null ? clock(t.took) : t.st === "later" ? "" : "";
+    const sm = t.st === "out" ? "" : t.start || (t.on ? "queued" : "off");
+    const extra = t.st === "out" ? `<button class="btn sm red" data-act="retry" data-k="${t.id}" ${busy() ? "disabled" : ""}>Retry</button>`
+      : d.running ? "" : `<span class="mv"><button data-act="up" data-k="${t.id}" aria-label="Move up">↑</button><button data-act="down" data-k="${t.id}" aria-label="Move down">↓</button>${t.kind === "script" ? `<button data-act="rm" data-k="${t.id}" aria-label="Remove">×</button>` : ""}</span>`;
+    return row({act: d.running ? null : "qtick", k: t.id, pos, t: esc(t.title),
+      d: esc(t.st === "out" || t.st === "stopped" ? t.note || t.detail : t.detail),
+      tm, sm, c, extra, cls: (t.st === "run" ? "run " : "") + (t.st === "out" ? "out " : "") + (!ticked ? "skip" : "")});
+  }).join("");
+  const i = run ? on.indexOf(run) : -1;
+  const el = S.poll.task ? S.poll.task.elapsed : 0;
+  let hero;
+  if (run) hero = `<div class="hero"><div class="lbl">${badge()}Task ${i + 1} of ${on.length} · ${esc(d.name)}</div><h1>${esc(run.title)}</h1>` +
+    `<div class="clock"><b id="elapsed">${clock(el)}</b><span>${S.poll.state === "paused" ? "paused (F8)<br>press it again to go on" : S.poll.state === "stopping" ? "stopping at the next safe point<br>the rest of the queue waits" : esc(S.poll.status || "starting") + "<br>" + esc(run.detail)}</span></div></div>`;
+  else if (S.poll.state !== "idle") hero = `<div class="hero"><div class="lbl">${badge()}${esc(S.poll.kind || "")}</div><h1>${esc(S.poll.job || "")}</h1>` +
+    `<div class="clock"><b id="elapsed">${clock(S.poll.elapsed)}</b><span>${esc(S.poll.status || "running")}<br>started from its own page</span></div></div>`;
+  else {
+    const fin = tasks.some(t => t.st === "done" || t.st === "out");
+    hero = `<div class="hero"><div class="lbl">${badge()}${fin ? "Finished today's run" : "Set the day up once, then one button"}</div>` +
+      `<div class="acts">${goBtn("qstart", "Start " + esc(d.name), on.length ? "" : "disabled")}</div><h1>${esc(d.name)}</h1>` +
+      `<div class="clock"><b>${on.length}</b><span>task${on.length === 1 ? "" : "s"} ticked, run top to bottom<br>click a row to tick it · a stopped task never stops the rest</span></div></div>`;
+  }
+  const lv = d.leaves || {};
+  const gauges = `<div class="gauges"><div class="g"><b>${esc(d.reset)}</b><span>Until daily reset (00:00 GMT)</span></div>` +
+    `<div class="g"><b>×${lv.per || 7}</b><span>Alchemy Drops a refill</span></div>` +
+    `<div class="g"><b>${lv.most ? lv.most : "No limit"}</b><span>Leaves a session</span></div>` +
+    `<div class="g"><span>When it's all done</span><select class="inp" data-in="qend" ${d.running ? "disabled" : ""}>${Object.entries(d.ends).map(([k, v]) => `<option value="${k}" ${k === d.end ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></div></div>`;
+  const later = (run ? on.slice(i + 1) : on).filter(t => t.st === "later").slice(0, 2);
+  const nx = later.length ? `<div class="nx">${later.map((t, k) => `<div class="lbl" ${k ? 'style="margin-top:10px"' : ""}>${k ? "Then" : run ? "Next" : "First"} · task ${on.indexOf(t) + 1}</div><b>${esc(t.title)}</b><span>${esc(t.detail)}</span>`).join("")}</div>` : "";
+  return `<main><section class="tower"><div class="th">${esc(d.name)}<span>${d.started ? "started " + d.started : "not started today"}</span></div><div class="scroll">${tower}</div>` +
+    `<div class="flag"><span>Then: ${esc(d.ends[d.end])}</span>${d.running ? "" : '<button class="btn sm" data-act="addtask">Add a task</button>'}</div></section>` +
+    `<section class="col">${hero}${gauges}${nx}</section>${msgs(d.messages)}</main>`;
+};
+
+/* Scripts */
+R.scripts = d => {
+  const cur = d.cur, sc = d.scripts.find(s => s.name === cur) || {};
+  const tower = d.scripts.map((s, k) => row({act: "script", k: s.name, pos: k + 1, t: esc(s.name),
+    d: s.steps + " step" + (s.steps === 1 ? "" : "s") + (s.goal ? " · goal " + esc(s.goal) : ""), c: s.name === cur ? "pur" : "off", cls: s.name === cur ? "sel" : ""})).join("");
+  const bts = d.buttons.map((b, k) => `<div class="bt"><i style="background:var(--${b.counts ? "pur" : "off"})"></i><div class="pic">${b.pic ? `<img src="${b.pic}" alt="">` : DROP}</div>` +
+    `<div class="c"><b>${k + 1}<em>${esc(b.name)}</em></b><small>${esc(b.from)}${b.counts ? " · counts runs" : ""}${b.opts.includes("spot") ? " · spot first" : ""}</small></div></div>`).join("");
+  const goals = d.goals.slice(0, 4).map(g => `<div class="g"><b>${g.pic ? `<img src="${g.pic}" alt="">` : ""}${esc(g.owned_text || "not read yet")}</b>` +
+    `<span>${esc(g.name)}${g.reached ? " · reached" : ""}</span><div class="fuel"><i style="width:${(g.share || 0) * 100}%;background:var(--${g.reached ? "grn" : "pur"})"></i></div></div>`).join("");
+  const mine = S.poll.kind === "script" && S.poll.job === "Script: " + cur;
+  return `<main><section class="tower"><div class="th">Your scripts<span>${d.scripts.length} scripts</span></div><div class="scroll">${tower}</div>` +
+    `<div class="tbtn"><button class="btn" data-act="customize">Customize</button><button class="btn" data-act="folder" data-k="${esc(cur)}">Open folder</button></div></section>` +
+    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge">SCRIPT ' + (d.scripts.findIndex(s => s.name === cur) + 1) + "</span>"}${sc.steps} steps · checked from the top, every pass</div>` +
+    `<h1>${esc(cur)}</h1><div class="clock"><b ${mine ? 'id="runs"' : ""}>${mine ? S.poll.runs : d.runs || "∞"}</b><span>${mine ? "runs this session<br>" + esc(S.poll.status || "") : d.runs ? "runs asked for the next start<br>it stops by itself after them" : "no run limit<br>it runs until you stop it (F9)"}</span></div></div>` +
+    `<div class="bts">${bts || '<div class="empty">No buttons picked yet: open Customize.</div>'}</div>` +
+    `<div class="key"><span>Pressed in this order, first found wins</span><span><i style="background:var(--pur)"></i>This button counts a run (without the mod)</span></div>` +
+    (goals ? `<div class="gauges">${goals}</div>` : "") + `<div class="grow"></div>` +
+    `<div class="ctl">Runs ${stepper("runs", d.runs || "", "∞")}<span>0 or blank: until you stop it</span><span class="sp"></span>` +
+    `${qBtn('<button class="btn" data-act="qscript">Add to queue</button>')}${goBtn("runscript", "Run " + esc(cur))}</div></section>${msgs(d.messages)}</main>`;
+};
+
+/* Box events */
+R.box = d => {
+  const q = S.search.toLowerCase();
+  let n = 0, tower = "", tiles = "";
+  for (const g of d.groups) {
+    if (g.kind === "genesis") {
+      const on = g.rows.filter(r => r.on), left = on.reduce((a, r) => a + r.left, 0);
+      tower += `<div class="grp"><span>Genesis (Hard)</span><span>${on.length} ticked</span></div>`;
+      tower += row({pos: on.length ? ++n : "–", t: "Genesis Hard", d: on.length ? on.slice(0, 4).map(r => esc(r.unit)).join(", ") + (on.length > 4 ? " …" : "") : "nothing ticked",
+        tm: on.length ? (left ? left + " left" : "Done") : "–", sm: "stages", c: on.length ? (left ? "off" : "grn") : "off", cls: on.length ? "" : "skip"});
+    } else {
+      const on = g.rows.filter(r => r.on), left = on.reduce((a, r) => a + r.left, 0);
+      tower += row({pos: on.length ? ++n : "–", t: esc(g.name), d: (on.length ? on.map(r => esc(r.unit)).join(", ") : "no unit ticked") + " · " + g.group,
+        tm: !on.length ? "–" : left ? left + " left" : "Done", sm: `${g.left} of ${g.total} today`, c: on.length && !left ? "grn" : "off", cls: on.length ? "" : "skip"});
+    }
+    const rows = g.rows.filter(r => !q || r.unit.toLowerCase().includes(q) || (r.title || "").toLowerCase().includes(q));
+    if (!rows.length) continue;
+    tiles += `<div class="grp"><span>${esc(g.name)}</span><span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></div>`;
+    tiles += rows.map(r => `<button class="u ${r.on ? "" : "off"}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.unit)}" data-on="${r.on}">` +
+      (r.pic && S.pics && S.pics[r.pic] ? `<img src="${S.pics[r.pic]}" alt="">` : '<span class="noimg"></span>') +
+      `<b>${esc(r.unit)}</b><small class="${r.left === 0 ? "done" : ""}">${r.left === 0 ? "done for today" : r.left + " of " + r.of + " left"}${r.sub ? " · " + esc(r.sub) : ""}</small>` +
+      `<span class="ck" role="checkbox" aria-checked="${r.on}"></span></button>`).join("");
+  }
+  const mine = S.poll.kind === "box";
+  return `<main><section class="tower"><div class="th">Clear order<span>${esc(d.order_text)}</span></div><div class="scroll">${tower}</div>` +
+    `<div class="flag"><span>${d.events} events live</span><button class="btn sm" data-act="boxrefresh">Check for new events</button></div></section>` +
+    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge live">LIVE</span>'}${d.events} box events now</div><h1>Box events</h1>` +
+    `<div class="clock"><b>${d.left}</b><span>quests and stages left today for the ticked units<br>resets in ${esc(d.reset)} (00:00 GMT)</span></div></div>` +
+    `<div style="display:flex;gap:8px;align-items:center;flex:none"><input class="inp" id="search" placeholder="Search units or events" value="${esc(S.search)}" style="flex:1">` +
+    `<select class="inp" data-in="order" aria-label="Clear order" ${busy() ? "disabled" : ""}>${d.orders.map(o => `<option value="${o.key}" ${(o.key === "" && !d.mine) || (d.mine && o.key === d.order.join(",")) ? "selected" : ""}>${esc(o.text)}</option>`).join("")}</select>` +
+    `${tg("set", d.solo, "Solo stages only", 'data-k="box_solo"')}</div>` +
+    `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
+    `<div class="ctl">${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
+    `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>${msgs(d.messages)}</main>`;
+};
+
+/* Daily */
+R.daily = d => {
+  let n = 0, g = "", tower = "";
+  for (const r of d.rows) {
+    if (r.group !== g) { g = r.group; tower += `<div class="grp"><span>${esc(g)}</span></div>`; }
+    tower += row({act: "dtick", k: r.key, pos: r.on ? ++n : "–", t: esc(r.title), d: `${r.ap} AP · ${r.a} a day`,
+      tm: r.used == null ? "–/" + r.a : r.used + " / " + r.a, sm: r.full ? "done today" : r.on ? "to run" : "not ticked",
+      c: r.full ? "grn" : r.on ? "yel" : "off", cls: r.on ? "" : "skip"});
+  }
+  const ticked = d.rows.filter(r => r.on);
+  const table = ticked.map(r => `<tr><td class="n l">${esc(r.title)}</td><td>${r.ap}</td><td>${r.used == null ? "–" : r.used}/${r.a}</td>` +
+    `<td class="l"><select class="inp" data-in="dparty" data-k="${esc(r.key)}" aria-label="Party">${d.parties.map(p => `<option ${p === r.party ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></td></tr>`).join("");
+  const mine = S.poll.kind === "daily";
+  return `<main><section class="tower"><div class="th">Stages, top to bottom<span>click to tick</span></div><div class="scroll">${tower}</div>` +
+    `<div class="tbtn"><button class="btn" data-act="run" data-k="daily_read" ${busy() ? "disabled" : ""}>Read from game</button></div></section>` +
+    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge">DAILY</span>'}once-a-day stages</div><h1>Daily</h1>` +
+    `<div class="clock"><b>${d.left ? d.left + " left" : "Done"}</b><span>${d.read ? "ticked stages still to run today" : "today's counts not read yet"}<br>resets in ${esc(d.reset)} (00:00 GMT)</span></div></div>` +
+    `<div class="gauges"><div class="g"><b>${d.ticked}</b><span>Stages ticked</span></div><div class="g"><b>${d.runs}</b><span>Runs a day</span></div><div class="g"><b>${d.ap}</b><span>AP a day</span></div><div class="g"><b>${d.leaves ? "Yes" : "No"}</b><span>Leaves when AP runs out</span></div></div>` +
+    `<section class="panel grow"><div class="th">Party for each ticked stage<span>Keep current: the game's own pick</span></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Stage</th><th>AP</th><th>Today</th><th class="l">Party</th></tr></thead><tbody>${table}</tbody></table></div></section>` +
+    `<div class="ctl">${tg("dopt", d.leaves, "Use leaves", 'data-k="leaves"')}${tg("dopt", d.restore, "Put my party back", 'data-k="restore"')}${tg("dopt", d.home, "Home after", 'data-k="home"')}<span class="sp"></span>` +
+    `${qBtn('<button class="btn" data-act="qadd" data-k="daily">Add to queue</button>')}${goBtn("run", "Run now", 'data-k="daily"')}</div></section>${msgs(d.messages)}</main>`;
+};
+
+/* Shops */
+R.shops = d => {
+  const q = S.shopSearch.trim().toLowerCase();
+  const hits = s => !q ? 0 : (s.items || []).filter(n => n.toLowerCase().includes(q)).length;
+  const shown = !q ? d.shops : d.shops.filter(s => s.title.toLowerCase().includes(q) || hits(s));
+  const tower = shown.map((s, k) => row({act: "shop", k: s.key, pos: k + 1, t: esc(s.title.replace(/ Coin Exchange Shop$| Exchange Shop$/, "")),
+    d: q && hits(s) ? hits(s) + (hits(s) === 1 ? " item matches" : " items match") : num(s.coins) + " coins · " + s.not_bought + " not bought", tm: num(s.left_total), sm: "left to buy", c: s.key === d.key ? "yel" : "off", cls: s.key === d.key ? "sel" : ""})).join("");
+  const sh = d.shop;
+  let mid;
+  if (!sh) mid = `<div class="hero"><div class="lbl"><span class="badge">COIN SHOPS</span>reads only · never buys</div><div class="acts"><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><h1>Shops</h1><div class="clock"><b>0</b><span>shops read so far<br>scan once with the game open</span></div></div>`;
+  else {
+    const t = sh.totals;
+    const qi = q && sh.rows.some(i => i.name.toLowerCase().includes(q)) ? q : "";   // the shop's own name matched: all its items
+    const items = sh.rows.filter(i => !qi || i.name.toLowerCase().includes(qi)).map(i => `<tr class="${i.sold_out ? "sold" : ""}"><td><button class="ck" role="checkbox" aria-checked="${i.ticked}" data-act="item" data-k="${esc(i.iname)}" ${i.sold_out ? "disabled" : ""} aria-label="Tick ${esc(i.name)}"></button></td>` +
+      `<td class="n l">${esc(i.name)}</td><td>${num(i.price)}${i.num > 1 ? ` <small style="color:var(--mut)">×${i.num}</small>` : ""}</td><td>${i.unlimited ? "∞" : num(i.left)}</td><td>${num(i.bought)}</td><td>${i.sold_out ? "Sold out" : num(i.rest)}</td></tr>`).join("");
+    mid = `<div class="hero"><div class="lbl"><span class="badge">${d.shops.length} COIN SHOPS</span>${esc(d.scanned)} · reads only, never buys</div>` +
+      `<div class="acts"><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><h1>${esc(sh.title.replace(/ Coin Exchange Shop$/, ""))}</h1>` +
+      `<div class="clock"><b>${num(sh.coins)}</b><span>${esc(sh.coin_name)} owned · ${num(t.left_total)} worth left to buy<br>${t.items} items · ${t.not_bought} not bought · ${t.sold_out} sold out</span></div></div>` +
+      `<div style="flex:none;display:flex;gap:8px;align-items:center"><input class="inp" id="shopsearch" placeholder="Search shops or items" value="${esc(S.shopSearch)}" style="flex:1"><span class="seg">${[["all", "All"], ["not_bought", "Not bought"], ["sold_out", "Sold out"]].map(([k, v]) => `<button data-act="show" data-k="${k}" aria-pressed="${S.shopShow === k}">${v}</button>`).join("")}</span></div>` +
+      `<section class="panel grow"><div class="scroll"><table class="tbl"><thead><tr><th></th><th class="l">Item</th><th>Cost</th><th>Left</th><th>Bought</th><th>For the rest</th></tr></thead><tbody>${items || `<tr><td></td><td class="l" colspan="5">No item here matches "${esc(S.shopSearch)}"</td></tr>`}</tbody></table></div></section>` +
+      `<div class="ctl">Ticked: <b>${num(sh.ticked_cost)}</b> coins · you have ${num(sh.coins)} · <b>${num(sh.to_farm)}</b> to farm<span class="sp"></span>` +
+      `<button class="btn go" data-act="shopgoal" ${sh.ticked_cost ? "" : "disabled"}>Set goal on ${esc(d.script)}</button></div>`;
+  }
+  const none = q ? `<div class="empty">No shop or item matches "${esc(S.shopSearch)}".</div>` : '<div class="empty">No shops read yet.</div>';
+  return `<main><section class="tower"><div class="th">Left to buy<span>${q ? shown.length + " of " + d.shops.length + " shops" : "biggest first"}</span></div><div class="scroll">${tower || none}</div></section>` +
+    `<section class="col">${mid}</section>${msgs(d.messages, "Messages")}</main>`;
+};
+
+/* VCR */
+R.vcr = d => {
+  const how = [["Go", "starts the quest"], ["Battle on auto", "plays itself"], ["Quest Missions", "results"], ["Try Again!", "same quest"], ["Go again", "next run"]];
+  const mine = S.poll.kind === "vcr";
+  return `<main><section class="tower"><div class="th">How a run goes<span>repeats</span></div>${how.map((s, k) => row({pos: k + 1, t: s[0], d: s[1], c: k ? "off" : "grn"})).join("")}` +
+    `<div class="flag"><span>Stops when every equipped memento is at 100%</span></div></section>` +
+    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge">VCR</span>'}memento farm</div><h1>VCR memento</h1>` +
+    `<div class="clock"><b>${mine ? clock(S.poll.elapsed) : "0.1%"}</b><span>${mine ? esc(S.poll.status || "running") + "<br>stops by itself at 100%" : "a memento grows each finished run<br>start it on the quest's team screen (Go)"}</span></div></div>` +
+    `<div class="ctl">${tg("set", d.vcr_leaves, "Use leaves when AP runs out", 'data-k="vcr_leaves"')}<span class="sp"></span>Party <select class="inp" data-in="vcrparty">${d.parties.map(p => `<option ${p === d.vcr_party ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>` +
+    `<div class="grow"></div><div class="ctl"><span>Alchemy Drops a refill and the limits come from the Leaves page</span><span class="sp"></span>` +
+    `${qBtn('<button class="btn" data-act="qadd" data-k="vcr">Add to queue</button>')}${goBtn("run", "Start VCR farm", 'data-k="vcr"')}</div></section>${msgs(d.messages)}</main>`;
+};
+
+/* Leaves */
+R.leaves = d => `<main><section class="tower"><div class="th">Who uses leaves<span>refills</span></div>` +
+  [["Box events", "always, with the limits here"], ["Genesis / Ex", "always, with the limits here"], ["VCR memento", d.vcr_leaves ? "Use leaves: on" : "Use leaves: off"], ["Daily stages", "its own switch"], ["AP refill button", "in scripts"]]
+    .map((s, k) => row({pos: k + 1, t: s[0], d: s[1], c: k === 4 ? "pur" : "grn"})).join("") +
+  `<div class="flag"><span>Blank: no limit</span></div></section>` +
+  `<section class="col"><div class="hero"><div class="lbl"><span class="badge">ALCHEMY DROPS</span>for AP refills</div><h1>Leaves</h1>` +
+  `<div class="clock"><b>×${d.leaf_per}</b><span>Alchemy Drops a refill<br>${d.leaf_most ? "at most " + d.leaf_most + " a session" : "no session limit"}</span></div></div>` +
+  `<div class="form"><div class="fr"><div><b>A refill</b><small>Alchemy Drops used for one AP refill</small></div>${stepper("leaf_per", d.leaf_per)}</div>` +
+  `<div class="fr"><div><b>At most a session</b><small>blank: no limit</small></div>${stepper("leaf_most", d.leaf_most)}</div>` +
+  `<div class="fr"><div><b>Stop below</b><small>stop the farm instead of refilling when fewer than this are owned</small></div>${stepper("leaf_floor", d.leaf_floor)}</div></div>` +
+  `<div class="grow"></div></section>${msgs(d.messages)}</main>`;
+
+/* Buttons */
+R.buttons = d => `<main><section class="tower"><div class="th">Popups<span>automatic with the mod</span></div>` +
+  d.popups.map((p, k) => row({pos: k + 1, t: esc(p[0]), d: "pressed: " + esc(p[1]), c: "grn"})).join("") +
+  `<div class="grp"><span>Pressed in every script</span></div><div class="sample">${d.every.length ? d.every.map(esc).join(", ") : 'None. In Customize, open a button and tick "Press in every script".'}</div></section>` +
+  `<section class="col"><div class="hero"><div class="lbl"><span class="badge">BUTTON PICTURES</span>what the scripts look for</div><div class="acts"><button class="btn" data-act="folder">Open folder</button></div><h1>Buttons</h1>` +
+  `<div class="clock"><b>${d.count}</b><span>button pictures<br>in ${d.scripts} scripts</span></div></div>` +
+  `<div class="pics">${d.pics.map(p => `<div class="bt"><i></i><div class="pic"><img src="${p.pic}" alt=""></div><div class="c"><b><em>${esc(p.name)}</em></b><small>${esc(p.from)}</small></div></div>`).join("")}</div>` +
+  `<div class="key"><span>The first ${d.pics.length} of ${d.count}</span><span>A picture counts as found at ${d.threshold.toFixed(2)} or above (Settings)</span></div>` +
+  `<div class="grow"></div><div class="ctl"><button class="btn" data-act="customize">Customize script</button><span class="sp"></span></div></section>` +
+  `<section class="rc"><h2>Where they live</h2><div class="scroll">${Object.entries(d.homes).map(([h, n]) => `<div class="msg"><time>${esc(h)}</time><span>${n} picture${n === 1 ? "" : "s"}</span></div>`).join("")}</div></section></main>`;
+
+/* Dev */
+R.dev = d => `<main><section class="tower"><div class="th">Box events<span>${d.events.filter(e => e.live).length} live</span></div><div class="scroll">` +
+  d.events.map((e, k) => row({pos: k + 1, t: esc(e.name) + `<span class="chip ${e.kind[0] === "B" ? "y" : e.kind[0] === "E" ? "p" : ""}">${esc(e.kind)}</span>`,
+    d: esc(e.eid) + " · " + e.quests + " quests" + (e.units ? " · " + e.units + " units" : ""), tm: e.live ? '<span class="chip g">Live</span>' : '<span class="chip">Draft</span>', c: e.live ? "grn" : "off"})).join("") +
+  `</div></section><section class="col"><div class="hero"><div class="lbl"><span class="badge">DEV</span>box event scan</div><h1>Box events</h1>` +
+  `<div class="clock"><b>${d.events.length}</b><span>events live or in the draft<br>scanning and publishing: in the old window for now</span></div></div>` +
+  `<div class="ctl"><span>Scan, edit and publish stay on the Tk Dev page until this page is built</span><span class="sp"></span><button class="btn" data-act="customize">Open the old window</button></div><div class="grow"></div></section>` +
+  `${msgs([])}</main>`;
+
+/* Settings */
+R.settings = d => `<main><section class="tower"><div class="th">About<span>versions</span></div>` +
+  [["TACMonkey", d.version], ["Mod TAC Auto Tap", d.mod], ["Window", "WebView2 · new in 2.0"]].map((s, k) => row({pos: k + 1, t: s[0], d: esc(s[1]), c: k < 2 ? "grn" : "off"})).join("") +
+  `</section><section class="col"><div class="hero"><div class="lbl"><span class="badge">SETTINGS</span>for this PC</div><h1>Settings</h1>` +
+  `<div class="clock"><b>${d.threshold.toFixed(2)}</b><span>match threshold<br>lower it if a button is missed</span></div></div>` +
+  `<div class="form"><div class="fr"><div><b>Match threshold</b><small>how sure a picture match must be (0.50 to 0.99)</small></div>${stepper("threshold", d.threshold.toFixed(2))}</div>` +
+  `<div class="fr"><div><b>Keep this window on top</b></div>${tg("set", d.on_top, "", 'data-k="on_top"')}</div>` +
+  `<div class="fr"><div><b>Windows notification</b><small>when a script or farm finishes</small></div>${tg("set", d.notify_done, "", 'data-k="notify_done"')}</div>` +
+  `<div class="fr"><div><b>Skip the mercenary</b><small>scripts go straight to Go! without hiring</small></div>${tg("set", d.skip_merc, "", 'data-k="skip_merc"')}</div>` +
+  `<div class="fr"><div><b>Finish the last run</b><small>with a run limit, let the last quest end, then go home</small></div>${tg("set", d.finish_home, "", 'data-k="finish_home"')}</div>` +
+  `<div class="fr"><div><b>Check for updates</b><small>when TACMonkey starts</small></div><span style="display:flex;gap:10px;align-items:center;flex:none"><button class="btn sm" data-act="updcheck">Check now</button>${tg("set", d.check_updates, "", 'data-k="check_updates"')}</span></div>` +
+  `<div class="fr"><div><b>The old window (1.9)</b><small>everything the old way, Customize included; this window closes</small></div><button class="btn sm" data-act="classic">Open the old window</button></div>` +
+  `<div class="fr"><div><b>Start in the old window</b><small>TACMonkey opens the 1.9 window until you turn this off</small></div>${tg("set", d.classic_window, "", 'data-k="classic_window"')}</div></div>` +
+  `<div class="grow"></div></section><section class="rc"><h2>Keys</h2><div class="msg"><time>F8</time><span>Pause or go on, from any window</span></div><div class="msg"><time>F9</time><span>Stop, from any window</span></div></section></main>`;
+
+/* ---------- updates and the old window ---------- */
+async function updateClick() {
+  const u = S.poll.update;
+  if (!u || u.busy) return;
+  if (!u.ready) {
+    const r = await call("update_start");
+    if (r === "busy") toast("Stop the farm first, then update");
+    return poll();
+  }
+  const mod = await call("update_mod_changes");
+  const game = mod ? "If the game is open, close it too, so the mod can be updated." : "The in-game mod stays the same, so the game can stay open.";
+  if (!confirm(`TACMonkey will close and the setup will update it to ${u.version}, then open it again.\n\n${game}\n\nWindows may say it protected your PC: choose More info > Run anyway.\n\nUpdate now?`)) return;
+  if (!await call("update_install")) toast("Stop the farm first, then update");
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click", async e => {
+  const nb = e.target.closest("[data-page]");
+  if (nb) return go(nb.dataset.page);
+  if (e.target.closest("#openlog")) return openLog();
+  const m = e.target.closest(".menu button");
+  if (m) { $(".menu")?.remove(); const [kind, script] = m.dataset.add.split("|");
+    S.data.today = await call("queue_add", kind, script || null, 0); return draw(); }
+  $(".menu")?.remove();
+  if (e.target.closest("#upd")) return updateClick();
+  const a = e.target.closest("[data-act]");
+  if (!a || a.disabled) return;
+  const act = a.dataset.act, k = a.dataset.k, d = S.data[S.page];
+  switch (act) {
+    case "qtick": { const t = d.tasks.find(t => t.id === k); S.data.today = await call("queue_set", k, "on", !t.on); return draw(); }
+    case "up": case "down": e.stopPropagation(); S.data.today = await call("queue_move", k, act === "up" ? -1 : 1); return draw();
+    case "rm": e.stopPropagation(); S.data.today = await call("queue_remove", k); return draw();
+    case "retry": e.stopPropagation(); if (await call("queue_retry", k)) toast("Running it again"); return;
+    case "qstart": if (await call("queue_start")) toast("Started: " + d.name); return poll();
+    case "addtask": return addMenu(a);
+    case "script": return load("scripts", k);
+    case "runscript": if (await call("run", "script", d.cur, d.runs || 0)) toast("Started " + d.cur); return poll();
+    case "qscript": await call("queue_add", "script", d.cur, d.runs || 0); return toast("Added to the queue on Today");
+    case "runs": case "leaf_per": case "leaf_most": case "leaf_floor": case "threshold": return stepBy(act, +a.dataset.d);
+    case "customize": if (await call("customize")) toast("The editor opens in the old window"); return;
+    case "folder": await call("open_folder", k || null); return;
+    case "unit": { const r = await call("box_tick", a.dataset.mode, k, a.dataset.on !== "true"); if (r) { S.data.box = r; draw(); } return; }
+    case "set": { const cur = a.querySelector(".tg").getAttribute("aria-checked") === "true"; await call("set", k, !cur); return load(); }
+    case "boxrefresh": { toast("Checking for new box events…"); const r = await call("box_refresh"); if (r) toast(r.ok ? `${r.events} events live` : "Couldn't check: " + r.error); return load(); }
+    case "updcheck": { toast("Checking for updates..."); const r = await call("update_check", true);
+      if (r && r.version) { S.updLater = null; toast(`TACMonkey ${r.version} is available: use Update at the top`); }
+      else if (r && r.none) toast("This is the latest version"); else toast("The check failed: see the log");
+      return poll(); }
+    case "classic": if (!await call("open_classic")) toast("Stop the farm first"); return;
+    case "qadd": await call("queue_add", k); return toast("On the queue (Today)");
+    case "run": if (await call("run", k)) toast("Started"); else toast("Something is running already"); return poll();
+    case "dtick": { const r = d.rows.find(r => r.key === k); S.data.daily = await call("daily_tick", k, !r.on); return draw(); }
+    case "dopt": { const cur = a.querySelector(".tg").getAttribute("aria-checked") === "true"; S.data.daily = await call("daily_opt", k, !cur); return draw(); }
+    case "shop": return load("shops", k);
+    case "show": S.shopShow = k; return load("shops", d.key);
+    case "item": S.data.shops = await call("shop_tick", d.key, k); return draw();
+    case "shopgoal": { const r = await call("shop_goal", d.key); if (r && r.ok) toast(`Item goal on ${r.script}: ${r.name} ×${num(r.count)}`); return; }
+  }
+});
+document.addEventListener("change", async e => {
+  const el = e.target, k = el.dataset.in;
+  if (!k) return;
+  if (k === "qend") { S.data.today = await call("queue_end", el.value); return draw(); }
+  if (k === "order") { S.data.box = await call("box_order", el.value); return draw(); }
+  if (k === "dparty") { S.data.daily = await call("daily_party", el.dataset.k, el.value); return draw(); }
+  if (k === "vcrparty") { await call("set", "vcr_party", el.value); return load(); }
+  if (k === "runs") { const v = parseInt(el.value) || 0; S.data.scripts.runs = await call("set_runs", v); return draw(); }
+  if (["leaf_per", "leaf_most", "leaf_floor", "threshold"].includes(k)) { S.data[S.page] = await call("set", k, el.value.trim()); return draw(); }
+});
+document.addEventListener("input", e => {
+  if (e.target.id === "search") { S.search = e.target.value; draw(); }
+  if (e.target.id === "shopsearch") { S.shopSearch = e.target.value; draw(); }
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { $("#drawer").classList.remove("open"); $(".menu")?.remove(); }
+  if (e.key === "Enter" && e.target.dataset && e.target.dataset.in) e.target.blur();
+  if ((e.key === "Enter" || e.key === " ") && e.target.getAttribute && e.target.getAttribute("role") === "button") { e.preventDefault(); e.target.click(); }
+});
+async function stepBy(k, dir) {
+  const d = S.data[S.page];
+  if (k === "runs") { const v = Math.max(0, (d.runs || 0) + dir * 5); d.runs = await call("set_runs", v); return draw(); }
+  if (k === "threshold") { S.data[S.page] = await call("set", k, (d.threshold + dir * 0.01).toFixed(2)); return draw(); }
+  const cur = d[k] || 0, nv = cur + dir * (k === "leaf_floor" ? 10 : 1);
+  S.data[S.page] = await call("set", k, nv > 0 ? nv : ""); draw();
+}
+function addMenu(btn) {
+  const d = S.data.today, have = new Set(d.tasks.filter(t => t.on).map(t => t.kind));
+  const r = btn.getBoundingClientRect(), app = $("#app").getBoundingClientRect();
+  const items = Object.entries(d.kinds).filter(([k]) => k !== "script" && !have.has(k)).map(([k, v]) => `<button data-add="${k}">${esc(v)}</button>`)
+    .concat(d.scripts.map(s => `<button data-add="script|${esc(s)}">Script: ${esc(s)}</button>`));
+  const m = document.createElement("div");
+  m.className = "menu"; m.innerHTML = items.join("");
+  m.style.left = (r.left - app.left) + "px"; m.style.bottom = (app.bottom - r.top + 6) + "px";
+  m.style.maxHeight = "60%"; m.style.overflow = "auto";
+  $("#app").appendChild(m);
+}
+$("#pause").onclick = async () => { await call("pause"); poll(); };
+$("#stop").onclick = async () => { await call("stop"); poll(); };
+$("#closelog").onclick = () => $("#drawer").classList.remove("open");
+$("#logfolder").onclick = () => call("open_logs");
+async function openLog() {
+  const lines = await call("log_lines", 500) || [];
+  $("#logtext").innerHTML = lines.map(l => `<span class="${l.tag || ""}">${esc(l.t)} ${esc(l.text)}</span>`).join("\n") || "Nothing yet this session.";
+  $("#drawer").classList.add("open");
+  const p = $("#logtext"); p.scrollTop = p.scrollHeight;
+}
+
+/* ---------- poll ---------- */
+const REDRAW = new Set(["start", "done", "task", "state", "goal", "shop", "box"]);
+async function poll() {
+  const p = await call("poll", S.seq);
+  if (!p) return;
+  const prev = S.poll.state;
+  S.poll = p;
+  S.seq = p.seq;
+  let redraw = prev !== p.state;
+  const box = $("#msgs");
+  for (const ev of p.events) {
+    if (REDRAW.has(ev.kind)) redraw = true;
+    if (ev.kind === "log") {
+      if (box) { box.querySelector(".empty")?.remove(); box.insertAdjacentHTML("afterbegin", `<div class="msg new ${ev.tag || ""}"><time>${hm(ev.t)}</time><span>${esc(bare(ev.text))}</span></div>`); }
+      if ($("#drawer").classList.contains("open")) { const pre = $("#logtext"); pre.insertAdjacentHTML("beforeend", `\n<span class="${ev.tag || ""}">${hm(ev.t)} ${esc(ev.text)}</span>`); pre.scrollTop = pre.scrollHeight; }
+    }
+    if (ev.kind === "done") toast(ev.name + ": " + ev.reason);
+  }
+  if (redraw && !S.busyLoad) load();
+  else {
+    const el = $("#elapsed"); if (el) el.textContent = clock(S.page === "today" && p.task ? p.task.elapsed : p.elapsed);
+    const tk = p.task && document.querySelector(`.row.run .tm .stack`);
+    if (tk && tk.firstChild && tk.firstChild.nodeType === 3) tk.firstChild.textContent = clock(p.task.elapsed);
+    const rn = $("#runs"); if (rn) rn.textContent = p.runs;
+    paintTop();
+  }
+}
+
+/* ---------- start ---------- */
+(async function start() {
+  if (!window.BRIDGE && !(window.pywebview && window.pywebview.api && window.pywebview.api.info))   // the app: wait for its API
+    await new Promise(r => window.addEventListener("pywebviewready", r, {once: true}));
+  S.info = await call("info") || {};
+  const ok = k => PAGES.some(([p]) => p === k) && (k !== "dev" || S.info.dev) && (k !== "today" || S.info.queue);
+  const first = S.info.queue ? "today" : "scripts";
+  S.page = ok(S.info.page) ? S.info.page : first;
+  if (location.hash.length > 1 && ok(location.hash.slice(1))) S.page = location.hash.slice(1);
+  draw();
+  await load();
+  call("box_pics").then(p => { S.pics = p || {}; if (S.page === "box") draw(); });
+  setInterval(poll, 400);
+})();

@@ -1019,7 +1019,12 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
 
     def save_settings(self):
         try:
-            SETTINGS.write_text(json.dumps({"script": self.script.get(),
+            try:   # keys this window doesn't own (the 2.0 window's) are kept
+                keep = json.loads(SETTINGS.read_text(encoding="utf-8"))
+                keep = keep if isinstance(keep, dict) else {}
+            except (OSError, ValueError):
+                keep = {}
+            SETTINGS.write_text(json.dumps({**keep, "script": self.script.get(),
                                             "act_switch": self.act_switch.get(),
                                             "skip_merc": self.skip_merc.get(),
                                             "import_asked": self.import_asked,
@@ -1195,10 +1200,26 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
 
 
 if __name__ == "__main__":
+    import sys
+    import web_main
+    ok, why = web_main.can_run()
+    if ok:   # TACMonkey 2.0: the new window; this Tk window stays as the fallback (--classic)
+        try:
+            web_main.main()
+            sys.exit(0)
+        except SystemExit:
+            raise
+        except Exception:
+            app_config.log_error("TACMonkey 2.0 window (opened the old window instead)")
+    elif why:
+        app_config.log_error(f"TACMonkey 2.0 window: {why} - opened the old window instead")
     root = tk.Tk()
     try:   # the TACMonkey icon, for this window and every window it opens
         root.iconphoto(True, tk.PhotoImage(file=str(app_config.RES_DIR / "icon.png")))
     except tk.TclError:
         pass
-    App(root)
+    app = App(root)
+    if why:   # 2.0 couldn't open here: say why in this window's log
+        app.log(f"The new 2.0 window can't open on this PC: {why}. This is the old window - "
+                "everything works the same here.", "warn")
     root.mainloop()
