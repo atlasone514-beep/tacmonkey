@@ -39,7 +39,9 @@ GENERATOR = {
 NOTICE = """TACMonkey setup - third-party parts
 
 TACMonkey app (TACMonkey.exe): built with PyInstaller; includes Python (PSF License),
-OpenCV (Apache 2.0) and NumPy (BSD).
+OpenCV (Apache 2.0), NumPy (BSD), pywebview (BSD-3-Clause), pythonnet (MIT) and the
+Titillium Web font (SIL Open Font License 1.1, app/web/fonts/OFL.txt). The 2.0 window runs in
+Microsoft Edge WebView2, which Windows provides; it isn't included.
 
 Il2CppInterop.Generator.dll: a modified copy of Il2CppInterop 1.5.3 (commit dbda1cb),
 https://github.com/BepInEx/Il2CppInterop, licensed LGPL-3.0. The only change: in
@@ -129,6 +131,7 @@ def main():
                "--add-data", f"{REPO / 'app' / 'genesis_shards.json'};.",
                "--add-data", f"{REPO / 'app' / 'genesis_extra.json'};.",
                "--add-data", f"{REPO / 'app' / 'portraits'};portraits",   # Box events tab pictures
+               "--add-data", f"{REPO / 'app' / 'web'};web",   # the 2.0 window's pages and font
                "--add-data", f"{REPO / 'data' / 'screen_map.json'};.",   # the navigator's menu map
                "--add-data", f"{REPO / 'data' / 'archive_names.json'};.",   # the Event Archives' names
                *(["--add-data", f"{live};."] if live.exists() else []),   # box events at release
