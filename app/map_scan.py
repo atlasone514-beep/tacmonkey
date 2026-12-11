@@ -108,6 +108,7 @@ class MapScanner:
         # unlock a locked archive event with the day's free unlock (never items): the box farm
         # turns it on from the setting
         self.free_unlock = False
+        self.no_unlock_note = ""   # why free_unlock is off for this event (box_farm.unlock_reason)
         self.unlock_tried = set()   # names whose Confirm Unlock was already opened this time
         self.unlock_note = ""       # why the last one wasn't unlocked
         self.event = None           # find_entry: the event looked for (its id), for the dialog
@@ -542,6 +543,9 @@ class MapScanner:
             entry = self.archive_by_id(event, nav)
         if not entry:
             if self.locked:
+                if self.no_unlock_note and not self.free_unlock:   # left locked on purpose
+                    raise Unavailable(f"{self.locked} is locked in the Event Archives - "
+                                      f"{self.no_unlock_note}")
                 raise Unavailable(f"{self.locked} is locked in the Event Archives - unlock it in "
                                   "the game first"
                                   + (f" ({self.unlock_note})" if self.unlock_note else ""))
@@ -632,7 +636,8 @@ class MapScanner:
             self.f.wait_for(lambda: not popup_btn("/btn_cancel"), 5)
             if not ours:
                 return "other"
-            self.unlock_note = ("free unlocks are off on the Dev page" if not self.free_unlock else
+            self.unlock_note = (self.no_unlock_note or "free archive unlocks are off"
+                                if not self.free_unlock else
                                 "the mod can't read the unlock's cost - update TACMonkey (TAC "
                                 "Auto Tap 1.3.1)" if not whole else
                                 "today's free unlocks are used up; the farm never spends items")

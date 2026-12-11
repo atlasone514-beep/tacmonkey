@@ -173,6 +173,18 @@ def plan(data, units, counts=None, solo=False):
     return out
 
 
+def unlock_reason(ev, units):
+    """Why the day's free unlock isn't used on this archive event for these units, or "" (it may
+    be): only an event whose main unit is ticked is unlocked, so a ticked unit that also drops in
+    other units' events doesn't spend the 3 a day on them (Eins opened Acht's and Zehn's). An
+    event already open is still farmed; one with no main units marked unlocks as before."""
+    mains = live_data.main_units(ev)
+    if not mains or any(u in mains for u in units):
+        return ""
+    return (f"not using a free unlock: its main unit{'s' if len(mains) > 1 else ''} "
+            f"({', '.join(mains)}) {'are' if len(mains) > 1 else 'is'} not ticked")
+
+
 def left_today(data, counter, eid, quests=None):
     """(quests left today, quests in all) for an event (or just the given quests)."""
     qs = quests if quests is not None else data["events"][eid]["quests"]
@@ -362,7 +374,8 @@ class BoxFarm(genesis_farm.GenesisFarm):
         todo = [(e, q) for e, q in order
                 if not self.counter.finished(quest_key(e, q), q.get("max") or 1)]
         names = lambda lst: ", ".join(q["title"] for _, q in lst)
-        self.log(f"Box farm: {', '.join(units)} -> {len(order)} quests"
+        unlock_on = self.mapper.free_unlock   # the page's "free archive unlocks" switch
+        self.log(f"Box farm: {', '.join(units)} -> {len(order)} quest{'s' if len(order) != 1 else ''}"
                  + (f", {len(order) - len(todo)} already done today" if len(todo) < len(order) else "")
                  + (f": {names(todo)}" if todo else ""))
         off = {}   # events that can't be opened this run (ended / locked): their quests skipped
@@ -373,6 +386,9 @@ class BoxFarm(genesis_farm.GenesisFarm):
                 if self.wait_if_paused():
                     self.here = None
                 st = {"stage": q["title"]}
+                why = unlock_reason(self.data["events"].get(eid, {}), units)
+                self.mapper.free_unlock = unlock_on and not why
+                self.mapper.no_unlock_note = why
                 while True:
                     try:
                         self.farm_quest(eid, q)

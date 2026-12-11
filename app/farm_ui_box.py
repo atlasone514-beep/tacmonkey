@@ -879,8 +879,8 @@ class DevPage:
         self.dev_order_live = self.label(card, "", size=8, color=MUTED, anchor="w", key=False)
         self.dev_order_live.pack(fill="x", pady=(4, 0))
         self.dev_order_draw()
-        self.check(card, "Unlock locked Event Archives events with the day's free unlocks "
-                         "(never items: stops at \"Owned\")", self.archive_unlock,
+        self.check(card, "Unlock locked Event Archives events with the day's free unlocks, for "
+                         "their main units only (never items: stops at \"Owned\")", self.archive_unlock,
                    self.save_settings).pack(fill="x", pady=(10, 0))
         grid = tk.Frame(card, bg=PANEL)
         grid.pack(fill="x", pady=(10, 0))
