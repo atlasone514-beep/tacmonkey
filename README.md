@@ -228,7 +228,9 @@ nothing is spent twice. Genesis Hard stages are counted the same way.
 Quest tab) and must be unlocked there for 24 hours. The farm finds an event there by its name when
 it isn't in the live list. Those units carry an **Archive** tag, and the pill at the top counts
 the archive events picked (3 a day): ticking a unit of a 4th event is refused with a warning. A
-locked archive event is unlocked with the day's free unlocks: OK is pressed
+locked archive event is unlocked with the day's free unlocks, but only when one of its main units
+is ticked: a ticked unit that also drops in other units' archive events farms those only if they
+are already open, so the 3 a day aren't spent on them. OK is pressed
 only if the dialog is for that event and says "Free once per day", read in full. Once it says
 "Owned" (it would cost items) the farm presses Cancel and stops that job. Items and gems are never
 spent. Needs TAC Auto Tap 1.3.1. Both are on by default; the Dev page has a switch for each
