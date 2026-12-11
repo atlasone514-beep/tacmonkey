@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TACMonkey</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <header class="top">
+    <div class="brand"><img id="icon" src="icon.png" alt="">TACMonkey</div>
+    <nav id="nav" aria-label="Pages"></nav>
+    <span class="sp"></span>
+    <button class="btn go" id="upd" hidden>Update</button>
+    <button class="btn" id="pause" disabled>Pause <kbd>F8</kbd></button>
+    <button class="btn stop" id="stop" disabled>Stop <kbd>F9</kbd></button>
+  </header>
+  <div id="page" style="min-height:0"></div>
+  <footer class="foot" id="foot"></footer>
+  <div class="drawer" id="drawer" role="dialog" aria-label="Log">
+    <div class="th">Log · this session<span class="sp"></span><button class="btn sm" id="logfolder">Open log folder</button><button class="btn sm" id="closelog">Close</button></div>
+    <pre id="logtext"></pre>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 the error log - and OpenCV / numpy, loaded the first time they're used.
 """
 
+import os
 import sys
 import time
 from pathlib import Path
@@ -31,7 +32,7 @@ def _numpy():
 
 cv2 = _Lazy(_cv2)
 np = _Lazy(_numpy)
-VERSION = "1.9.2"     # TACMonkey release (the setup and the window show it)
+VERSION = "2.0.0"     # TACMonkey release (the setup and the window show it)
 MOD_VERSION = "1.3.2"  # TAC Auto Tap version shipped with this release (release/build.py checks it)
 WINDOW_TITLE = "The Alchemist Code"
 
@@ -44,6 +45,8 @@ if getattr(sys, "frozen", False):
     RES_DIR = Path(getattr(sys, "_MEIPASS", APP_DIR))
 else:
     APP_DIR = RES_DIR = Path(__file__).parent
+if os.environ.get("TACMONKEY_DATA"):   # tests and the 2.0 page bridge: someone else's data folder
+    APP_DIR = Path(os.environ["TACMONKEY_DATA"])
 BUTTON_DIR = APP_DIR / "buttons"
 REF_FILE = BUTTON_DIR / "_ref_width.json"   # frame width each template was grabbed at
 SCRIPTS_DIR = APP_DIR / "scripts"  # one folder per extra script (see load_templates)

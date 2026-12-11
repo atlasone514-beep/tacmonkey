@@ -1,0 +1,45 @@
+"""The gem guard: one check before every press, so nothing the farms run can spend gems, coins or
+items by mistake (2.0; the step engine's press() goes through it - flow.py).
+
+Hard never: buying, summoning, exchanging, a shop's Update. No step can allow these.
+Soft: OK / Confirm / Decide - refused unless the step names that button in its `allow` (the
+open-slots Confirm, the Vision Clear Reward's OK ...), since the same words confirm a purchase.
+"""
+import re
+
+# last part of the path (lowercase) containing one of these, or a path holding one of the parts
+HARD_ENDS = ("buy", "purchase", "summon", "gacha", "exchange", "updated")
+HARD_PARTS = ("ShopBuyConfirmWindow", "ExchangeConfirm", "GachaConfirm")
+HARD_TEXTS = {"buy", "purchase", "summon", "exchange", "update", "購入", "交換", "召喚", "ガチャ",
+              "更新"}
+SOFT_TEXTS = {"ok", "ｏｋ", "confirm", "decide", "yes", "決定", "はい"}
+SOFT_END = re.compile(r"(^|[_\-])(ok|decide|confirm|yes)([_\-]|$)")
+
+
+def clean(t):
+    return re.sub(r"\s+", " ", str(t or "").replace("\xa0", " ")).strip()
+
+
+def refuse(e, allow=()):
+    """Why `e` (an element of the mod's list) must not be pressed, or None if it may be."""
+    path = str(e.get("path") or "")
+    end = path.rsplit("/", 1)[-1].lower()
+    text = clean(e.get("text")).lower()
+    if any(h in end for h in HARD_ENDS) or any(p in path for p in HARD_PARTS):
+        return f"'{end}' could spend something"
+    if text in HARD_TEXTS:
+        return f"its text '{clean(e.get('text'))}' could spend something"
+    if SOFT_END.search(end) or text in SOFT_TEXTS:
+        if not any(path.endswith(a) or clean(e.get("text")) == a for a in allow):
+            return f"'{clean(e.get('text')) or end}' confirms something this step didn't expect"
+    return None
+
+
+def refuse_probe(reply):
+    """Why a tap at a spot must not happen, from the mod's probe of that spot (the objects under
+    it, as one text), or None."""
+    low = str(reply or "").lower()
+    for h in ("btn_buy", "purchase", "summon", "gacha", "/updated", "shopbuyconfirmwindow"):
+        if h in low:
+            return f"'{h}' is under that spot"
+    return None

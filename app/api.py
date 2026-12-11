@@ -1,0 +1,1022 @@
+"""The 2.0 window's Python side: the only thing the pages in app/web call (docs/2.0-plan.md §4).
+
+pywebview exposes an Api object to the page as window.pywebview.api; web_bridge.py serves the
+same object over HTTP for a browser (tests, no WebView2). Every method takes and returns plain
+JSON values. Farms run one at a time on a worker thread (Runner); the page asks poll(seq) a few
+times a second for what happened since (log lines, status, the queue's progress), never one
+call per line.
+
+The queue (the Today page) is a list of tasks saved in ui_settings.json "queue": Daily, Box
+events, Ex Genesis, VCR, shop scan, a script. A task that fails is marked stopped with its
+reason and the queue goes on; Stop (F9) ends the whole queue.
+"""
+import base64
+import collections
+import itertools
+import os
+import re
+import threading
+import time
+import uuid
+
+import app_config
+import box_farm
+import genesis_farm
+import item_goal
+import live_data
+import script_store
+import shop_model
+import web_models
+from party import KEEP
+from web_models import Box, Daily, Settings, fmt_wait, leaf_settings
+
+# The Today page's task queue ("Morning routine") is held out of 2.0 for now: off hides the page
+# and every "Add to queue", and queue_start / queue_retry do nothing. The code stays for later.
+QUEUE = False
+LOG_DIR = app_config.APP_DIR / "logs"
+KEEP_EVENTS = 600
+TASK_NAMES = {"daily": "Daily stages", "box": "Box events", "ex": "Ex Genesis",
+              "vcr": "VCR memento", "shops": "Shop scan", "script": "Script"}
+END_ACTIONS = {"idle": "Stay where it is", "home": "Go to the home screen"}
+POPUPS = [("Peddler Shop", "View Later"), ("Vision Clear Reward", "OK"),
+          ("Login Bonus", "Close"), ("Level Up", "Close")]
+
+
+def now_hm(ts=None):
+    return time.strftime("%H:%M", time.localtime(ts or time.time()))
+
+
+def tag_of(text):
+    low = text.lower()
+    if "error" in low or "couldn't" in low or "given up" in low or "stopped" in low:
+        return "bad"
+    if "paused" in low or "stuck" in low or "covered" in low:
+        return "warn"
+    if "finished" in low or "cleared" in low or "reached" in low or "done" in low:
+        return "good"
+    return None
+
+
+def done_tag(reason):
+    """The colour of a job's last line: finished green, finished with trouble yellow."""
+    low = str(reason).lower()
+    if low.startswith("finished"):
+        return "warn" if ("stopped" in low or "gave up" in low) else "good"
+    return tag_of(low) or "muted"
+
+
+class Failed(Exception):
+    """A task that ended without doing its job (the queue marks it stopped and goes on)."""
+
+
+# ---------- one farm at a time ----------
+class Runner:
+    """Runs one job on a worker thread. Events (log lines, status, done) go into a numbered
+    list the page reads with since(seq)."""
+
+    def __init__(self, on_done=None):
+        self.events = collections.deque(maxlen=KEEP_EVENTS)
+        self.seq = itertools.count(1)
+        self.lock = threading.Lock()
+        self.worker = None
+        self.stop = threading.Event()
+        self.pause = threading.Event()
+        self.name, self.kind, self.status = None, None, ""
+        self.started = None
+        self.runs = 0
+        self.on_done = on_done
+        self.last = 0
+
+    # events
+    def put(self, kind, **data):
+        with self.lock:
+            n = next(self.seq)
+            self.events.append({"seq": n, "kind": kind, "t": time.time(), **data})
+            self.last = n
+
+    def log(self, text, tag=None):
+        text = str(text)
+        self.put("log", text=text, tag=tag or tag_of(text))
+        try:
+            LOG_DIR.mkdir(exist_ok=True)
+            with (LOG_DIR / f"{time.strftime('%Y-%m-%d')}.txt").open("a", encoding="utf-8") as f:
+                f.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+        except OSError:
+            pass
+
+    def since(self, seq):
+        with self.lock:
+            return [e for e in self.events if e["seq"] > seq]
+
+    def messages(self, n=40):
+        """The newest log lines worth showing in a page's messages column."""
+        with self.lock:
+            lines = [e for e in self.events if e["kind"] == "log"]
+        return lines[-n:][::-1]
+
+    # state
+    def busy(self):
+        return self.worker is not None and self.worker.is_alive()
+
+    def state(self):
+        if not self.busy():
+            return "idle"
+        if self.stop.is_set():
+            return "stopping"
+        return "paused" if self.pause.is_set() else "live"
+
+    def set_status(self, text):
+        self.status = str(text)
+        self.put("status", text=self.status)
+
+    def start(self, kind, name, work, keys=True):
+        """work(ctx) returns why it ended. False if something is running already."""
+        if self.busy():
+            return False
+        self.stop, self.pause = threading.Event(), threading.Event()
+        self.kind, self.name, self.started, self.runs = kind, name, time.time(), 0
+        self.status = ""
+        self.log(f"--- {name} ---", "muted")
+        self.put("start", name=name, job=kind)
+
+        def job():
+            try:
+                reason = work(self)
+            except Exception as e:
+                if type(e).__name__ == "Stop":
+                    reason = "Stopped."
+                else:
+                    saved = app_config.log_error(name)
+                    reason = f"{name} error: {e!r}"
+                    self.log(reason + (f" (details saved in {saved})" if saved else ""), "bad")
+            self.log(f"{name}: {reason}", done_tag(reason))
+            self.put("done", name=name, reason=str(reason))
+            if self.on_done:
+                self.on_done(name, str(reason))
+
+        self.worker = threading.Thread(target=job, daemon=True)
+        self.worker.start()
+        if keys:   # F8 / F9 for farms that don't watch the keys themselves (farm.run does)
+            threading.Thread(target=self.watch_keys, args=(self.worker,), daemon=True).start()
+        return True
+
+    def watch_keys(self, worker):
+        try:
+            import gamewin
+        except Exception:
+            return
+        prev = (True, True)   # a key held at Start doesn't count
+        while worker.is_alive():
+            keys = (gamewin.key_down(gamewin.VK_F8), gamewin.key_down(gamewin.VK_F9))
+            if keys[0] and not prev[0]:
+                self.toggle_pause()
+            if keys[1] and not prev[1]:
+                self.halt()
+            prev = keys
+            time.sleep(0.1)
+
+    def toggle_pause(self):
+        if not self.busy():
+            return
+        if self.pause.is_set():
+            self.pause.clear()
+            self.log(f"{time.strftime('%H:%M:%S')} RESUMED", "info")
+        else:
+            self.pause.set()
+            self.log(f"{time.strftime('%H:%M:%S')} PAUSED", "warn")
+        self.put("state", state=self.state())
+
+    def halt(self):
+        if self.busy() and not self.stop.is_set():
+            self.stop.set()
+            self.pause.clear()
+            self.log(f"{time.strftime('%H:%M:%S')} Stop pressed (F9)", "bad")
+            self.put("state", state=self.state())
+
+
+# ---------- pictures ----------
+_pics = {}
+
+
+def png_url(img, size=None):
+    """A numpy picture as a data: URL (PNG), or None."""
+    if img is None:
+        return None
+    try:
+        cv2 = app_config.cv2
+        if size:
+            h, w = img.shape[:2]
+            k = min(1.0, size / max(h, w))
+            if k < 1:
+                img = cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".png", img)
+        return "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode() if ok else None
+    except Exception:
+        return None
+
+
+def file_url(path, size=None):
+    """A picture file as a data: URL, shrunk to size px (cached: portraits repeat a lot)."""
+    key = f"{path}|{size}"
+    if key not in _pics:
+        try:
+            if size:
+                cv2 = app_config.cv2
+                img = cv2.imdecode(app_config.np.frombuffer(path.read_bytes(), "uint8"),
+                                   cv2.IMREAD_COLOR)
+                h, w = img.shape[:2]
+                img = cv2.resize(img, (size, int(h * size / w)), interpolation=cv2.INTER_AREA)
+                ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 82])
+                _pics[key] = ("data:image/jpeg;base64," + base64.b64encode(buf.tobytes()).decode()
+                              if ok else None)
+            else:
+                _pics[key] = ("data:image/png;base64,"
+                              + base64.b64encode(path.read_bytes()).decode())
+        except Exception:
+            _pics[key] = None
+    return _pics[key]
+
+
+# ---------- the API ----------
+class Api:
+    def __init__(self, settings=None):
+        self._s = settings or Settings()
+        self._box = Box(self._s)
+        self._daily = Daily(self._s)
+        self._shops = shop_model.load()
+        self._runner = Runner(on_done=self._job_done)
+        self._q_state = {}       # task id -> {"st", "start", "end", "note", "runs"}
+        self._q_running = False
+        self._q_started = None
+        self._window = None      # the pywebview window, when there is one
+        self._lib = None
+        self._queue_defaults()
+        # updates: {"version", "page", "pct", "busy", "ready", "error"} once a newer release is found
+        self._update = None
+        self._update_info = None
+        self._update_setup = None
+        self._launch_after = None   # a program to start once the window has closed
+        if settings is None:   # the real window (not tests): GitHub's latest release + box events
+            threading.Thread(target=self._startup_checks, daemon=True).start()
+
+    # ----- shared -----
+    def _job_done(self, name, reason):
+        if self._s.flag("notify_done", True) and not self._q_running:
+            try:
+                import notify
+                notify.notify(f"{name} finished", reason)
+            except Exception:
+                pass
+
+    def poll(self, seq=0):
+        """What happened since seq, and the runner's state, for the page (a few times a second)."""
+        r = self._runner
+        return {"events": r.since(int(seq or 0)), "seq": r.last, "state": r.state(),
+                "job": r.name if r.busy() else None, "kind": r.kind if r.busy() else None,
+                "status": r.status, "runs": r.runs,
+                "elapsed": int(time.time() - r.started) if r.busy() and r.started else 0,
+                "queue": self._q_running, "foot": self._foot(), "task": self._task_now(),
+                "update": self._update}
+
+    # ----- updates and the old window -----
+    def _startup_checks(self):
+        time.sleep(1.5)
+        if self._s.flag("check_updates", True):
+            self.update_check(manual=False)
+        try:   # the box events everyone gets (published from the Dev page), as the 1.9 window does
+            data = live_data.fetch()
+            self._box.reload(data)
+            self._runner.put("box", events=len(data.get("events", {})))
+        except Exception:
+            pass
+
+    def update_check(self, manual=True):
+        """Ask GitHub for a newer release. Returns {"version"...} or {"none": True} / {"error"}."""
+        import updater
+        try:
+            info = updater.latest()
+        except Exception as e:
+            if manual:
+                self._runner.log(f"Update check failed: {e}", "bad")
+            return {"error": str(e)}
+        if not info:
+            if manual:
+                self._runner.log(f"TACMonkey {app_config.VERSION} is the latest version.", "good")
+            return {"none": True}
+        self._update_info = info
+        if not (self._update and self._update.get("version") == info["version"]):
+            self._update = {"version": info["version"], "page": info["page"], "pct": None,
+                            "busy": False, "ready": False, "error": None}
+            self._runner.log(f"Update available: TACMonkey {info['version']}.", "info")
+        return dict(self._update)
+
+    def update_start(self):
+        """Download the new setup (checked against the release's SHA256SUMS.txt)."""
+        import updater
+        info, u = self._update_info, self._update
+        if not info or not u or u["busy"]:
+            return False
+        if not updater.can_self_update():
+            self.open_url(info["page"])
+            self._runner.log("This copy runs from source - get the new version from the "
+                             "Releases page.", "info")
+            return False
+        if self._runner.busy():
+            return "busy"
+        u.update(busy=True, pct=0, error=None)
+        size = info["setup"]["size"] / 1e6
+        self._runner.log(f"Downloading {info['setup']['name']} from GitHub ({size:.0f} MB)...")
+
+        def progress(done):
+            u["pct"] = int(done * 100)
+
+        def job():
+            try:
+                self._update_setup = updater.download(info, progress)
+                u.update(busy=False, ready=True, pct=100)
+                self._runner.log("Download checked (SHA-256 matches the release).", "good")
+            except Exception as e:
+                u.update(busy=False, error=str(e))
+                self._runner.log(f"Update failed: {e}", "bad")
+        threading.Thread(target=job, daemon=True).start()
+        return True
+
+    def update_install(self):
+        """Close TACMonkey and run the downloaded setup (it opens TACMonkey again)."""
+        import updater
+        if not self._update_setup or self._runner.busy():
+            return False
+        self._launch_after = ("setup", self._update_setup)
+        self._close_window()
+        return True
+
+    def update_mod_changes(self):
+        import updater
+        return bool(self._update_info and updater.mod_changes(self._update_info))
+
+    def open_url(self, url):
+        import webbrowser
+        if isinstance(url, str) and url.startswith("https://"):
+            webbrowser.open(url)
+        return True
+
+    def open_classic(self):
+        """Close this window and open the 1.9 window (TACMonkey.exe --classic)."""
+        if self._runner.busy():
+            return False
+        self._launch_after = ("classic", None)
+        self._close_window()
+        return True
+
+    def _close_window(self):
+        if self._window is not None:
+            threading.Timer(0.3, self._window.destroy).start()
+
+    def _after_close(self):
+        """After the window closed: start the setup or the old window, if asked for."""
+        import subprocess
+        import sys
+        what, arg = self._launch_after or (None, None)
+        if what == "setup":
+            import updater
+            updater.launch(arg)
+        elif what == "classic":
+            if getattr(sys, "frozen", False):
+                subprocess.Popen([sys.executable, "--classic"], cwd=str(app_config.APP_DIR))
+            else:
+                exe = sys.executable.replace("python.exe", "pythonw.exe")
+                subprocess.Popen([exe, str(app_config.RES_DIR / "farm_ui.pyw"), "--classic"],
+                                 cwd=str(app_config.RES_DIR))
+
+    def _task_now(self):
+        """The queue task running now and how long it has run, for the Today page's clock."""
+        for tid, st in self._q_state.items():
+            if st.get("st") == "run" and st.get("start"):
+                return {"id": tid, "elapsed": int(time.time() - st["start"])}
+        return None
+
+    def pause(self):
+        self._runner.toggle_pause()
+        return self._runner.state()
+
+    def stop(self):
+        self._runner.halt()
+        return self._runner.state()
+
+    def info(self):
+        return {"version": app_config.VERSION, "mod": app_config.MOD_VERSION,
+                "dev": live_data.DEV_FILE.exists(),
+                "icon": file_url(app_config.RES_DIR / "icon.png"),
+                "queue": QUEUE, "page": self._s.get("web_page") or ("today" if QUEUE else "scripts")}
+
+    def set_page(self, page):
+        self._s["web_page"] = page
+        self._s.save()
+        return True
+
+    def _foot(self):
+        st = [v["st"] for v in self._q_state.values()]
+        return {"done": st.count("done"), "out": st.count("out"), "run": st.count("run"),
+                "later": len([t for t in self.queue_tasks() if t.get("on")]) - len(st)
+                + st.count("later")}
+
+    # ----- queue (Today) -----
+    def _queue_defaults(self):
+        q = self._s.get("queue")
+        if isinstance(q, dict) and isinstance(q.get("tasks"), list):
+            return
+        tasks = [{"id": "daily", "kind": "daily", "on": bool(self._daily.rows())},
+                 {"id": "box", "kind": "box", "on": bool(self._box.picks("box")
+                                                         or self._box.picks("hard"))},
+                 {"id": "ex", "kind": "ex", "on": False},
+                 {"id": "shops", "kind": "shops", "on": False},
+                 {"id": "vcr", "kind": "vcr", "on": False}]
+        self._s["queue"] = {"name": "Morning routine", "end": "idle", "tasks": tasks}
+        self._s.save()
+
+    def queue_tasks(self):
+        return [t for t in self._s["queue"]["tasks"] if isinstance(t, dict) and t.get("kind")
+                in TASK_NAMES]
+
+    def _task_title(self, t):
+        if t["kind"] == "script":
+            return f"Script: {t.get('script')}"
+        return TASK_NAMES[t["kind"]]
+
+    def _task_detail(self, t):
+        k = t["kind"]
+        if k == "daily":
+            v = self._daily.view()
+            return f"{v['ticked']} stages · {v['ap']} AP a day"
+        if k == "box":
+            jobs = self._box.jobs()
+            return f"{len(jobs)} events · {self._box.order_text()}" if jobs else "nothing ticked"
+        if k == "ex":
+            n = len(self._s.get("ex_units") or [])
+            return f"{n} chapters ticked" if n else "nothing ticked"
+        if k == "vcr":
+            return "leaves on" if self._s.flag("vcr_leaves", True) else "no leaves"
+        if k == "shops":
+            return "reads only · never buys"
+        return f"{t.get('runs') or 0} runs" if t.get("runs") else "until you stop it"
+
+    def today(self):
+        tasks = []
+        for t in self.queue_tasks():
+            q = self._q_state.get(t["id"], {})
+            tasks.append({**t, "title": self._task_title(t), "detail": self._task_detail(t),
+                          "st": q.get("st") or ("later" if t.get("on") else "off"),
+                          "start": now_hm(q["start"]) if q.get("start") else "",
+                          "took": (int((q.get("end") or time.time()) - q["start"])
+                                   if q.get("start") else None),
+                          "note": q.get("note", "")})
+        q = self._s["queue"]
+        return {"name": q.get("name") or "Morning routine", "end": q.get("end", "idle"),
+                "ends": END_ACTIONS, "tasks": tasks, "running": self._q_running,
+                "started": now_hm(self._q_started) if self._q_started else None,
+                "messages": self._runner.messages(), "scripts": script_store.list_scripts(),
+                "reset": fmt_wait(box_farm.until_reset()), "leaves": leaf_settings(self._s),
+                "kinds": TASK_NAMES}
+
+    def queue_set(self, tid, field, value):
+        for t in self.queue_tasks():
+            if t["id"] == tid:
+                if field == "on":
+                    t["on"] = bool(value)
+                elif field == "runs":
+                    t["runs"] = max(0, int(value or 0))
+                elif field == "script" and value in script_store.list_scripts():
+                    t["script"] = value
+        self._s.save()
+        return self.today()
+
+    def queue_move(self, tid, step):
+        ts = self._s["queue"]["tasks"]
+        i = next((n for n, t in enumerate(ts) if t.get("id") == tid), None)
+        j = None if i is None else i + int(step)
+        if i is not None and 0 <= j < len(ts) and not self._q_running:
+            ts[i], ts[j] = ts[j], ts[i]
+            self._s.save()
+        return self.today()
+
+    def queue_add(self, kind, script=None, runs=0):
+        if kind not in TASK_NAMES or self._q_running:
+            return self.today()
+        if kind != "script" and any(t["kind"] == kind for t in self.queue_tasks()):
+            for t in self.queue_tasks():
+                if t["kind"] == kind:
+                    t["on"] = True
+        else:
+            self._s["queue"]["tasks"].append(
+                {"id": uuid.uuid4().hex[:8], "kind": kind, "on": True,
+                 **({"script": script or self._s.get("script") or app_config.DEFAULT_SCRIPT,
+                     "runs": int(runs or 0)} if kind == "script" else {})})
+        self._s.save()
+        return self.today()
+
+    def queue_remove(self, tid):
+        if not self._q_running:
+            self._s["queue"]["tasks"] = [t for t in self._s["queue"]["tasks"]
+                                        if t.get("id") != tid or t.get("kind") != "script"]
+            for t in self.queue_tasks():
+                if t["id"] == tid:
+                    t["on"] = False
+            self._s.save()
+        return self.today()
+
+    def queue_end(self, action):
+        if action in END_ACTIONS:
+            self._s["queue"]["end"] = action
+            self._s.save()
+        return self.today()
+
+    def queue_start(self):
+        tasks = [t for t in self.queue_tasks() if t.get("on")]
+        if not QUEUE or not tasks or self._runner.busy():
+            return False
+        self._q_state = {t["id"]: {"st": "later"} for t in tasks}
+        self._q_running, self._q_started = True, time.time()
+        name = self._s["queue"].get("name") or "Morning routine"
+
+        def work(r):
+            done = out = 0
+            try:
+                for t in tasks:
+                    if r.stop.is_set():
+                        break
+                    st = self._q_state[t["id"]]
+                    st.update(st="run", start=time.time())
+                    r.put("task", id=t["id"], st="run")
+                    r.log(f"=== Task: {self._task_title(t)} ===", "info")
+                    try:
+                        reason = self._task_work(t)(r)
+                        failed = (not r.stop.is_set() and
+                                  re.search(r"error|given up|couldn't|can't|needs", str(reason),
+                                            re.I))
+                    except Failed as e:
+                        reason, failed = str(e), True
+                    except Exception as e:
+                        if type(e).__name__ == "Stop":
+                            reason, failed = "Stopped.", False
+                        else:
+                            app_config.log_error(f"queue {t['kind']}")
+                            reason, failed = f"error: {e!r}", True
+                    st.update(end=time.time(), note=str(reason),
+                              st="out" if failed else "stopped" if r.stop.is_set() else "done")
+                    done += st["st"] == "done"
+                    out += st["st"] == "out"
+                    r.put("task", id=t["id"], st=st["st"], note=str(reason))
+                    if failed:
+                        r.log(f"{self._task_title(t)} stopped: {reason}. Going on with the "
+                              "next task.", "bad")
+                if not r.stop.is_set() and self._s["queue"].get("end") == "home":
+                    import gamewin
+                    r.log("Going to the home screen...")
+                    gamewin.go_home(log=r.log, stop=r.stop)
+            finally:
+                self._q_running = False
+            if r.stop.is_set():
+                return f"Stopped by you after {done} tasks."
+            return f"Finished: {done} done" + (f", {out} stopped" if out else "") + "."
+
+        if not self._runner.start("queue", name, work):
+            self._q_running = False
+            return False
+        return True
+
+    def queue_retry(self, tid):
+        """A stopped task again, on its own (the queue has ended)."""
+        t = next((t for t in self.queue_tasks() if t["id"] == tid), None)
+        if not QUEUE or t is None or self._runner.busy():
+            return False
+        st = self._q_state.setdefault(tid, {})
+        st.update(st="run", start=time.time(), end=None, note="")
+        work = self._task_work(t)
+
+        def again(r):
+            reason = work(r)
+            st.update(end=time.time(), note=str(reason),
+                      st="stopped" if r.stop.is_set() else "done")
+            r.put("task", id=tid, st=st["st"])
+            return reason
+
+        return self._runner.start(t["kind"], self._task_title(t), again,
+                                 keys=t["kind"] != "script")
+
+    def _task_work(self, t):
+        k = t["kind"]
+        if k == "daily":
+            return self._daily_work
+        if k == "box":
+            return self._box_work
+        if k == "ex":
+            return self._ex_work
+        if k == "vcr":
+            return self._vcr_work
+        if k == "shops":
+            return self._shops_work
+        script, runs = t.get("script"), t.get("runs") or None
+        return lambda r: self._script_work(r, script, runs)
+
+    # ----- the farms (each returns why it ended) -----
+    def _common(self, r):
+        return dict(log=lambda m, tag=None: r.log(m, tag), stop=r.stop, pause=r.pause,
+                    leaves=leaf_settings(self._s), status=r.set_status)
+
+    def _script_work(self, r, script, runs=None):
+        import farm
+        if script not in script_store.list_scripts():
+            raise Failed(f"no script called {script}")
+        try:
+            app_config.THRESHOLD = min(0.99, max(0.5, float(self._s.get("threshold") or 0.85)))
+        except (TypeError, ValueError):
+            pass
+        skip = threading.Event()
+        if self._s.flag("skip_merc"):
+            skip.set()
+
+        def status(state, runs_now, last):
+            r.runs = runs_now
+            r.set_status(f"{state} · last press {last}" if last else state)
+        try:
+            return farm.run(runs, log=r.log, stop=r.stop, pause=r.pause, on_status=status,
+                            act_switch=self._s.flag("act_switch", True), skip_merc=skip,
+                            script=script, leaves=leaf_settings(self._s),
+                            finish_last=self._s.flag("finish_home"),
+                            on_goal=lambda: r.put("goal"))
+        except SystemExit as e:
+            raise Failed(str(e))
+
+    def _box_work(self, r):
+        """Every ticked box event, then Genesis Hard, in the clearing order (as run_queue)."""
+        jobs = self._box.jobs()
+        if not jobs:
+            return "Nothing ticked on Box events."
+        live = self._box.live
+        counts, gcounts = self._box.counts("box"), self._box.counts("hard")
+        common = self._common(r)
+        used, failed = 0, []
+        for kind, eid, units in jobs:
+            if r.stop.is_set():
+                return "Stopped."
+            title = (live["events"][eid].get("name") or eid) if kind == "box" else "Genesis"
+            r.log(f"=== {title}: {', '.join(units)} ===", "info")
+            r.put("box", eid=eid or "genesis", st="run")
+            f = None
+            try:
+                if kind == "box":
+                    data = {"format": 1, "events": {eid: live["events"][eid]}}
+                    f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(), **common)
+                    f.leaves_used = used
+                    f.mapper.free_unlock = self._s.flag("archive_unlock", True)
+                    reason = f.run(units, counts, self._box.solo_now())
+                else:
+                    f = genesis_farm.GenesisFarm(mode="hard", counter=box_farm.DayCounter(),
+                                                 **common)
+                    f.leaves_used = used
+                    reason = f.run(units, gcounts, self._s.flag("genesis_solo"))
+            except RuntimeError as e:
+                failed.append(title)
+                r.log(f"{title}: given up ({e}) - going on with the next one", "warn")
+                used = f.leaves_used if f is not None else used
+                continue
+            used = f.leaves_used
+            r.put("box", eid=eid or "genesis", st="done")
+            if reason != "Finished.":
+                return reason
+        return f"Finished, but gave up on {', '.join(failed)}." if failed else "Finished."
+
+    def _ex_work(self, r):
+        picks = [p for p in self._s.get("ex_units") or []]
+        if not picks:
+            return "Nothing ticked for Ex Genesis."
+        return genesis_farm.GenesisFarm(mode="extra", **self._common(r)).run(picks, None, False)
+
+    def _vcr_work(self, r):
+        import vcr_farm
+        return vcr_farm.VcrFarm(use_leaves=self._s.flag("vcr_leaves", True),
+                                party=self._s.get("vcr_party") or KEEP,
+                                on_parties=self._got_parties,
+                                parties=list(self._s.get("parties") or []),
+                                **self._common(r)).run()
+
+    def _daily_farm(self, r, rows):
+        import daily_farm
+        d = self._daily._d()
+        return daily_farm.DailyFarm(rows=rows, go_home=d.get("home", True),
+                                    restore_party=d.get("restore", True),
+                                    use_leaves=d.get("leaves", False),
+                                    on_counts=self._daily.set_counts,
+                                    on_parties=self._got_parties,
+                                    parties=list(self._s.get("parties") or []), **self._common(r))
+
+    def _daily_work(self, r):
+        rows = self._daily.rows()
+        if not rows:
+            return "No stages ticked on Daily."
+        return self._daily_farm(r, rows).run()
+
+    def _shops_work(self, r):
+        import shop_scan
+        if not shop_scan.mod_ready():
+            raise Failed("the shop scan needs TAC Auto Tap 1.3.2")
+
+        def got(shop):
+            shop_model.put_shop(self._shops, shop)
+            shop_model.save(self._shops)
+            r.put("shop", key=shop.get("key"))
+
+        def coins(found):
+            shop_model.name_coins(self._shops, found)
+            shop_model.save(self._shops)
+        c = self._common(r)
+        return shop_scan.ShopScanner(log=c["log"], stop=r.stop, status=r.set_status,
+                                     on_shop=got, on_coins=coins).scan()
+
+    def _got_parties(self, names):
+        if names:
+            self._s["parties"] = [n for n in names if isinstance(n, str)]
+            self._s.save()
+
+    # ----- run one thing now -----
+    def run(self, kind, script=None, runs=0):
+        """Start one farm on its own (a page's yellow button)."""
+        if kind == "daily_read":
+            rows = [dict(s) for s in self._daily.specs()]
+            return self._runner.start("daily", "Daily: reading",
+                                     lambda r: self._daily_farm(r, rows).read_all())
+        if kind == "script":
+            script = script or self._s.get("script")
+            return self._runner.start(
+                "script", f"Script: {script}",
+                lambda r: self._script_work(r, script, int(runs or 0) or None), keys=False)
+        t = {"kind": kind, "id": kind}
+        if kind not in TASK_NAMES:
+            return False
+        return self._runner.start(kind, TASK_NAMES[kind], self._task_work(t))
+
+    # ----- Scripts -----
+    def _library(self):
+        if self._lib is None:
+            self._lib = {i: (name, home, tpl) for i, name, home, tpl, _ in script_store.library()}
+        return self._lib
+
+    def scripts(self, pick=None):
+        names = script_store.list_scripts()
+        cur = pick if pick in names else self._s.get("script")
+        if cur not in names:
+            cur = names[0] if names else app_config.DEFAULT_SCRIPT
+        if cur != self._s.get("script"):
+            self._s["script"] = cur
+            self._s.save()
+        rows = []
+        for n in names:
+            try:
+                steps = script_store.script_steps(n)
+            except Exception:
+                steps = []
+            goals = item_goal.load_goals(n) if n == cur else []
+            rows.append({"name": n, "steps": len(steps),
+                         "goal": (item_goal.load_goals(n) or [{}])[0].get("name")
+                         if n != cur else (goals[0]["name"] if goals else None)})
+        return {"scripts": rows, "cur": cur, "buttons": self._buttons(cur),
+                "goals": self._goals(cur), "messages": self._runner.messages(),
+                "runs": int(self._s.get("web_runs") or 0),
+                "leaves": leaf_settings(self._s)}
+
+    def _buttons(self, script):
+        lib = self._library()
+        try:
+            order = script_store.priority_order(script) or script_store.script_steps(script)
+            steps = script_store.step_map(script)
+            counter = script_store.counter_step(script)
+            opts = script_store.step_options(script)
+            used = script_store.used_ids(script)
+        except Exception:
+            return []
+        out = []
+        for i in used:
+            if i in script_store.ACTIONS:
+                out.append({"key": "ap_refill", "name": "AP refill", "from": "Built-in",
+                            "pic": None, "counts": False, "rank": -1, "opts": []})
+                continue
+            home, name = i.split("/", 1)
+            if name.startswith("x_"):
+                continue
+            key = script_store.group_key(name, steps)
+            entry = lib.get(i)
+            out.append({"key": key, "name": name, "from": home,
+                        "pic": png_url(entry[2], 120) if entry else None,
+                        "counts": key == counter,
+                        "rank": order.index(key) if key in order else 99,
+                        "opts": list(opts.get(key, []))})
+        out.sort(key=lambda b: b["rank"])
+        return out
+
+    def _goals(self, script):
+        try:
+            goals = item_goal.load_goals(script)
+            view = item_goal.goal_view(goals)
+        except Exception:
+            return []
+        return [{**{k: v for k, v in g.items() if k != "img"}, "pic": png_url(g["img"], 64)}
+                for g in view]
+
+    def set_runs(self, n):
+        self._s["web_runs"] = max(0, int(n or 0))
+        self._s.save()
+        return self._s["web_runs"]
+
+    def open_folder(self, script=None):
+        try:
+            os.startfile(script_store.script_dir(script) if script else app_config.BUTTON_DIR)
+            return True
+        except OSError:
+            return False
+
+    def customize(self, script=None):
+        """Customize is still the Tk editor until its page is built: it opens on its own."""
+        import subprocess
+        import sys
+        try:
+            if getattr(sys, "frozen", False):   # the same TACMonkey.exe, as the old window
+                tk_exe = app_config.APP_DIR / "TACMonkey.exe"
+                subprocess.Popen([str(tk_exe if tk_exe.exists() else sys.executable), "--classic"],
+                                 cwd=str(app_config.APP_DIR))
+                return True
+            exe = sys.executable.replace("python.exe", "pythonw.exe")
+            subprocess.Popen([exe, str(app_config.RES_DIR / "farm_ui.pyw"), "--classic"],
+                             cwd=str(app_config.RES_DIR))
+            return True
+        except OSError:
+            return False
+
+    # ----- Box events -----
+    def box_view(self):
+        v = self._box.view()
+        v["messages"] = self._runner.messages()
+        v["orders"] = [{"key": "", "text": "Developer's order: "
+                        + self._box.order_text(live_data.clear_order(self._box.live))}] + [
+            {"key": ",".join(o), "text": self._box.order_text(list(o))}
+            for o in itertools.permutations(live_data.KINDS)]
+        return v
+
+    def box_pics(self):
+        """{portrait code: picture} for the Box page's tiles (asked once; rows name the code)."""
+        codes = {c for c in self._box.pics.values() if c}
+        return {c: file_url(live_data.PORTRAITS / f"{c}.png", 92) for c in codes}
+
+    def box_tick(self, mode, unit, on):
+        self._box.set_pick("box" if mode == "box" else "hard", unit, bool(on))
+        return self.box_view()
+
+    def box_order(self, key):
+        if not self._runner.busy():
+            o = key.split(",") if key else []
+            self._s["box_order"] = o if live_data.good_order(o) else []
+            self._s.save()
+        return self.box_view()
+
+    def box_refresh(self):
+        try:
+            data = live_data.fetch()
+            self._box.reload(data)
+            return {"ok": True, "events": len(data.get("events", {}))}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
+
+    # ----- Daily -----
+    def daily_view(self):
+        v = self._daily.view()
+        v["messages"] = self._runner.messages()
+        return v
+
+    def daily_tick(self, key, on):
+        self._daily.set_tick(key, bool(on))
+        return self.daily_view()
+
+    def daily_party(self, key, name):
+        self._daily.set_party(key, name)
+        return self.daily_view()
+
+    def daily_opt(self, key, value):
+        if key in ("home", "restore", "leaves"):
+            self._daily._d()[key] = bool(value)
+            self._s.save()
+        return self.daily_view()
+
+    # ----- Shops -----
+    def shops_view(self, key=None, show="all"):
+        rows = shop_model.shops_view(self._shops, self._s.get("shop_sort") or "left",
+                                     self._s.get("shop_desc", True))
+        key = key or self._s.get("web_shop") or (rows[0]["key"] if rows else None)
+        one = shop_model.shop_view(self._shops, key, show) if key else None
+        if key and one:
+            self._s["web_shop"] = key
+        for r in rows:   # what the page's search looks in: each shop's item names
+            shop = shop_model.find(self._shops, r["key"]) or {}
+            r["items"] = [str(i.get("name") or "") for i in shop.get("items") or []]
+        return {"shops": rows, "key": key, "shop": one,
+                "scanned": shop_model.scanned_text(self._shops),
+                "script": self._s.get("script"), "messages": self._runner.messages()}
+
+    def shop_tick(self, key, iname):
+        shop_model.toggle_tick(self._shops, key, iname)
+        shop_model.save(self._shops)
+        return self.shops_view(key)
+
+    def shop_goal(self, key):
+        view = shop_model.shop_view(self._shops, key)
+        if not view or not view["ticked_cost"]:
+            return {"ok": False}
+        script = self._s.get("script") or app_config.DEFAULT_SCRIPT
+        gid = item_goal.add_goal(script, name=view["coin_name"], owned=view["coins"])
+        item_goal.update_goal(script, gid, count=view["ticked_cost"])
+        return {"ok": True, "script": script, "name": view["coin_name"],
+                "count": view["ticked_cost"]}
+
+    # ----- small pages -----
+    def settings_view(self):
+        s = self._s
+        return {"threshold": float(s.get("threshold") or 0.85), "on_top": s.flag("on_top"),
+                "notify_done": s.flag("notify_done", True),
+                "check_updates": s.flag("check_updates", True),
+                "finish_home": s.flag("finish_home"), "skip_merc": s.flag("skip_merc"),
+                "act_switch": s.flag("act_switch", True),
+                "archive_unlock": s.flag("archive_unlock", True),
+                "vcr_leaves": s.flag("vcr_leaves", True), "vcr_party": s.get("vcr_party") or KEEP,
+                "parties": [KEEP] + [p for p in s.get("parties") or [] if isinstance(p, str)],
+                "box_solo": s.flag("box_solo"), "genesis_solo": s.flag("genesis_solo"),
+                "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
+                "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
+                "classic_window": s.flag("classic_window"),
+                "version": app_config.VERSION, "mod": app_config.MOD_VERSION,
+                "messages": self._runner.messages()}
+
+    SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
+                "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
+                "box_solo", "genesis_solo", "leaf_per", "leaf_most", "leaf_floor"}
+
+    def set(self, key, value):
+        if key not in self.SETTABLE:
+            return False
+        if key == "threshold":
+            value = round(min(0.99, max(0.5, float(value))), 2)
+        elif key in ("leaf_per", "leaf_most", "leaf_floor"):
+            try:
+                value = int(value) if value not in (None, "") and int(value) > 0 else None
+            except (TypeError, ValueError):
+                value = None
+            if key == "leaf_per":
+                value = value or genesis_farm.AP_PCS
+        self._s[key] = value
+        self._s.save()
+        if key == "on_top" and self._window is not None:
+            try:
+                self._window.on_top = bool(value)
+            except Exception:
+                pass
+        return self.settings_view()
+
+    def buttons_view(self):
+        lib = self._library()
+        homes = collections.Counter(home for _, home, _ in lib.values())
+        every = script_store.every_script_ids()
+        shown = list(lib.items())[:10]
+        return {"count": len(lib), "scripts": len(script_store.list_scripts()),
+                "homes": dict(homes), "popups": POPUPS,
+                "every": [lib[i][0] for i in every if i in lib],
+                "pics": [{"name": name, "from": home, "pic": png_url(tpl, 120)}
+                         for _, (name, home, tpl) in shown],
+                "threshold": float(self._s.get("threshold") or 0.85)}
+
+    def dev_view(self):
+        draft = live_data.load_draft() if live_data.DEV_FILE.exists() else {}
+        evs = []
+        for eid, ev in self._box.live.get("events", {}).items():
+            evs.append({"eid": eid, "name": ev.get("name") or eid,
+                        "kind": "Event Archives" if ev.get("list") == "archive"
+                        else "Boss Battle Quest", "quests": len(ev.get("quests", [])),
+                        "units": len({u for q in ev.get("quests", [])
+                                      for u in live_data.quest_units(q)}), "live": True})
+        for eid, ev in (draft.get("events") or {}).items() if isinstance(draft, dict) else []:
+            if eid not in self._box.live.get("events", {}):
+                evs.append({"eid": eid, "name": ev.get("name") or eid, "kind": "Draft",
+                            "quests": len(ev.get("quests", [])), "units": 0, "live": False})
+        return {"events": evs, "dev": live_data.DEV_FILE.exists()}
+
+    def log_lines(self, n=400):
+        with self._runner.lock:
+            return [{"t": now_hm(e["t"]), "text": e["text"], "tag": e.get("tag")}
+                    for e in self._runner.events if e["kind"] == "log"][-n:]
+
+    def open_logs(self):
+        try:
+            LOG_DIR.mkdir(exist_ok=True)
+            os.startfile(LOG_DIR)
+            return True
+        except OSError:
+            return False
+
+
+__all__ = ["Api", "Runner", "Failed", "TASK_NAMES"]
