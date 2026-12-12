@@ -1,0 +1,231 @@
+"""Tests of the box events farm's "Play stages on auto" (box_farm.BoxFarm(play=True), box_play.py)
+on a fake game: an event's quest list, the team screen, the battle, the results screen with its
+drops. Played runs and their shards, skipping still the same with the switch off, a lost battle
+stopping the farm (its Continue never pressed), out of leaves. No game, no mod.
+
+    python tests/box_play_test.py
+"""
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+import traceback
+
+os.environ["TACMONKEY_DATA"] = tempfile.mkdtemp()
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import box_farm  # noqa: E402
+import box_play  # noqa: E402
+import genesis_farm  # noqa: E402
+from flow_test import FakeGame, el  # noqa: E402
+
+box_play.notify.notify = lambda *a, **k: None   # no Windows toasts from the tests
+
+ROW = "EventQuestSelector/QuestList/contents/viewport/list/row(Clone)"
+TEAM = "PartyEditor2(Clone)/main/w/"
+RESULT = "QuestResult(Clone)/buttons/"
+CONTINUE = "BattleContinueWindow(Clone)/window/btn_continue"
+
+
+def battle(g):
+    """The battle plays for a few looks, then ends: the results screen, or the lost screen."""
+    g.battle_reads = getattr(g, "battle_reads", 0) + 1
+    if g.battle_reads >= 4:
+        g.battle_reads = 0
+        g.runs += 1
+        if g.runs in g.lose_on:
+            g.at = "lost"
+        else:
+            g.used += 1
+            g.at = "missions"
+    return [el("BattleUI(Clone)/auto", "Auto")]
+
+
+SCREENS = {
+    "list": lambda g: [el(ROW, f"Box Quest | 10 | {g.used} | / | 3")],
+    "team": [el(TEAM + "go", "Go"), el(TEAM + "ticket/btn", "Skip")],
+    "battle": battle,
+    # Quest Missions as an event battle ends it (seen live): inside BattleUI, left with "Next"
+    "missions": [el("BattleUI(Clone)/BattleResult(Clone)/CanvasBoundsPanel/MissionDetail_large/"
+                    "Scroll_View/Viewport/Content/item_item(Clone)/dropitem", "Reward: | Gems | 10"),
+                 el("BattleUI(Clone)/BattleResult(Clone)/CanvasBoundsPanel/MissionDetail_large/"
+                    "Button", "Next")],
+    "result": [el(RESULT + "btn_retry", "Try Again!"), el(RESULT + "btn_owaru", "End Quest")],
+    "lost": [el("BattleUI(Clone)/auto", "Auto"), el(CONTINUE, "Continue"),
+             el("BattleContinueWindow(Clone)/window/btn_giveup", "Give Up")],
+    "apwindow": [el("HealAPItemList(Clone)/window/list", ""),
+                 el("HealAPItemList(Clone)/window/btn_close", "Close")],
+}
+MOVES = {
+    ("list", "row(Clone)"): "team",
+    ("team", "/go"): "battle",
+    ("missions", "MissionDetail_large/Button"): "result",
+    ("result", "btn_retry"): "team",
+    ("result", "btn_owaru"): "list",
+    ("apwindow", "btn_close"): "team",
+}
+# a results screen's drop list, as the mod's "itemsof itemlist" answers it
+DROPS = ("ok 2 ||| #1 name=Eins's Soul Shard,type=UnitPiece [text:2, text:(Owned: 40)] "
+         "||| #2 name=Zeni,type=Gold [text:5000, text:(Owned: 9)]")
+DATA = {"format": 1, "events": {"ev1": {"name": "Box Event", "quests": [
+    {"title": "Box Quest", "max": 3, "ap": 10,
+     "loot": [{"name": "Eins's Soul Shard", "type": "UnitPiece", "iname": "IT_EINS"}]}]}}}
+
+
+class FakeNav:
+    def __init__(self, g):
+        self.g = g
+
+    def on_quest_list(self):
+        return self.g.at == "list"
+
+
+class Farm(box_farm.BoxFarm):
+    """A BoxFarm whose game is the fake: no mod, no window."""
+
+    def __init__(self, g, **kw):
+        self.g, self.logs = g, []
+        super().__init__(data=DATA, counter=box_farm.DayCounter(
+            pathlib.Path(tempfile.mkdtemp()) / "done.json"), log=self.say_log, stop=g.stop,
+            pause=threading.Event(), **kw)
+        self.nav = FakeNav(g)
+        self.mapper.free_unlock = False
+
+    def say_log(self, m, tag=None):
+        self.logs.append(m)
+
+    def elements(self, usable=False):
+        els = self.g.elements()
+        return [e for e in els if e["top"] and e["on"]] if usable else els
+
+    def tap(self, p):
+        if tuple(p) == tuple(genesis_farm.TEAM_BACK):   # the team screen's Back (a fixed spot)
+            self.g.taps.append("TEAM_BACK")
+            self.g.at = "list"
+            return "ok"
+        self.g.tap(p)
+        return "ok"
+
+    def sleep(self, s):
+        self.g.sleep(s)
+
+    def send(self, cmd, timeout=8.0):
+        if cmd.startswith("itemsof"):
+            return DROPS if self.g.at == "result" else "err no such object"
+        return "ok"
+
+    def open_quest_list(self, eid, tab):
+        assert self.g.at == "list", f"open_quest_list on {self.g.at}"
+
+    def find_row(self, title):
+        row = next(e for e in self.elements() if e["path"].endswith("row(Clone)"))
+        return row, {"title": title, "used": self.g.used, "max": 3}
+
+
+def farm(play=True, lose_on=(), used=0, at="list", **kw):
+    g = FakeGame(SCREENS, at, dict(MOVES), delay=1)
+    g.runs, g.used, g.lose_on = 0, used, set(lose_on)
+    return Farm(g, play=play, **kw), g
+
+
+def t_plays_the_attempts_left_and_counts_shards():
+    f, g = farm()
+    reason = f.run(["Eins"])
+    assert reason == "Finished.", (reason, f.logs)
+    assert g.used == 3 and g.runs == 3, (g.used, g.runs)
+    assert g.taps.count(TEAM + "go") == 3, g.taps
+    assert g.taps.count(RESULT + "btn_retry") == 2, g.taps      # Try Again! between runs
+    assert g.taps.count(RESULT + "btn_owaru") == 1, g.taps      # End Quest after the last
+    assert TEAM + "ticket/btn" not in g.taps, "pressed the skip"
+    assert sum(t.endswith("MissionDetail_large/Button") for t in g.taps) == 3, g.taps
+    assert f.shards == {"Eins": 6}, f.shards                     # 2 a run, 3 runs
+    assert f.gave == 1 and not f.misses, (f.gave, f.misses)
+    assert g.at == "list"
+    assert f.counter.finished(box_farm.quest_key("ev1", DATA["events"]["ev1"]["quests"][0]), 3)
+
+
+def t_only_the_runs_left_today():
+    f, g = farm(used=2)
+    assert f.run(["Eins"]) == "Finished."
+    assert g.runs == 1 and f.shards == {"Eins": 2}, (g.runs, f.shards)
+    assert RESULT + "btn_retry" not in g.taps, g.taps
+
+
+def t_done_today_is_not_played():
+    f, g = farm(used=3)
+    assert f.run(["Eins"]) == "Finished."
+    assert g.runs == 0 and TEAM + "go" not in g.taps, g.taps
+
+
+def t_switch_off_still_skips():
+    f, g = farm(play=False)
+    calls = []
+
+    def skip_stage(name):
+        calls.append(name)
+        return {"Eins": 6}, True
+    f.skip_stage = skip_stage
+    assert f.run(["Eins"]) == "Finished."
+    assert calls == ["Box Quest"], calls
+    assert TEAM + "go" not in g.taps and g.runs == 0, g.taps
+    assert f.shards == {"Eins": 6}, f.shards
+
+
+def t_lost_battle_stops_the_farm():
+    f, g = farm(lose_on={2})   # the first run is won, the second lost
+    reason = f.run(["Eins"])
+    assert reason == "Lost a battle on auto - stopped.", (reason, f.logs)
+    assert CONTINUE not in g.taps, "pressed Continue (it costs Gems)"
+    assert not any("btn_giveup" in t for t in g.taps), g.taps   # nothing pressed on it
+    assert g.runs == 2 and g.at == "lost", (g.runs, g.at)
+    assert f.shards == {"Eins": 2}, f.shards                     # the won run still counts
+    assert ("Box Quest", "lost on auto") in f.misses, f.misses
+    assert any("lost the battle on auto" in m for m in f.logs), f.logs
+    # stopped, not retried: nothing after the loss
+    assert g.taps.count(TEAM + "go") == 2, g.taps
+
+
+def t_lost_screen_by_its_name_only():
+    assert box_play.lost_screen([el("Foo/QuestFailed(Clone)/bg", "")]) == "QuestFailed"
+    assert box_play.lost_screen([el("X/y", "コンティニュー")])
+    assert box_play.lost_screen([el("X/y", "Continue", top=False)]) == ""
+    assert box_play.lost_screen([el("BattleUI(Clone)/auto", "Auto")]) == ""
+
+
+def t_out_of_leaves_stops():
+    f, g = farm(leaves={"per": 1, "most": 0, "floor": None})
+    SCREENS_AP = dict(MOVES)
+    SCREENS_AP[("team", "/go")] = "apwindow"   # Go opens Replenish AP: out of AP
+    g.moves = SCREENS_AP
+    reason = f.run(["Eins"])
+    assert "Leaf limit" in reason, reason
+    assert g.runs == 0 and f.shards == {}, (g.runs, f.shards)
+    assert "HealAPItemList(Clone)/window/btn_close" in g.taps, g.taps   # closed, not refilled
+
+
+def t_shard_names():
+    drops = [{"name": "Eins's Soul Shard", "got": 2}, {"name": "Demi-fiend’s Soul Shard",
+                                                         "got": None},
+             {"name": "Zeni", "got": 5000}, {"name": "Eins's Soul Shard", "got": 1}]
+    assert box_play.shards_of(drops) == {"Eins": 3, "Demi-fiend": 1}
+
+
+def main():
+    tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
+    bad = 0
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"pass  {name}")
+        except Exception:
+            bad += 1
+            print(f"FAIL  {name}")
+            traceback.print_exc()
+    print(f"\n{len(tests) - bad} of {len(tests)} passed")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

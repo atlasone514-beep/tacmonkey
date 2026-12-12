@@ -1009,6 +1009,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                         min(max(n, 1), len(self.genesis_data[mode][k]["stages"])))
         self.genesis_solo.set(bool(s.get("genesis_solo", False)))
         self.box_solo.set(bool(s.get("box_solo", False)))
+        self.box_play.set(bool(s.get("box_play", False)))
         evs = s.get("box_solo_events")
         self.box_solo_events = {e for e in evs if isinstance(e, str)} if isinstance(evs, list) \
             else set()
@@ -1078,6 +1079,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                             "genesis_mode": self.genesis_mode,
                                             "genesis_solo": self.genesis_solo.get(),
                                             "box_solo": self.box_solo.get(),
+                                            "box_play": self.box_play.get(),
                                             "box_solo_events": sorted(self.box_solo_events),
                                             "box_order": self.box_order,
                                             "box_units": self.genesis_selected("box"),
