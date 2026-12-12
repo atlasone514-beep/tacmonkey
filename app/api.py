@@ -459,7 +459,9 @@ class Api:
             return f"{v['ticked']} stages · {v['ap']} AP a day"
         if k == "box":
             jobs = self._box.jobs()
-            return f"{len(jobs)} events · {self._box.order_text()}" if jobs else "nothing ticked"
+            return (f"{len(jobs)} events · {self._box.order_text()}"
+                    + (" · played on auto" if self._s.flag("box_play") else "")) if jobs \
+                else "nothing ticked"
         if k == "ex":
             n = len(self._s.get("ex_units") or [])
             return f"{n} chapters ticked" if n else "nothing ticked"
@@ -675,7 +677,8 @@ class Api:
             try:
                 if kind == "box":
                     data = {"format": 1, "events": {eid: live["events"][eid]}}
-                    f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(), **common)
+                    f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(),
+                                         play=self._s.flag("box_play"), **common)
                     f.leaves_used = used
                     f.mapper.free_unlock = self._s.flag("archive_unlock", True)
                     reason = f.run(units, counts, self._box.solo_now())
@@ -1018,6 +1021,7 @@ class Api:
                 "vcr_leaves": s.flag("vcr_leaves", True), "vcr_party": s.get("vcr_party") or KEEP,
                 "parties": [KEEP] + [p for p in s.get("parties") or [] if isinstance(p, str)],
                 "box_solo": s.flag("box_solo"), "genesis_solo": s.flag("genesis_solo"),
+                "box_play": s.flag("box_play"),
                 "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
                 "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
                 "classic_window": s.flag("classic_window"),
@@ -1027,7 +1031,7 @@ class Api:
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
-                "box_solo", "genesis_solo", "leaf_per", "leaf_most", "leaf_floor",
+                "box_solo", "genesis_solo", "box_play", "leaf_per", "leaf_most", "leaf_floor",
                 "key_pause", "key_stop"}
 
     @staticmethod

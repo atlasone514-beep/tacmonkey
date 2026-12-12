@@ -210,6 +210,7 @@ class Box:
         return {"groups": groups, "left": total_left, "order": self.order(),
                 "order_text": self.order_text(), "mine": bool(self.s.get("box_order")),
                 "solo": self.s.flag("box_solo"), "leaves": self.s.flag("vcr_leaves", True),
+                "play": self.s.flag("box_play"),
                 "archive_unlock": self.s.flag("archive_unlock", True),
                 "reset": fmt_wait(box_farm.until_reset()),
                 "events": len(self.live.get("events", {}))}

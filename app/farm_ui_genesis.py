@@ -24,6 +24,7 @@ class GenesisPage:
         self.genesis_keys_prev = (False, False)   # F8, F9 last poll
         self.genesis_solo = tk.BooleanVar(value=False)
         self.box_solo = tk.BooleanVar(value=False)   # Box events: Solo stages only, every event
+        self.box_play = tk.BooleanVar(value=False)   # Box events: play the stages on auto, no skip
         self.box_solo_events = set()   # ... or just these events (each event's own tick)
         self.box_solo_vars = {}
         self.box_order = []   # Box events: the player's clearing order ([] = the developer's)

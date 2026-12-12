@@ -139,6 +139,13 @@ class BoxTab:
         self.box_order_btn.pack(side="left", padx=(6, 0))
         self.check(srow, "Solo stages only: all events", self.box_solo, self.box_solo_changed,
                    key="box.solo_all").pack(side="right")
+        prow = tk.Frame(card, bg=PANEL)
+        prow.pack(fill="x", pady=(4, 0))
+        self.check(prow, "Play stages on auto (no skip tickets)", self.box_play,
+                   self.save_settings, key="box.play").pack(side="left")
+        self.label(prow, "the party the game has · attempts left today · a lost battle stops "
+                   "the farm", size=8, color=MUTED, key="box.play_note").pack(side="left",
+                                                                         padx=(6, 0))
         self.box_star_note = self.label(card, "* all its stages are shared, so it keeps them",
                                         size=8, color=MUTED, key="box.star_note2")   # its own line, under the row
         self.box_body = tk.Frame(card, bg=PANEL)
@@ -478,6 +485,7 @@ class BoxTab:
         self.save_settings()
         counts, gcounts = self.genesis_count_map("box"), self.genesis_count_map("hard")
         solo, bsolo = self.genesis_solo.get(), self.box_solo_now()
+        play = self.box_play.get()
         name = ("Box + Genesis farm" if picks and gpicks else "Box farm" if picks
                 else "Genesis farm")
         self.genesis_stop, self.genesis_pause = threading.Event(), threading.Event()
@@ -496,7 +504,8 @@ class BoxTab:
         jobs = self.box_jobs(picks, gpicks)
 
         def job():
-            put(("gdone", self.run_queue(jobs, counts, gcounts, solo, common, name, bsolo)))
+            put(("gdone", self.run_queue(jobs, counts, gcounts, solo, common, name, bsolo,
+                                         play)))
 
         self.genesis_worker = threading.Thread(target=job, daemon=True)
         self.genesis_worker.start()
@@ -518,7 +527,7 @@ class BoxTab:
                                      else live_data.event_kind(self.live["events"][j[1]]))
         return sorted(jobs, key=rank)
 
-    def run_queue(self, jobs, counts, gcounts, solo, common, name, bsolo=False):
+    def run_queue(self, jobs, counts, gcounts, solo, common, name, bsolo=False, play=False):
         """Run the jobs one after another (worker thread). A job that stays stuck after its
         grace periods is given up and the next one starts; Stop, a Leaves limit or an
         unexpected error end the whole run. Returns the reason shown at the end."""
@@ -553,7 +562,7 @@ class BoxTab:
                     data = {"format": 1, "events": {eid: self.live["events"][eid]}}
                     f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(),
                                          on_shards=lambda s: put(("gshards", merged(s))),
-                                         **common)
+                                         play=play, **common)
                     f.leaves_used = used   # "at most N per session" covers the whole run
                     f.mapper.free_unlock = self.archive_unlock.get()
                     reason = f.run(units, counts, bsolo)

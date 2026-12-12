@@ -204,6 +204,15 @@ def t_settings_clamped():
     assert a.set("not_a_setting", 1) is False
 
 
+def t_box_play_switch():
+    a = fresh()
+    assert a.box_view()["play"] is False and a.settings_view()["box_play"] is False
+    assert a.set("box_play", True)["box_play"] is True
+    assert a.box_view()["play"] is True, "the Box events page doesn't show the switch on"
+    assert web_models.Settings(DATA / "ui_settings.json").flag("box_play"), "not saved"
+    a.set("box_play", False)
+
+
 def t_queue_held_out():
     api.QUEUE = False
     try:
