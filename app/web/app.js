@@ -9,7 +9,7 @@ const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s / 60
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 const bare = s => String(s ?? "").replace(/^\d\d:\d\d:\d\d /, "").trim();   // the farms put their own time first
 const hm = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
-const keys = () => (S.poll.keys || ["F8", "F9"]);
+const hotkeys = () => (S.poll.keys || ["F8", "F9"]);
 
 async function call(name, ...args) {
   try {
@@ -98,7 +98,7 @@ function paintTop() {
   const p = S.poll, st = p.state;
   const pb = $("#pause"), sb = $("#stop");
   pb.disabled = sb.disabled = st === "idle";
-  const [kp, ks] = keys();
+  const [kp, ks] = hotkeys();
   pb.innerHTML = st === "paused" ? `Continue <kbd>${kp}</kbd>` : `Pause <kbd>${kp}</kbd>`;
   sb.innerHTML = `Stop <kbd>${ks}</kbd>`;
   pb.classList.toggle("on", st === "paused");
