@@ -248,6 +248,66 @@ def t_bridge():
         srv.shutdown()
 
 
+def t_scripts_new_and_delete():
+    import script_store
+    a = fresh()
+    assert a.script_new("x:y")["error"]
+    v = a.script_new("Fire merc")
+    assert v["cur"] == "Fire merc" and (script_store.script_dir("Fire merc") / "script.json").exists()
+    assert "already exists" in a.script_new("fire MERC")["error"]
+    assert "act_switch" in v
+    a.queue_add("script", "Fire merc", 3)
+    a.queue_add("script", "Default", 1)
+    assert a.script_delete("Default")["error"]
+    v = a.script_delete("Fire merc")
+    assert "error" not in v, v
+    assert v["cur"] == "Default" and "Fire merc" not in [s["name"] for s in v["scripts"]]
+    assert not script_store.script_dir("Fire merc").exists()        # in the Recycle Bin now
+    assert [t.get("script") for t in a.queue_tasks() if t["kind"] == "script"] == ["Default"]
+
+
+def t_daily_add_scan_and_remove():
+    import daily_farm
+    import daily_model
+    a = fresh()
+    if daily_model.SCAN_FILE.exists():
+        daily_model.SCAN_FILE.unlink()
+    assert a.daily_picker()["empty"]
+    banner = daily_model.make_banner("chap_x", "event", [
+        {"title": "Crystal Quest", "ap": 15, "per_day": 3, "sub": "Fire"},
+        {"title": "Crystal Quest", "ap": 15, "per_day": 3, "sub": "Water"}], "Crystal Quest")
+    seen = {}
+
+    def scan(self, only=None):
+        seen["only"] = only
+        self.on_scan(banner)
+        return "Read."
+    old = daily_farm.DailyFarm.scan_banners
+    daily_farm.DailyFarm.scan_banners = scan
+    try:
+        assert a.run("daily_scan")
+        wait_idle(a)
+        assert seen["only"] is None
+        p = a.daily_picker("chap_x")
+        assert not p["empty"] and [s["short"] for s in p["banner"]["stages"]] == ["Fire", "Water"]
+        assert a.run("daily_scan", "chap_x")      # one banner again
+        wait_idle(a)
+        assert seen["only"] == ("chap_x", "event"), seen
+    finally:
+        daily_farm.DailyFarm.scan_banners = old
+    keys = [s["key"] for s in p["banner"]["stages"]]
+    v = a.daily_add(keys)
+    mine = [r for r in v["rows"] if r["custom"]]
+    assert [r["title"] for r in mine] == ["Crystal Quest - Fire", "Crystal Quest - Water"], mine
+    assert all(r["on"] and r["group"] == "My stages" for r in mine), mine
+    assert all(s["on_list"] for s in a.daily_picker("chap_x")["banner"]["stages"])
+    assert len([r for r in a.daily_add(keys)["rows"] if r["custom"]]) == 2   # not twice
+    v = a.daily_remove([keys[0]])
+    assert [r["title"] for r in v["rows"] if r["custom"]] == ["Crystal Quest - Water"]
+    a2 = Fake(web_models.Settings(DATA / "ui_settings.json"))   # saved
+    assert [r["title"] for r in a2.daily_view()["rows"] if r["custom"]] == ["Crystal Quest - Water"]
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

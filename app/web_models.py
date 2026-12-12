@@ -9,6 +9,7 @@ import re
 import app_config
 import box_farm
 import daily_farm
+import daily_model
 import genesis_farm
 import live_data
 from party import KEEP
@@ -286,6 +287,30 @@ class Daily:
     def party(self, key):
         return (self._d().get("party") or {}).get(key, KEEP)
 
+    CUSTOM_KEYS = ("id", "list", "title", "ap", "per_day", "nth", "banner", "sub")   # as the 1.9 window saves them
+
+    def custom(self):
+        return [daily_farm.custom_spec(c) for c in self._d().get("custom") or []
+                if isinstance(c, dict) and c.get("id") and c.get("title")]
+
+    def _save_custom(self, specs):
+        self._d()["custom"] = [{x: s.get(x) for x in self.CUSTOM_KEYS} for s in specs]
+        self.s.save()
+
+    def add(self, specs):
+        """New stages from the "+ Add stages" picker, each after its own banner's (ticked)."""
+        self._save_custom(daily_model.insert_specs(self.custom(), specs))
+
+    def remove(self, keys):
+        keys = set(keys)
+        gone = [s for s in self.custom() if s["key"] in keys]
+        self._save_custom([s for s in self.custom() if s["key"] not in keys])
+        party = self._d().get("party") or {}
+        for s in gone:
+            party.pop(s["key"], None)
+        self.s.save()
+        return gone
+
     def counts(self):
         c = self._d().get("counts") or {}
         return c.get("c", {}) if c.get("day") == box_farm.game_day() else {}
@@ -331,9 +356,10 @@ class Daily:
                 ap_day += ap * a
                 runs_day += a
                 left += not full
-            group = "Event Quest" if spec.get("list") == "event" else (
-                "My stages" if spec.get("custom") else "Daily Quests")
-            rows.append({"key": k, "title": spec.get("title") or k, "ap": ap, "a": a,
+            group = "My stages" if spec.get("custom") else (
+                "Event Quest" if spec.get("list") == "event" else "Daily Quests")
+            rows.append({"key": k, "title": (spec.get("name") if spec.get("custom") else None) or spec.get("title") or k, "ap": ap, "a": a,
+                         "custom": bool(spec.get("custom")),
                          "used": used, "on": k in on, "full": full, "group": group,
                          "party": self.party(k)})
         d = self._d()

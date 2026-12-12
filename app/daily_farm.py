@@ -57,7 +57,8 @@ def custom_spec(found):
     return {"key": daily_model.stage_key(found["id"], found["title"], nth), "id": found["id"],
             "list": found.get("list"), "title": found["title"], "name": name,
             "jp": "", "ap": found.get("ap"), "per_day": found.get("per_day"), "custom": True,
-            "note": "", "nth": nth, "banner": found.get("banner") or ""}
+            "note": "", "nth": nth, "banner": found.get("banner") or "",
+            **({"sub": found["sub"]} if found.get("sub") else {})}   # kept (2.1.3): it names the stage
 
 
 def norm(t):
@@ -393,7 +394,9 @@ class DailyFarm(VcrFarm):
             if stuck_for > STUCK:
                 raise RuntimeError(f"stuck on the same screen ({state}) for {STUCK // 60} minutes")
             if state == "team":
-                self.wait_if_paused()
+                if self.wait_if_paused():   # the game may have been used meanwhile: look again
+                    self.after_pause()
+                    continue
                 self.set_party(party)
                 self.status(f"{name}: run {done + 1} of {runs}")
                 self.press_end(self.state()[1], GO_END, "Go")
@@ -422,8 +425,11 @@ class DailyFarm(VcrFarm):
                         key, used, limit = live
                         self.counts[key] = (min(used + done, limit), limit)
                         self.on_counts(dict(self.counts))
+                    self.on_result(els)   # read the screen now, before a pause can take it away
                 if done < runs:
-                    self.wait_if_paused()
+                    if self.wait_if_paused():   # look again: Continue may find another screen
+                        self.after_pause()
+                        continue
                     self.press_end(els, RETRY_END, "Try Again!")
                     self.wait_for(lambda: self.state()[0] != "result", 10)
                 else:
@@ -434,6 +440,13 @@ class DailyFarm(VcrFarm):
                     nudged = True
                     self.nudge()
                 self.sleep(1.0)
+
+    def on_result(self, els):
+        """A new results screen came up (a run done): the box farm reads its drops here."""
+
+    def after_pause(self):
+        """Continue was pressed in the middle of play(): the box farm checks the game is still
+        on a screen play() knows."""
 
     def leave_result(self, els):
         """From the last result screen back to the stage list (any screen but the result)."""

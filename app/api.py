@@ -239,6 +239,25 @@ def file_url(path, size=None):
 
 
 # ---------- the API ----------
+
+def recycle(path):
+    """Move a file or folder to the Recycle Bin (Windows' own delete, undoable)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class SHFILEOPSTRUCTW(ctypes.Structure):
+        _fields_ = [("hwnd", wintypes.HWND), ("wFunc", wintypes.UINT),
+                    ("pFrom", wintypes.LPCWSTR), ("pTo", wintypes.LPCWSTR),
+                    ("fFlags", ctypes.c_uint16), ("fAnyOperationsAborted", wintypes.BOOL),
+                    ("hNameMappings", ctypes.c_void_p), ("lpszProgressTitle", wintypes.LPCWSTR)]
+    FO_DELETE, FOF_SILENT, FOF_NOCONFIRMATION, FOF_ALLOWUNDO, FOF_NOERRORUI = 3, 4, 0x10, 0x40, 0x400
+    op = SHFILEOPSTRUCTW(None, FO_DELETE, str(os.path.abspath(path)) + "\0", None,
+                         FOF_SILENT | FOF_NOCONFIRMATION | FOF_ALLOWUNDO | FOF_NOERRORUI,
+                         False, None, None)
+    rc = ctypes.windll.shell32.SHFileOperationW(ctypes.byref(op))
+    if rc or op.fAnyOperationsAborted or os.path.exists(path):
+        raise OSError(f"the Recycle Bin refused it (code {rc})")
+
 class Api:
     def __init__(self, settings=None):
         self._s = settings or Settings()
@@ -712,7 +731,7 @@ class Api:
                                 parties=list(self._s.get("parties") or []),
                                 **self._common(r)).run()
 
-    def _daily_farm(self, r, rows):
+    def _daily_farm(self, r, rows, **kw):
         import daily_farm
         d = self._daily._d()
         return daily_farm.DailyFarm(rows=rows, go_home=d.get("home", True),
@@ -721,7 +740,8 @@ class Api:
                                     on_counts=lambda c: (self._daily.set_counts(c),
                                                          r.put("daily")),
                                     on_parties=self._got_parties,
-                                    parties=list(self._s.get("parties") or []), **self._common(r))
+                                    parties=list(self._s.get("parties") or []), **kw,
+                                    **self._common(r))
 
     def _daily_work(self, r):
         rows = self._daily.rows()
@@ -758,6 +778,22 @@ class Api:
             rows = [dict(s) for s in self._daily.specs()]
             return self._runner.start("daily", "Daily: reading",
                                      lambda r: self._daily_farm(r, rows).read_all())
+        if kind == "daily_scan":   # "+ Add stages": read the banners (no runs); script = one banner id
+            import daily_model
+            store = daily_model.load()
+            b = daily_model.find(store, script) if script else None
+            only = (b["id"], b["list"]) if b else None
+
+            def got(banner, r):
+                daily_model.put_banner(store, banner)
+                try:
+                    daily_model.save(store)
+                except OSError as e:
+                    r.log(f"Daily: couldn't save the scan ({e})", "bad")
+                r.put("daily")
+            return self._runner.start(
+                "daily_scan", "Daily: reading banners",
+                lambda r: self._daily_farm(r, [], on_scan=lambda bn: got(bn, r)).scan_banners(only))
         if kind == "script":
             script = script or self._s.get("script")
             return self._runner.start(
@@ -795,6 +831,7 @@ class Api:
         return {"scripts": rows, "cur": cur, "buttons": self._buttons(cur),
                 "goals": self._goals(cur), "messages": self._runner.messages(),
                 "runs": int(self._s.get("web_runs") or 0),
+                "act_switch": self._s.flag("act_switch", True),
                 "leaves": leaf_settings(self._s)}
 
     def _buttons(self, script):
@@ -1018,6 +1055,76 @@ class Api:
         except OSError:
             return False
 
+    # ----- New / Import / Delete script (2.1.3) -----
+    BAD_NAME = set('\\/:*?"<>|')
+
+    def script_new(self, name):
+        """An empty script (nothing picked yet), then Customize opens on it."""
+        name = (name or "").strip()
+        if not name:
+            return {"error": "Give the new script a name"}
+        if self.BAD_NAME & set(name) or name.startswith(".") or name.endswith("."):
+            return {"error": 'A name can\'t contain \\ / : * ? " < > |'}
+        if name.lower() in {n.lower() for n in script_store.list_scripts()}:
+            return {"error": f"'{name}' already exists"}
+        try:
+            script_store.script_dir(name).mkdir(parents=True)
+            script_store.new_script_settings(name)
+        except OSError as e:
+            return {"error": f"Couldn't make the script ({e})"}
+        self._runner.log(f"New script '{name}': add its buttons in Customize.", "good")
+        return self.scripts(name)
+
+    def script_import(self):
+        """A new script from a .tacscript file someone sent (the window's own file dialog)."""
+        if self._window is None:
+            return {"error": "Picking a file needs the TACMonkey window"}
+        import script_share
+        import webview
+        kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
+        try:
+            paths = self._window.create_file_dialog(
+                kind, file_types=(f"TACMonkey script (*{script_share.SHARE_EXT})", "All files (*.*)"))
+        except Exception as e:
+            return {"error": f"couldn't open the file dialog ({e})"}
+        if not paths:
+            return {"cancel": True}
+        path = paths[0] if isinstance(paths, (list, tuple)) else paths
+        try:
+            name, images, notes = script_share.import_script(path)
+        except (script_share.ShareError, OSError) as e:
+            return {"error": str(e)}
+        self._runner.log(f"Imported script '{name}' from {os.path.basename(str(path))}: {images} "
+                         "button images" + (f" ({'; '.join(notes)})" if notes else ""), "good")
+        v = self.scripts(name)
+        v["imported"] = {"name": name, "images": images, "notes": notes}
+        return v
+
+    def script_delete(self, name):
+        """The script's folder goes to the Recycle Bin (its pictures, goals and settings with
+        it); queued runs of it come off the queue."""
+        if name == app_config.DEFAULT_SCRIPT:
+            return {"error": "The Default script can't be deleted"}
+        if name not in script_store.list_scripts():
+            return {"error": f"There's no script '{name}'"}
+        if self._runner.busy() and self._runner.name == f"Script: {name}":
+            return {"error": f"'{name}' is running: stop it first"}
+        if self._q_running and any(t.get("script") == name for t in self.queue_tasks()):
+            return {"error": f"'{name}' is in the running queue: stop it first"}
+        try:
+            recycle(script_store.script_dir(name))
+        except OSError as e:
+            return {"error": f"Couldn't delete it ({e})"}
+        q = self._s.get("queue")
+        if isinstance(q, dict) and isinstance(q.get("tasks"), list):
+            q["tasks"] = [t for t in q["tasks"]
+                          if not (t.get("kind") == "script" and t.get("script") == name)]
+        if self._s.get("script") == name:
+            self._s["script"] = app_config.DEFAULT_SCRIPT
+        self._s.save()
+        self._runner.log(f"Deleted the script '{name}' (it's in the Recycle Bin).", "muted")
+        return self.scripts()
+
     # ----- Box events -----
     def box_view(self):
         v = self._box.view()
@@ -1083,6 +1190,43 @@ class Api:
 
     def daily_party(self, key, name):
         self._daily.set_party(key, name)
+        return self.daily_view()
+
+    def daily_picker(self, bid=None):
+        """The "+ Add stages" picker: the saved banner scan per list (already-added banners
+        marked), and the picked banner's stages."""
+        import daily_farm
+        import daily_model
+        store = daily_model.load()
+        have = {s["key"] for s in self._daily.specs()}
+        builtin = {s["id"] for s in daily_farm.builtin_specs()}
+        view = daily_model.picker_view(store, have, builtin, True)
+        one = daily_model.banner_view(store, bid, have, builtin) if bid else None
+        if one:
+            for st in one["stages"]:
+                st["bits"] = daily_model.stage_bits(st)
+        view["banner"] = one
+        view["scanning"] = self._runner.busy() and self._runner.kind == "daily_scan"
+        view["empty"] = not store["banners"]
+        return view
+
+    def daily_add(self, keys):
+        import daily_farm
+        import daily_model
+        keys, have = set(keys or []), {s["key"] for s in self._daily.specs()}
+        new = [daily_farm.custom_spec(daily_model.stage_spec(b, st))
+               for b in daily_model.load()["banners"] for st in b["stages"]
+               if daily_model.stage_key(b["id"], st["title"], st.get("nth", 1)) in keys - have]
+        if new:
+            self._daily.add(new)
+            self._runner.log("Daily: added " + ", ".join(s["name"] for s in new), "good")
+        return self.daily_view()
+
+    def daily_remove(self, keys):
+        if not (self._runner.busy() and self._runner.kind == "daily"):
+            gone = self._daily.remove(keys or [])
+            if gone:
+                self._runner.log("Daily: removed " + ", ".join(s["name"] for s in gone), "muted")
         return self.daily_view()
 
     def daily_opt(self, key, value):

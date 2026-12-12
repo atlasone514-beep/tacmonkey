@@ -205,6 +205,47 @@ def t_out_of_leaves_stops():
     assert "HealAPItemList(Clone)/window/btn_close" in g.taps, g.taps   # closed, not refilled
 
 
+def paused_farm(user_action):
+    """Pause is pressed during the first battle; while paused the 'player' does user_action(g),
+    then presses Continue."""
+    f, g = farm()
+    state = {"armed": True, "waits": 0}
+    plain = f.sleep
+
+    def sleep(s):
+        if state["armed"] and g.at == "battle":
+            state["armed"] = False
+            f.pause.set()
+        elif f.pause.is_set() and g.at == "result":   # the farm waits there (the battle plays on)
+            state["waits"] += 1
+            if state["waits"] == 3:
+                user_action(g)
+                f.pause.clear()
+        plain(s)
+    f.sleep = sleep
+    return f, g
+
+
+def t_pause_then_continue_carries_on():
+    f, g = paused_farm(lambda g: None)
+    assert f.run(["Eins"]) == "Finished.", f.logs
+    assert g.runs == 3 and f.shards == {"Eins": 6}, (g.runs, f.shards, f.logs)
+    assert not any("couldn't be read" in m for m in f.logs), f.logs
+
+
+def t_pause_end_quest_by_hand_then_continue():
+    # the results screen is up while paused; the player presses End Quest, then Continue:
+    # the run's drops were read before the pause, and the stage is opened again for the rest
+    def end_quest(g):
+        g.at = "list"
+    f, g = paused_farm(end_quest)
+    assert f.run(["Eins"]) == "Finished.", f.logs
+    assert g.runs == 3 and g.used == 3, (g.runs, g.used, f.logs)
+    assert f.shards == {"Eins": 6}, (f.shards, f.logs)
+    assert any("opening the stage again" in m for m in f.logs), f.logs
+    assert not any("couldn't be read" in m for m in f.logs), f.logs
+
+
 def t_shard_names():
     drops = [{"name": "Eins's Soul Shard", "got": 2}, {"name": "Demi-fiend’s Soul Shard",
                                                          "got": None},

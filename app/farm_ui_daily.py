@@ -297,7 +297,7 @@ class DailyPage:
                 "party": {k: self.daily_party[k].get() for k in keys
                           if self.daily_party[k].get() != KEEP},
                 "custom": [{x: s.get(x) for x in ("id", "list", "title", "ap", "per_day", "nth",
-                                                  "banner")}
+                                                  "banner", "sub")}
                            for s in self.daily_custom],
                 "home": self.daily_home.get(), "restore": self.daily_restore.get(),
                 "leaves": self.daily_leaves.get(), "counts": self.daily_counts}

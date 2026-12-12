@@ -6,14 +6,17 @@ A run is one visit to a results screen. Evidence that a results screen is up:
   names the button: End Quest, Try Again, its EXP skip...), or the mod's list shows them (looked at every RESULT_POLL s, as a backup);
 - the script's counter step was pressed, when that step is on the results screen ("back",
   "end quest" - any step that doesn't start a run).
+2.1.3: a counter step picked in Customize > Runs wins, with the mod too: runs are counted on that
+step's presses only (as without the mod). No step picked: results screens, with the mod.
 Evidence within VISIT_GAP s of the last, with no run started in between, is the same visit: the
 x2 taps on one screen, a level-up or Peddler popup between them, a screen that stays up.
 
 A counter step that starts a run (Go, Try Again: script_store.is_start_step) can't say a run
-finished. With the mod it's only a fallback: pressed COUNTER_FALLBACK times with no results screen
-seen (a screen this file doesn't know), or the mod stopped answering for MOD_GONE s, runs are
-counted on it from then on - never the presses before. A start step pressed again within
-START_MIN s of the last counted one (AP ran out: Go, leaf, Go) is the same run.
+finished, so a run that fails to start can count too; the player picked it. A start step pressed
+again within START_MIN s of the last counted one (AP ran out: Go, leaf, Go) is the same run.
+(Before 2.1.3 a start step only counted as a fallback when the mod ran: COUNTER_FALLBACK presses
+with no results screen, or no reply for MOD_GONE s. Results mode now has no step, so that path
+stays for the mod-gone case only.)
 """
 import json
 import time
@@ -40,9 +43,9 @@ is_start_step = script_store.is_start_step
 def describe(script, mod_on):
     """One line for the Scripts page / the log: how this script's runs are counted."""
     key = counter_step(script)
-    if mod_on:
-        return "runs counted on results screens"
-    return f"runs counted when {key} is pressed" if key else "runs aren't counted"
+    if key:
+        return f"runs counted when {key} is pressed"
+    return "runs counted on results screens" if mod_on else "runs aren't counted"
 
 
 def results_path(path):
@@ -69,7 +72,8 @@ class RunCounter:
         self.names = counter_names(script, templates)
         self.key = counter_step(script)
         self.start_counter = bool(self.key) and is_start_step(self.key)
-        self.mode = "results" if mod_on else "step"
+        # the picked step wins (2.1.3); results screens only when none is picked
+        self.mode = "results" if mod_on and not self.names else "step"
         self.send = send          # gamewin.mod_send
         self.say = say
         self.poll_at = 0.0
@@ -85,12 +89,7 @@ class RunCounter:
 
     def describe(self):
         if self.mode == "results":
-            if not self.names:
-                return "Runs: one results screen = one run"
-            if self.start_counter:
-                return ("Runs: one results screen = one run "
-                        f"(if none shows, counted when {self.key} is pressed)")
-            return f"Runs: one results screen = one run (also when {self.key} is pressed)"
+            return "Runs: one results screen = one run"
         if not self.names:
             return "Runs: not counted - this script has no counter step (Customize > Runs)"
         if self.start_counter:
@@ -159,8 +158,8 @@ class RunCounter:
         now = now or time.time()
         if path:
             self.paths[name] = path
-        if results_path(path) or RESULT_WINDOW in (path or ""):   # a tap on the results screen
-            return self._results_seen(now)
+        if self.mode == "results" and (results_path(path) or RESULT_WINDOW in (path or "")):
+            return self._results_seen(now)           # a tap on the results screen
         start = is_start_step(name)
         if name in self.names and not self.start_counter:
             return self._results_seen(now)           # the counter step is on the results screen

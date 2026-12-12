@@ -160,7 +160,7 @@ class Customizer:
         none = t("cust.no_counter", "nothing")
         labels = {s["title"]: s["key"] for s in steps}
         current = next((s["title"] for s in steps if s["counter"]), none)
-        self.app.label(right, "or when", size=9, color=MUTED).pack(
+        self.app.label(right, "or only when", size=9, color=MUTED).pack(
             side="left")
         var = tk.StringVar(value=current)
         om = tk.OptionMenu(right, var, *(list(labels) + [none]),
