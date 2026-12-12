@@ -8,7 +8,8 @@ const num = n => n == null ? "–" : Number(n).toLocaleString("en");
 const clock = s => { s = Math.max(0, s | 0); const h = s / 3600 | 0, m = (s / 60 | 0) % 60, x = s % 60;
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
 const bare = s => String(s ?? "").replace(/^\d\d:\d\d:\d\d /, "").trim();   // the farms put their own time first
-const hm = t => { const d = new Date(t * 1000); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+const hm = t => { const d = new Date(t * 1000), p = n => String(n).padStart(2, "0"); return p(d.getHours()) + ":" + p(d.getMinutes()) + ":" + p(d.getSeconds()); };
+const keys = () => (S.poll.keys || ["F8", "F9"]);
 
 async function call(name, ...args) {
   try {
@@ -21,10 +22,10 @@ async function call(name, ...args) {
   } catch (e) { toast("Something went wrong: " + e.message); console.error(name, e); return null; }
 }
 
-const PAGES = [["today", "Today"], ["scripts", "Scripts"], ["box", "Box events"], ["daily", "Daily"],
+const PAGES = [["today", "Today"], ["scripts", "Scripts"], ["box", "Box events"], ["ex", "Ex Genesis"], ["daily", "Daily"],
   ["shops", "Shops"], ["vcr", "VCR"], ["leaves", "Leaves"], ["buttons", "Buttons"], ["dev", "Dev"], ["settings", "Settings"]];
 const S = {page: "scripts", seq: 0, poll: {state: "idle"}, data: {}, pics: null, search: "", shopSearch: "", shopShow: "all",
-  info: {}, fresh: new Set(), stale: false, busyLoad: false};
+  info: {}, fresh: new Set(), stale: false, busyLoad: false, boxOpen: new Set(), go: null};
 
 /* ---------- small pieces ---------- */
 const qBtn = html => S.info.queue ? html : "";   // the task queue is held out of 2.0 for now (api.QUEUE)
@@ -47,12 +48,24 @@ function badge() {
     : st === "stopping" ? '<span class="badge stopped">STOPPING</span>' : '<span class="badge">READY</span>';
 }
 const busy = () => S.poll.state !== "idle";
+/* this run's shards (box events, Genesis, Ex), from the farm's status line: every one shows,
+   where the foot line cuts them off */
+function haul() {
+  const st = S.poll.status || "", m = /(Elemental s|S)hards this run: (.*)$/.exec(st);
+  if (m) S.haul = {job: S.poll.job, head: st.slice(0, m.index).replace(/[\s·-]+$/, ""), list: m[2] === "none" ? [] : m[2].split(", ")};
+  const h = S.haul, mine = busy() && (S.poll.kind === S.page || (S.page === "box" && S.poll.kind === "box"));
+  if (!h || !mine || h.job !== S.poll.job) return '<div id="haul" hidden></div>';
+  const chips = h.list.map(x => { const k = /^(.*) x(\d+)$/.exec(x); return `<span class="sh">${esc(k ? k[1] : x)}${k ? `<b>×${k[2]}</b>` : ""}</span>`; }).join("");
+  return `<section class="haul" id="haul"><div class="th">Shards this run<span>${esc(h.head)}</span></div><div class="shs">${chips || '<span class="empty">None yet</span>'}</div></section>`;
+}
 function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("show"); clearTimeout(e._t); e._t = setTimeout(() => e.classList.remove("show"), 2800); }
 const DROP = '<svg viewBox="0 0 24 24"><path d="M12 3c3.2 4.2 6 7.3 6 11a6 6 0 0 1-12 0c0-3.7 2.8-6.8 6-11z"/></svg>';
-const goBtn = (act, label, extra = "") => `<button class="btn go" data-act="${act}" ${busy() ? "disabled" : ""} ${extra}>${label}</button>`;
+// a page's start button sits in the top bar, next to Pause and Stop (paintTop draws it)
+const goBtn = (act, label, extra = "") => { const k = /data-k="([^"]*)"/.exec(extra);
+  S.go = {act, label, k: k ? k[1] : "", off: /\bdisabled\b/.test(extra)}; return ""; };
 
 /* ---------- loading ---------- */
-const LOAD = {today: () => call("today"), scripts: k => call("scripts", k || null), box: () => call("box_view"),
+const LOAD = {today: () => call("today"), scripts: k => call("scripts", k || null), box: () => call("box_view"), ex: () => call("ex_view"),
   daily: () => call("daily_view"), shops: k => call("shops_view", k || null, S.shopShow), vcr: () => call("settings_view"),
   leaves: () => call("settings_view"), buttons: () => call("buttons_view"), dev: () => call("dev_view"), settings: () => call("settings_view")};
 
@@ -75,6 +88,7 @@ function draw() {
   const d = S.data[S.page];
   const keep = [...document.querySelectorAll("#page .scroll, #page .units")].map(e => e.scrollTop);
   const focus = document.activeElement && document.activeElement.id;
+  S.go = null;
   $("#page").innerHTML = d ? R[S.page](d) : "";
   document.querySelectorAll("#page .scroll, #page .units").forEach((e, i) => { if (keep[i]) e.scrollTop = keep[i]; });
   if (focus === "search" || focus === "shopsearch") { const s = $("#" + focus); if (s) { s.focus(); s.setSelectionRange(s.value.length, s.value.length); } }
@@ -84,8 +98,14 @@ function paintTop() {
   const p = S.poll, st = p.state;
   const pb = $("#pause"), sb = $("#stop");
   pb.disabled = sb.disabled = st === "idle";
-  pb.innerHTML = st === "paused" ? "Go on <kbd>F8</kbd>" : "Pause <kbd>F8</kbd>";
+  const [kp, ks] = keys();
+  pb.innerHTML = st === "paused" ? `Continue <kbd>${kp}</kbd>` : `Pause <kbd>${kp}</kbd>`;
+  sb.innerHTML = `Stop <kbd>${ks}</kbd>`;
   pb.classList.toggle("on", st === "paused");
+  const gb = $("#go"), g = S.go;
+  gb.hidden = !g;
+  if (g) { gb.textContent = g.label.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
+    gb.dataset.act = g.act; gb.dataset.k = g.k; gb.title = gb.textContent; gb.disabled = busy() || g.off; }
   const u = p.update, ub = $("#upd");
   if (ub) {
     ub.hidden = !u || S.updLater === (u && u.version);
@@ -96,9 +116,10 @@ function paintTop() {
   }
   const f = p.foot || {};
   const what = p.job ? `<b>${esc(p.job)}</b>${p.status ? " · " + esc(p.status) : ""}` : "Nothing running";
+  const full = p.job ? p.job + (p.status ? " · " + p.status : "") : "";
   $("#foot").innerHTML = (S.info.queue ? `<span><b>${f.done || 0}</b> done</span><span><b>${f.out || 0}</b> stopped</span>` +
     `<span><b>${f.run || 0}</b> running</span><span><b>${Math.max(0, f.later || 0)}</b> to go</span>` : "") +
-    `<span class="st">${what}</span><span class="sp"></span><span>TACMonkey ${esc(S.info.version || "")} · mod ${esc(S.info.mod || "")}</span>` +
+    `<span class="st" title="${esc(full)}">${what}</span><span class="sp"></span><span>TACMonkey ${esc(S.info.version || "")} · mod ${esc(S.info.mod || "")}</span>` +
     `<button id="openlog">Open log</button>`;
 }
 
@@ -153,8 +174,12 @@ R.scripts = d => {
     d: s.steps + " step" + (s.steps === 1 ? "" : "s") + (s.goal ? " · goal " + esc(s.goal) : ""), c: s.name === cur ? "pur" : "off", cls: s.name === cur ? "sel" : ""})).join("");
   const bts = d.buttons.map((b, k) => `<div class="bt"><i style="background:var(--${b.counts ? "pur" : "off"})"></i><div class="pic">${b.pic ? `<img src="${b.pic}" alt="">` : DROP}</div>` +
     `<div class="c"><b>${k + 1}<em>${esc(b.name)}</em></b><small>${esc(b.from)}${b.counts ? " · counts runs" : ""}${b.opts.includes("spot") ? " · spot first" : ""}</small></div></div>`).join("");
-  const goals = d.goals.slice(0, 4).map(g => `<div class="g"><b>${g.pic ? `<img src="${g.pic}" alt="">` : ""}${esc(g.owned_text || "not read yet")}</b>` +
-    `<span>${esc(g.name)}${g.reached ? " · reached" : ""}</span><div class="fuel"><i style="width:${(g.share || 0) * 100}%;background:var(--${g.reached ? "grn" : "pur"})"></i></div></div>`).join("");
+  const lock = busy() ? "disabled" : "";
+  const goals = d.goals.map(g => `<div class="gl"><span class="gp">${g.pic ? `<img src="${g.pic}" alt="">` : ""}</span>` +
+    `<div class="gn"><b>${esc(g.name || "(a picture)")}</b><small class="${g.reached ? "done" : ""}">${esc(g.owned_text == null ? "read on the first results screen" : g.owned_text + (g.reached ? " · reached" : "") + (g.more_text ? " · " + g.more_text : ""))}</small>` +
+    `<div class="fuel"><i style="width:${(g.share || 0) * 100}%;background:var(--${g.reached ? "grn" : "pur"})"></i></div></div>` +
+    `<span class="gs">Stop at<span class="step"><button data-act="gstep" data-k="${esc(g.id)}" data-d="-1" aria-label="Less" ${lock}>−</button><input data-in="goal" data-k="${esc(g.id)}" inputmode="numeric" value="${g.count || ""}" placeholder="–" aria-label="Stop at" ${lock}><button data-act="gstep" data-k="${esc(g.id)}" data-d="1" aria-label="More" ${lock}>+</button></span></span>` +
+    `<button class="x" data-act="grm" data-k="${esc(g.id)}" aria-label="Remove ${esc(g.name || "this goal")}" ${lock}>×</button></div>`).join("");
   const mine = S.poll.kind === "script" && S.poll.job === "Script: " + cur;
   return `<main><section class="tower"><div class="th">Your scripts<span>${d.scripts.length} scripts</span></div><div class="scroll">${tower}</div>` +
     `<div class="tbtn"><button class="btn" data-act="customize">Customize</button><button class="btn" data-act="folder" data-k="${esc(cur)}">Open folder</button></div></section>` +
@@ -162,8 +187,9 @@ R.scripts = d => {
     `<h1>${esc(cur)}</h1><div class="clock"><b ${mine ? 'id="runs"' : ""}>${mine ? S.poll.runs : d.runs || "∞"}</b><span>${mine ? "runs this session<br>" + esc(S.poll.status || "") : d.runs ? "runs asked for the next start<br>it stops by itself after them" : "no run limit<br>it runs until you stop it (F9)"}</span></div></div>` +
     `<div class="bts">${bts || '<div class="empty">No buttons picked yet: open Customize.</div>'}</div>` +
     `<div class="key"><span>Pressed in this order, first found wins</span><span><i style="background:var(--pur)"></i>This button counts a run (without the mod)</span></div>` +
-    (goals ? `<div class="gauges">${goals}</div>` : "") + `<div class="grow"></div>` +
+    (goals ? `<section class="panel goals"><div class="th">Item goals<span>it stops once every number is reached · add goals in Customize</span></div><div class="scroll">${goals}</div></section>` : "") + `<div class="grow"></div>` +
     `<div class="ctl">Runs ${stepper("runs", d.runs || "", "∞")}<span>0 or blank: until you stop it</span><span class="sp"></span>` +
+    `<button class="btn" data-act="checkbtn" ${lock} title="Score every button picture on the game's screen now (into the messages)">Check buttons</button>` +
     `${qBtn('<button class="btn" data-act="qscript">Add to queue</button>')}${goBtn("runscript", "Run " + esc(cur))}</div></section>${msgs(d.messages)}</main>`;
 };
 
@@ -182,25 +208,49 @@ R.box = d => {
       tower += row({pos: on.length ? ++n : "–", t: esc(g.name), d: (on.length ? on.map(r => esc(r.unit)).join(", ") : "no unit ticked") + " · " + g.group,
         tm: !on.length ? "–" : left ? left + " left" : "Done", sm: `${g.left} of ${g.total} today`, c: on.length && !left ? "grn" : "off", cls: on.length ? "" : "skip"});
     }
-    const rows = g.rows.filter(r => !q || r.unit.toLowerCase().includes(q) || (r.title || "").toLowerCase().includes(q));
+    let rows = g.rows.filter(r => !q || r.unit.toLowerCase().includes(q) || (r.title || "").toLowerCase().includes(q));
     if (!rows.length) continue;
+    // an event with main units shows those (and ticked ones) until its other units are opened;
+    // a search shows every match
+    const others = g.rows.some(r => r.main) && !q ? g.rows.filter(r => !r.main) : [];
+    const open = S.boxOpen.has(g.eid);
+    if (others.length && !open) rows = rows.filter(r => r.main || r.on);
+    const hidden = others.filter(r => !rows.includes(r));
+    const fold = !others.length ? "" : `<button class="fold" data-act="fold" data-k="${esc(g.eid)}">` +
+      (open ? "▾ Hide the other units" : `▸ ${hidden.length} other unit${hidden.length === 1 ? "" : "s"} <span>${esc(hidden.slice(0, 5).map(r => r.unit).join(", "))}${hidden.length > 5 ? " …" : ""}</span>`) + "</button>";
     tiles += `<div class="grp"><span>${esc(g.name)}</span><span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></div>`;
     tiles += rows.map(r => `<button class="u ${r.on ? "" : "off"}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.unit)}" data-on="${r.on}">` +
       (r.pic && S.pics && S.pics[r.pic] ? `<img src="${S.pics[r.pic]}" alt="">` : '<span class="noimg"></span>') +
       `<b>${esc(r.unit)}</b><small class="${r.left === 0 ? "done" : ""}">${r.left === 0 ? "done for today" : r.left + " of " + r.of + " left"}${r.sub ? " · " + esc(r.sub) : ""}</small>` +
-      `<span class="ck" role="checkbox" aria-checked="${r.on}"></span></button>`).join("");
+      `<span class="ck" role="checkbox" aria-checked="${r.on}"></span></button>`).join("") + (hidden.length || open ? fold : "");
   }
   const mine = S.poll.kind === "box";
   return `<main><section class="tower"><div class="th">Clear order<span>${esc(d.order_text)}</span></div><div class="scroll">${tower}</div>` +
     `<div class="flag"><span>${d.events} events live</span><button class="btn sm" data-act="boxrefresh">Check for new events</button></div></section>` +
     `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge live">LIVE</span>'}${d.events} box events now</div><h1>Box events</h1>` +
     `<div class="clock"><b>${d.left}</b><span>quests and stages left today for the ticked units<br>resets in ${esc(d.reset)} (00:00 GMT)</span></div></div>` +
-    `<div style="display:flex;gap:8px;align-items:center;flex:none"><input class="inp" id="search" placeholder="Search units or events" value="${esc(S.search)}" style="flex:1">` +
+    haul() + `<div style="display:flex;gap:8px;align-items:center;flex:none"><input class="inp" id="search" placeholder="Search units or events" value="${esc(S.search)}" style="flex:1">` +
     `<select class="inp" data-in="order" aria-label="Clear order" ${busy() ? "disabled" : ""}>${d.orders.map(o => `<option value="${o.key}" ${(o.key === "" && !d.mine) || (d.mine && o.key === d.order.join(",")) ? "selected" : ""}>${esc(o.text)}</option>`).join("")}</select>` +
     `${tg("set", d.solo, "Solo stages only", 'data-k="box_solo"')}</div>` +
     `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
     `<div class="ctl">${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
     `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>${msgs(d.messages)}</main>`;
+};
+
+/* Ex Genesis: one pick per chapter, its Extra stages skip-ticketed */
+R.ex = d => {
+  let n = 0;
+  const tower = d.rows.map(r => row({act: "extick", k: r.key, pos: r.on ? ++n : "–", t: esc(r.title),
+    d: r.units.length ? esc(r.units.join(", ")) : "no units listed", tm: r.stages, sm: "stages",
+    c: r.on ? "yel" : "off", cls: r.on ? "" : "skip"})).join("");
+  const mine = S.poll.kind === "ex";
+  const lv = d.leaves || {};
+  goBtn("run", "Start Ex farm", `data-k="ex" ${d.ticked ? "" : "disabled"}`);
+  return `<main><section class="tower"><div class="th">Chapters, newest first<span>click to tick</span></div><div class="scroll">${tower || '<div class="empty">genesis_extra.json not found</div>'}</div>` +
+    `<div class="tbtn"><button class="btn" data-act="extick" data-k="*" ${busy() ? "disabled" : ""}>Tick all</button></div></section>` +
+    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge">EX GENESIS</span>'}Extra stages · 1 skip ticket each a day</div><h1>Ex Genesis</h1>` +
+    `<div class="clock"><b>${d.stages}</b><span>${d.ticked ? `stages in ${d.ticked} ticked chapter${d.ticked === 1 ? "" : "s"}<br>${d.stages} skip tickets a day` : "no chapter ticked yet<br>tick the chapters on the left"}</span></div></div>` +
+    haul() + `<div class="ctl"><span>Leaves: ×${lv.per || 7} a refill${lv.most ? ", at most " + lv.most + " a session" : ""} (the Leaves page)</span><span class="sp"></span></div><div class="grow"></div></section>${msgs(d.messages)}</main>`;
 };
 
 /* Daily */
@@ -223,7 +273,7 @@ R.daily = d => {
     `<div class="gauges"><div class="g"><b>${d.ticked}</b><span>Stages ticked</span></div><div class="g"><b>${d.runs}</b><span>Runs a day</span></div><div class="g"><b>${d.ap}</b><span>AP a day</span></div><div class="g"><b>${d.leaves ? "Yes" : "No"}</b><span>Leaves when AP runs out</span></div></div>` +
     `<section class="panel grow"><div class="th">Party for each ticked stage<span>Keep current: the game's own pick</span></div><div class="scroll"><table class="tbl"><thead><tr><th class="l">Stage</th><th>AP</th><th>Today</th><th class="l">Party</th></tr></thead><tbody>${table}</tbody></table></div></section>` +
     `<div class="ctl">${tg("dopt", d.leaves, "Use leaves", 'data-k="leaves"')}${tg("dopt", d.restore, "Put my party back", 'data-k="restore"')}${tg("dopt", d.home, "Home after", 'data-k="home"')}<span class="sp"></span>` +
-    `${qBtn('<button class="btn" data-act="qadd" data-k="daily">Add to queue</button>')}${goBtn("run", "Run now", 'data-k="daily"')}</div></section>${msgs(d.messages)}</main>`;
+    `${qBtn('<button class="btn" data-act="qadd" data-k="daily">Add to queue</button>')}${goBtn("run", "Run Daily", 'data-k="daily"')}</div></section>${msgs(d.messages)}</main>`;
 };
 
 /* Shops */
@@ -312,7 +362,10 @@ R.settings = d => `<main><section class="tower"><div class="th">About<span>versi
   `<div class="fr"><div><b>Check for updates</b><small>when TACMonkey starts</small></div><span style="display:flex;gap:10px;align-items:center;flex:none"><button class="btn sm" data-act="updcheck">Check now</button>${tg("set", d.check_updates, "", 'data-k="check_updates"')}</span></div>` +
   `<div class="fr"><div><b>The old window (1.9)</b><small>everything the old way, Customize included; this window closes</small></div><button class="btn sm" data-act="classic">Open the old window</button></div>` +
   `<div class="fr"><div><b>Start in the old window</b><small>TACMonkey opens the 1.9 window until you turn this off</small></div>${tg("set", d.classic_window, "", 'data-k="classic_window"')}</div></div>` +
-  `<div class="grow"></div></section><section class="rc"><h2>Keys</h2><div class="msg"><time>F8</time><span>Pause or go on, from any window</span></div><div class="msg"><time>F9</time><span>Stop, from any window</span></div></section></main>`;
+  `<div class="fr"><div><b>Pause key</b><small>pause or continue a farm, from any window</small></div>${keySel("key_pause", d.keys[0], d.key_names)}</div>` +
+  `<div class="fr"><div><b>Stop key</b><small>stop a farm, from any window</small></div>${keySel("key_stop", d.keys[1], d.key_names)}</div>` +
+  `<div class="grow"></div></section><section class="rc"><h2>Keys</h2><div class="msg"><time>${esc(d.keys[0])}</time><span>Pause or continue, from any window</span></div><div class="msg"><time>${esc(d.keys[1])}</time><span>Stop, from any window</span></div></section></main>`;
+const keySel = (k, v, names) => `<select class="inp" data-in="${k}" aria-label="${k === "key_pause" ? "Pause key" : "Stop key"}">${names.map(n => `<option ${n === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
 
 /* ---------- updates and the old window ---------- */
 async function updateClick() {
@@ -365,6 +418,13 @@ document.addEventListener("click", async e => {
     case "classic": if (!await call("open_classic")) toast("Stop the farm first"); return;
     case "qadd": await call("queue_add", k); return toast("On the queue (Today)");
     case "run": if (await call("run", k)) toast("Started"); else toast("Something is running already"); return poll();
+    case "extick": { if (busy()) return; const r = k === "*" ? null : d.rows.find(r => r.key === k); S.data.ex = await call("ex_tick", k, r ? !r.on : true); return draw(); }
+    case "fold": S.boxOpen.has(k) ? S.boxOpen.delete(k) : S.boxOpen.add(k); return draw();
+    case "checkbtn": if (await call("check_buttons")) toast("Checking the buttons on the game's screen…"); else toast("Stop the farm first"); return;
+    case "gstep": { const g = d.goals.find(g => String(g.id) === k); if (!g) return;
+      const v = Math.max(0, (g.count || 0) + +a.dataset.d * 10); S.data.scripts = await call("goal_count", g.id, v); return draw(); }
+    case "grm": { const g = d.goals.find(g => String(g.id) === k);
+      if (g && confirm(`Remove the item goal ${g.name || "(a picture)"} from ${d.cur}?`)) { S.data.scripts = await call("goal_remove", g.id); draw(); } return; }
     case "dtick": { const r = d.rows.find(r => r.key === k); S.data.daily = await call("daily_tick", k, !r.on); return draw(); }
     case "dopt": { const cur = a.querySelector(".tg").getAttribute("aria-checked") === "true"; S.data.daily = await call("daily_opt", k, !cur); return draw(); }
     case "shop": return load("shops", k);
@@ -381,6 +441,8 @@ document.addEventListener("change", async e => {
   if (k === "dparty") { S.data.daily = await call("daily_party", el.dataset.k, el.value); return draw(); }
   if (k === "vcrparty") { await call("set", "vcr_party", el.value); return load(); }
   if (k === "runs") { const v = parseInt(el.value) || 0; S.data.scripts.runs = await call("set_runs", v); return draw(); }
+  if (k === "goal") { const g = S.data.scripts.goals.find(g => String(g.id) === el.dataset.k); if (g) { S.data.scripts = await call("goal_count", g.id, parseInt(el.value) || 0); draw(); } return; }
+  if (k === "key_pause" || k === "key_stop") { S.data.settings = await call("set", k, el.value); S.poll.keys = S.data.settings.keys; return draw(); }
   if (["leaf_per", "leaf_most", "leaf_floor", "threshold"].includes(k)) { S.data[S.page] = await call("set", k, el.value.trim()); return draw(); }
 });
 document.addEventListener("input", e => {
@@ -420,9 +482,10 @@ async function openLog() {
   $("#drawer").classList.add("open");
   const p = $("#logtext"); p.scrollTop = p.scrollHeight;
 }
+const atEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
 
 /* ---------- poll ---------- */
-const REDRAW = new Set(["start", "done", "task", "state", "goal", "shop", "box"]);
+const REDRAW = new Set(["start", "done", "task", "state", "goal", "shop", "box", "daily", "checked"]);
 async function poll() {
   const p = await call("poll", S.seq);
   if (!p) return;
@@ -434,8 +497,17 @@ async function poll() {
   for (const ev of p.events) {
     if (REDRAW.has(ev.kind)) redraw = true;
     if (ev.kind === "log") {
-      if (box) { box.querySelector(".empty")?.remove(); box.insertAdjacentHTML("afterbegin", `<div class="msg new ${ev.tag || ""}"><time>${hm(ev.t)}</time><span>${esc(bare(ev.text))}</span></div>`); }
-      if ($("#drawer").classList.contains("open")) { const pre = $("#logtext"); pre.insertAdjacentHTML("beforeend", `\n<span class="${ev.tag || ""}">${hm(ev.t)} ${esc(ev.text)}</span>`); pre.scrollTop = pre.scrollHeight; }
+      if (box) {   // newest on top; someone reading further down keeps their place
+        box.querySelector(".empty")?.remove();
+        const top = box.scrollTop;
+        box.insertAdjacentHTML("afterbegin", `<div class="msg new ${ev.tag || ""}"><time>${hm(ev.t)}</time><span>${esc(bare(ev.text))}</span></div>`);
+        if (top > 4) box.scrollTop = top + box.firstElementChild.offsetHeight;
+      }
+      if ($("#drawer").classList.contains("open")) {   // follows the end only when you're at the end
+        const pre = $("#logtext"), end = atEnd(pre);
+        pre.insertAdjacentHTML("beforeend", `\n<span class="${ev.tag || ""}">${hm(ev.t)} ${esc(ev.text)}</span>`);
+        if (end) pre.scrollTop = pre.scrollHeight;
+      }
     }
     if (ev.kind === "done") toast(ev.name + ": " + ev.reason);
   }
@@ -445,6 +517,7 @@ async function poll() {
     const tk = p.task && document.querySelector(`.row.run .tm .stack`);
     if (tk && tk.firstChild && tk.firstChild.nodeType === 3) tk.firstChild.textContent = clock(p.task.elapsed);
     const rn = $("#runs"); if (rn) rn.textContent = p.runs;
+    const hl = $("#haul"); if (hl) hl.outerHTML = haul();
     paintTop();
   }
 }

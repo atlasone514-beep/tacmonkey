@@ -77,7 +77,7 @@ from app_config import (
     is_hire, log_error)
 from gamewin import (
     FROZEN_AFTER, GAME_PICTURE_FOR, NO_PICTURE, STALE_BACKOFF_MAX, STALE_CHECK, STALE_DIFF,
-    STALE_STUCK, STILL, USE_MOD, VK_F8, VK_F9, ap_window_open, capture, find_window,
+    STALE_STUCK, STILL, USE_MOD, ap_window_open, capture, find_window,
     frame_change, game_frame, key_down, mod_can_shot, mod_mismatch, mod_status,
     press_known_popup, stuck_popup, tap, window_state)
 from script_store import (
@@ -278,7 +278,8 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     game_picture_until = stale_checked = 0.0      # using the game's own picture until then
     stale_wait = STALE_CHECK                      # gap between stale checks (grows while fine)
     still_frame, still_since, frozen_said = None, time.time(), False   # frozen-picture watch
-    log("F8 = pause/resume, F9 = stop (from any window). Keep the game open and uncovered.")
+    kp, ks = gamewin.hotkey_names()
+    log(f"{kp} = pause/resume, {ks} = stop (from any window). Keep the game open and uncovered.")
     flow = FlowRecorder(script)  # learns the arrows the customizer draws
     last_click, runs, f8_prev = {}, 0, False
     went_back = False  # tapped "back" for a finished act, no new quest found since
@@ -295,10 +296,11 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             on_status(state, runs, last)
 
     while not stop.is_set():
-        if key_down(VK_F9):
-            reason = "Stopped (F9)."
+        vk_pause, vk_stop = gamewin.hotkeys()
+        if key_down(vk_stop):
+            reason = f"Stopped ({gamewin.hotkey_names()[1]})."
             break
-        f8 = key_down(VK_F8)
+        f8 = key_down(vk_pause)
         if f8 and not f8_prev:
             if pause.is_set():
                 pause.clear()
@@ -372,7 +374,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 gamewin.server_retry_reset()
                 pause.set()
                 say(f"{gamewin.SERVER_ERROR}: Retry didn't help {gamewin.SERVER_RETRIES} times - "
-                    "PAUSED. Check the game's connection, then press Resume (F8)")
+                    "PAUSED. Check the game's connection, then press Resume")
                 notify.notify("TACMonkey paused", "The game couldn't reach the server")
                 continue
             if popup and popup[0] == gamewin.SERVER_ERROR:

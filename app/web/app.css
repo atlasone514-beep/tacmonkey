@@ -21,6 +21,7 @@ button:disabled{cursor:default;opacity:.45}
 .brand img{width:26px;height:26px;border-radius:4px;object-fit:cover}
 nav{display:flex;gap:2px;min-width:0;flex:0 1 auto;overflow-x:auto;scrollbar-width:none}
 .top>.btn{flex:none}
+.top>#go{max-width:260px;overflow:hidden;text-overflow:ellipsis;display:inline-block;line-height:29px}
 nav button{background:none;border:0;padding:4px 10px;border-radius:3px;font-weight:600;color:var(--mut);white-space:nowrap}
 nav button:hover{color:var(--fg)}
 nav button[aria-current="page"]{background:var(--fg);color:#000;font-weight:700}
@@ -82,15 +83,15 @@ main{display:grid;grid-template-columns:320px minmax(0,1fr) 270px;gap:12px;paddi
 .badge.live{background:var(--redbg);color:#fff}
 .badge.paused{background:var(--yel);color:#000}
 .badge.stopped{background:var(--fg);color:#000}
-.hero h1{font-size:42px;font-weight:900;font-style:italic;line-height:1.08;letter-spacing:-.01em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:4px}
+.hero h1{font-size:42px;font-weight:900;font-style:italic;line-height:1.08;letter-spacing:-.01em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.2em}
 .clock{display:flex;align-items:baseline;gap:18px;margin-top:6px}
-.clock b{font-size:52px;font-weight:900;line-height:1;color:var(--yel);white-space:nowrap}
+.clock b{font-size:52px;font-weight:900;line-height:1;color:var(--yel);white-space:nowrap;padding-right:.1em}
 .clock span{font-size:15px;color:var(--sub);line-height:1.35;min-width:0}
 
 /* gauges, sectors */
 .gauges{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:none}
 .g{background:var(--p1);border-radius:6px;padding:9px 12px;min-width:0}
-.g b{font-size:21px;font-weight:900;font-style:italic;line-height:1.15;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.g b{font-size:21px;font-weight:900;font-style:italic;line-height:1.15;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.2em}
 .g b img{width:24px;height:24px;object-fit:contain;vertical-align:-5px;margin-right:6px;border-radius:3px}
 .g span{display:block;font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .g select{margin-top:2px}
@@ -114,6 +115,33 @@ main{display:grid;grid-template-columns:320px minmax(0,1fr) 270px;gap:12px;paddi
 .msg.new{animation:in .5s ease-out}
 @keyframes in{from{background:var(--p3)}to{background:transparent}}
 .empty{padding:12px;font-size:13px;color:var(--mut)}
+#msgs{overflow-anchor:none}
+
+/* this run's shards (Box events, Ex) */
+.haul{background:var(--p1);border-radius:6px;overflow:hidden;flex:none}
+.shs{display:flex;flex-wrap:wrap;gap:4px;padding:8px 10px;max-height:116px;overflow:auto;scrollbar-width:thin}
+.shs .empty{padding:2px}
+.sh{display:inline-flex;gap:6px;align-items:baseline;background:var(--p2);border-radius:3px;padding:2px 8px;font-size:13px;font-weight:600}
+.sh b{color:var(--yel);font-weight:700}
+
+/* box events: an event's other units, folded */
+.fold{grid-column:1/-1;background:none;border:0;text-align:left;color:var(--mut);font-size:13px;font-weight:700;padding:2px 4px 6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fold span{font-weight:600}
+.fold:hover{color:var(--fg)}
+
+/* item goals on Scripts */
+.goals{flex:none;max-height:236px}
+.gl{display:grid;grid-template-columns:28px minmax(0,1fr) auto 28px;gap:10px;align-items:center;padding:6px 10px 6px 12px;border-top:1px solid var(--line)}
+.gl:first-child{border-top:0}
+.gp img{width:28px;height:28px;object-fit:contain;border-radius:3px;display:block}
+.gn b{display:block;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gn small{display:block;font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gn small.done{color:var(--grn)}
+.gn .fuel{margin-top:4px;height:4px}
+.gs{display:inline-flex;gap:8px;align-items:center;font-size:13px;color:var(--mut)}
+.gs .step input{width:72px;font-size:14px}
+.x{background:var(--p2);border:0;border-radius:3px;width:28px;height:28px;font-weight:700;color:var(--mut)}
+.x:hover:not(:disabled){color:var(--fg);background:var(--p3)}
 
 /* foot */
 .foot{display:flex;align-items:center;gap:22px;height:30px;padding:0 14px;background:var(--p1);font-size:12.5px;color:var(--mut);border-top:1px solid var(--line);white-space:nowrap;overflow:hidden}
@@ -153,8 +181,8 @@ select.inp option{background:var(--p2);color:var(--fg)}
 .bt .pic img{max-height:40px;max-width:86%;border-radius:3px}
 .bt .pic svg{width:24px;height:24px;fill:none;stroke:var(--mut);stroke-width:2}
 .bt .c{padding:6px 10px 8px}
-.bt b{font-weight:900;font-style:italic;font-size:16px;display:flex;gap:8px;align-items:baseline;white-space:nowrap;overflow:hidden}
-.bt b em{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis}
+.bt b{font-weight:900;font-style:italic;font-size:15px;padding-right:.2em;display:flex;gap:8px;align-items:baseline;white-space:nowrap;overflow:hidden}
+.bt b em{color:var(--mut);font-size:13px;overflow:hidden;text-overflow:ellipsis;min-width:0;padding-right:.25em}
 .bt small{display:block;font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* unit tiles */

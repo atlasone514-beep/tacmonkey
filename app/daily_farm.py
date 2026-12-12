@@ -367,7 +367,11 @@ class DailyFarm(VcrFarm):
                 self.first_party = self.party_now()
             if not self.parties:
                 self.read_parties()
-        self.play(name, left, spec.get("party"))
+        self.live_count = (spec["key"], used, limit) if limit else None   # play() counts up
+        try:
+            self.play(name, left, spec.get("party"))
+        finally:
+            self.live_count = None
         if limit:
             self.counts[spec["key"]] = (limit, limit)
             self.on_counts(dict(self.counts))
@@ -413,6 +417,11 @@ class DailyFarm(VcrFarm):
                     done += 1
                     self.done_runs += 1
                     self.log(f"  {name}: run {done} of {runs} done")
+                    live = getattr(self, "live_count", None)
+                    if live:   # the page's count goes up with each run, not at the stage's end
+                        key, used, limit = live
+                        self.counts[key] = (min(used + done, limit), limit)
+                        self.on_counts(dict(self.counts))
                 if done < runs:
                     self.wait_if_paused()
                     self.press_end(els, RETRY_END, "Try Again!")
