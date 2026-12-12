@@ -145,6 +145,8 @@ class BoxTab:
                    self.save_settings, key="box.play").pack(side="left")
         self.label(prow, "current party · a lost battle stops the farm", size=8, color=MUTED,
                    key="box.play_note2").pack(side="left", padx=(6, 0))
+        self.check(prow, "Main event only", self.box_main_only, self.save_settings,
+                   key="box.main_only").pack(side="right")
         self.box_star_note = self.label(card, "* all its stages are shared, so it keeps them",
                                         size=8, color=MUTED, key="box.star_note2")   # its own line, under the row
         self.box_body = tk.Frame(card, bg=PANEL)
@@ -516,7 +518,9 @@ class BoxTab:
         order: e.g. every Boss Battle Quest event, then every Event Archives one, then Genesis."""
         jobs = []
         for eid, ev in self.box_events_in_order():
-            here = [u for u in picks if any(q["event"] == eid for q in self.box_quests(u))]
+            mains = box_farm.main_events(self.live) if self.box_main_only.get() else {}
+            here = [u for u in picks if any(q["event"] == eid for q in self.box_quests(u))
+                    and not box_farm.off_main(self.live, eid, u, mains)]
             if here:
                 jobs.append(("box", eid, here))
         if gpicks:

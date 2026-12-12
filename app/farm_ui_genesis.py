@@ -24,6 +24,7 @@ class GenesisPage:
         self.genesis_keys_prev = (False, False)   # F8, F9 last poll
         self.genesis_solo = tk.BooleanVar(value=False)
         self.box_solo = tk.BooleanVar(value=False)   # Box events: Solo stages only, every event
+        self.box_main_only = tk.BooleanVar(value=False)   # units in several events: their main event only
         self.box_play = tk.BooleanVar(value=False)   # Box events: play the stages on auto, no skip
         self.box_solo_events = set()   # ... or just these events (each event's own tick)
         self.box_solo_vars = {}
