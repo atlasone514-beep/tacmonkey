@@ -143,9 +143,8 @@ class BoxTab:
         prow.pack(fill="x", pady=(4, 0))
         self.check(prow, "Play stages on auto (no skip tickets)", self.box_play,
                    self.save_settings, key="box.play").pack(side="left")
-        self.label(prow, "the party the game has · attempts left today · a lost battle stops "
-                   "the farm", size=8, color=MUTED, key="box.play_note").pack(side="left",
-                                                                         padx=(6, 0))
+        self.label(prow, "current party · a lost battle stops the farm", size=8, color=MUTED,
+                   key="box.play_note2").pack(side="left", padx=(6, 0))
         self.box_star_note = self.label(card, "* all its stages are shared, so it keeps them",
                                         size=8, color=MUTED, key="box.star_note2")   # its own line, under the row
         self.box_body = tk.Frame(card, bg=PANEL)
