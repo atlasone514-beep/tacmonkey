@@ -480,6 +480,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.pause_btn = self.button(controls, "Pause  (F8)", FIELD, self.pause_any,
                                      key="ctl.pause")
         self.stop_btn = self.button(controls, "Stop  (F9)", FIELD, self.stop_any, key="ctl.stop")
+        self.stop_btn.config(text=f"Stop  ({gamewin.hotkey_names()[1]})")
         for b in (self.pause_btn, self.stop_btn):   # quiet grey buttons, like Claude's
             b.config(fg=FG, activeforeground=FG, activebackground=GREY, disabledforeground=GREY)
         self.start_btn.grid(row=0, column=0, sticky="ew")
@@ -670,9 +671,33 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.check(row, "Check for updates when TACMonkey starts", self.check_updates,
                    self.save_settings).pack(side="left")
         self.small_button(row, "Check now", self.check_for_updates).pack(side="right")
+        # the keys that pause / stop from any window (gamewin.hotkeys)
+        self.key_pause, self.key_stop = tk.StringVar(value="F8"), tk.StringVar(value="F9")
+        row = tk.Frame(card, bg=PANEL)
+        row.pack(fill="x", pady=(6, 0))
+        for text, var in (("Pause key", self.key_pause), ("Stop key", self.key_stop)):
+            self.label(row, text, size=10).pack(side="left", padx=(0, 6))
+            menu = tk.OptionMenu(row, var, *gamewin.HOTKEYS, command=lambda _v: self.keys_changed())
+            self.style_menu(menu)
+            menu.config(width=9)
+            menu.pack(side="left", padx=(0, 16))
         self.section(card, "About")
         self.label(card, f"TACMonkey {app_config.VERSION} · mod TAC Auto Tap {app_config.MOD_VERSION}",
                    size=9, color=MUTED, anchor="w").pack(anchor="w")
+
+    def keys_changed(self):
+        """Pause and stop can't be the same key: picking one's key for the other swaps them."""
+        was = getattr(self, "keys_prev", ("F8", "F9"))
+        p, q = self.key_pause.get(), self.key_stop.get()
+        if p == q:
+            if p != was[0]:
+                self.key_stop.set(was[0])
+            else:
+                self.key_pause.set(was[1])
+        self.keys_prev = (self.key_pause.get(), self.key_stop.get())
+        self.save_settings()
+        self.stop_btn.config(text=f"Stop  ({self.key_stop.get()})")
+        self.update_buttons()
 
     # ---------- shared Start / Pause / Stop ----------
     def start_any(self):
@@ -748,8 +773,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.enable(self.pause_btn, busy)
         self.enable(self.stop_btn, busy)
         paused = (run and self.state == "Paused") or (grun and self.genesis_pause.is_set())
-        self.pause_btn.config(text=t("ctl.resume", "Resume  (F8)") if paused
-                              else t("ctl.pause", "Pause  (F8)"))
+        kp = gamewin.hotkey_names()[0]
+        self.pause_btn.config(text=f"Continue  ({kp})" if paused else f"Pause  ({kp})")
         for w in (self.max_spin, self.thr_spin, self.act_check, self.script_menu):
             w.config(state="disabled" if run else "normal")
         self.goal_states(run)   # the goals are read at Start
@@ -952,6 +977,9 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.import_asked = s.get("import_asked", False)
         self.tidy_asked = s.get("tidy_asked", False)
         self.check_updates.set(s.get("check_updates", True))
+        self.key_pause.set(s.get("key_pause") if s.get("key_pause") in gamewin.HOTKEYS else "F8")
+        self.key_stop.set(s.get("key_stop") if s.get("key_stop") in gamewin.HOTKEYS else "F9")
+        self.keys_prev = (self.key_pause.get(), self.key_stop.get())
         self.notify_done.set(s.get("notify_done", True))
         self.finish_home.set(s.get("finish_home", True))
         self.archive_unlock.set(s.get("archive_unlock", True))
@@ -1030,6 +1058,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                             "import_asked": self.import_asked,
                                             "tidy_asked": self.tidy_asked,
                                             "check_updates": self.check_updates.get(),
+                                            "key_pause": self.key_pause.get(),
+                                            "key_stop": self.key_stop.get(),
                                             "notify_done": self.notify_done.get(),
                                             "finish_home": self.finish_home.get(),
                                             "archive_unlock": self.archive_unlock.get(),
@@ -1154,7 +1184,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 if not self.genesis_running():
                     pass
                 elif msg[1] == "Paused":
-                    self.set_state("Paused", f"{self.genesis_name} paused - press Resume or F8")
+                    self.set_state("Paused", f"{self.genesis_name} paused - press Continue or {gamewin.hotkey_names()[0]}")
                 elif msg[1] == "Running":
                     self.set_state(self.genesis_name, "Resumed")
                 else:
@@ -1173,7 +1203,8 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                 self.update_buttons()
                 self.job_done(msg[1])
         if self.genesis_running():   # F8 pause / resume and F9 stop work for the Genesis farm too
-            keys = (gamewin.key_down(gamewin.VK_F8), gamewin.key_down(gamewin.VK_F9))
+            vk = gamewin.hotkeys()
+            keys = (gamewin.key_down(vk[0]), gamewin.key_down(vk[1]))
             if keys[0] and not self.genesis_keys_prev[0]:
                 self.genesis_toggle_pause()
             if keys[1] and not self.genesis_keys_prev[1]:

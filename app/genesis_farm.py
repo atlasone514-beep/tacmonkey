@@ -658,6 +658,11 @@ class GenesisFarm(ModClient):
                     # its OK takes (one the game ignores while it animates leaves it up)
                     if not counted:
                         shards = self.reward_shards(els)
+                        # the drops are read at a spot on the screen: a popup that opened on
+                        # top just then (the Peddler Shop) is read instead, with no shards in
+                        # it. Close it and read the rewards again.
+                        if not shards and self.dismiss_popup():
+                            continue
                         if shards is not None:
                             for unit, n in shards:
                                 got[unit] = got.get(unit, 0) + n

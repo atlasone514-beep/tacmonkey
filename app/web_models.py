@@ -4,6 +4,7 @@ WebView pages (app/web) and api.py work from the same data and files as the Tk w
 ui_settings.json keeps the same keys, so either window can be opened on the same folder.
 """
 import json
+import re
 
 import app_config
 import box_farm
@@ -68,6 +69,16 @@ class Box:
         except (OSError, ValueError):
             self.gdata = {}
         self.gowners = genesis_farm.shared_owners(self.gdata) if self.gdata else {}
+        codes = live_data.portrait_codes()   # Genesis units: the portrait from the shard's id
+        self.gpics = {u: live_data.guess_portrait(d.get("item", ""), codes)
+                      for u, d in self.gdata.items()}
+        try:
+            ex = json.loads(app_config.RES_DIR.joinpath("genesis_extra.json")
+                            .read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            ex = {}
+        self.exdata = dict(sorted(((k, v) for k, v in ex.items() if k.startswith("ch")),
+                                  key=lambda kv: -int(kv[0][2:])))   # newest chapter first
 
     # ticks
     def picks(self, mode="box"):
@@ -127,6 +138,30 @@ class Box:
                                      else live_data.event_kind(self.live["events"][j[1]]))
         return sorted(jobs, key=rank)
 
+    # Ex Genesis: one pick per chapter, skip-ticketing its Extra stages
+    def ex_picks(self):
+        return [k for k in self.s.get("ex_units") or [] if k in self.exdata]
+
+    def set_ex(self, key, on):
+        if key == "*":   # all, or none when all are ticked already
+            cur = [] if len(self.ex_picks()) == len(self.exdata) else list(self.exdata)
+        else:
+            cur = [k for k in self.ex_picks() if k != key] + ([key] if on else [])
+        self.s["ex_units"] = [k for k in self.exdata if k in cur]
+        self.s.save()
+
+    def ex_view(self):
+        picks = set(self.ex_picks())
+        rows = []
+        for k, d in self.exdata.items():
+            ch = int(k[2:])
+            units = sorted({u for u, g in self.gdata.items()
+                            for st in g["stages"] if st["chapter"] == ch}, key=str.lower)
+            rows.append({"key": k, "title": chapter_title(d.get("name", k)), "units": units,
+                         "stages": len(d.get("stages") or []), "on": k in picks})
+        on = [r for r in rows if r["on"]]
+        return {"rows": rows, "ticked": len(on), "stages": sum(r["stages"] for r in on)}
+
     def view(self):
         """What the Box events page shows: groups in the clearing order, each with its rows
         (quest counts left today) and the unit tiles."""
@@ -138,8 +173,7 @@ class Box:
                 if not self.gdata:
                     continue
                 rows = []
-                for u in sorted(self.gdata, key=lambda u: (-max(s["chapter"] for s in
-                                                                 self.gdata[u]["stages"]), u)):
+                for u in sorted(self.gdata, key=str.lower):   # A to Z, as the 1.9 window
                     sts = genesis_farm.unit_stages(self.gdata, u, gpicks,
                                                    self.s.flag("genesis_solo"), self.gowners)
                     left = sum(1 for st in sts
@@ -149,13 +183,13 @@ class Box:
                     rows.append({"mode": "hard", "unit": u, "title": u, "on": on,
                                  "sub": "Hard " + ", ".join(st["stage"] for st in sts[:2])
                                  + (" …" if len(sts) > 2 else ""),
-                                 "left": left, "of": len(sts), "pic": None})
+                                 "left": left, "of": len(sts), "pic": self.gpics.get(u)})
                 groups.append({"kind": kind, "name": "Genesis (Hard)", "rows": rows})
                 continue
             for eid, ev in self.events_in_order():
                 if live_data.event_kind(ev) != kind:
                     continue
-                rows = []
+                rows, mains = [], set(live_data.main_units(ev))
                 for u, qs in self.units.items():
                     mine = [q for q in self.unit_quests(u) if q["event"] == eid]
                     if not mine:
@@ -166,7 +200,7 @@ class Box:
                     total_left += left if on else 0
                     rows.append({"mode": "box", "unit": u, "title": ev.get("name") or eid,
                                  "on": on, "left": left, "of": len(mine),
-                                 "sub": "Main unit" if u in live_data.main_units(ev) else "",
+                                 "sub": "Main unit" if u in mains else "", "main": u in mains,
                                  "pic": self.pics.get(u)})
                 if rows:
                     left, total = box_farm.left_today(self.live, c, eid)
@@ -179,6 +213,18 @@ class Box:
                 "archive_unlock": self.s.flag("archive_unlock", True),
                 "reset": fmt_wait(box_farm.until_reset()),
                 "events": len(self.live.get("events", {}))}
+
+
+def chapter_title(name):
+    """'Chapter 8, Part 2: Pride Illuminates the World' from the game's chapter name (as the 1.9
+    window's Ex list)."""
+    head = re.match(r"\s*(Final Chapter|Chapter\s*\d+)", name)
+    title = re.search(r'"([^"]+)"', name)
+    part = re.search(r"\((?:Part\s*)?(One|Two|Three|\d)\)", name)
+    num = {"One": "1", "Two": "2", "Three": "3"}.get(part.group(1), part.group(1)) if part else None
+    h = head.group(1) if head else ""
+    t = title.group(1) if title else re.sub(r"\(.*?\)", "", name[len(h):]).strip(' :"')
+    return (f"{h}, Part {num}: {t}" if num else f"{h}: {t}") if h else name
 
 
 # ---------- Daily ----------

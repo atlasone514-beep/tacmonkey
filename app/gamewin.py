@@ -9,10 +9,42 @@ import threading
 import time
 from ctypes import wintypes
 
+import app_config
 from app_config import MOD_VERSION, WINDOW_TITLE, cv2, np
 
 
 VK_F8, VK_F9 = 0x77, 0x78
+# The keys that pause / stop a farm from any window: Settings in either window picks them
+# (ui_settings.json "key_pause" / "key_stop", by these names). F8 / F9 when not set.
+HOTKEYS = {**{f"F{n}": 0x6F + n for n in range(1, 13)}, "Pause": 0x13, "Scroll Lock": 0x91,
+           "Insert": 0x2D, "Home": 0x24, "End": 0x23, "Page Up": 0x21, "Page Down": 0x22}
+_hot = {"at": None, "keys": ("F8", "F9")}
+
+
+def hotkey_names():
+    """(pause key, stop key) names as set in Settings, re-read when the settings file changes."""
+    path = app_config.APP_DIR / "ui_settings.json"
+    try:
+        at = path.stat().st_mtime
+    except OSError:
+        at = None
+    if at != _hot["at"]:
+        _hot["at"] = at
+        try:
+            s = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            s = {}
+        p, q = (s.get("key_pause"), s.get("key_stop")) if isinstance(s, dict) else (None, None)
+        p = p if p in HOTKEYS else "F8"
+        q = q if q in HOTKEYS and q != p else ("F9" if p != "F9" else "F10")
+        _hot["keys"] = (p, q)
+    return _hot["keys"]
+
+
+def hotkeys():
+    """(pause key code, stop key code)."""
+    p, q = hotkey_names()
+    return HOTKEYS[p], HOTKEYS[q]
 user32, gdi32 = ctypes.windll.user32, ctypes.windll.gdi32
 user32.SetProcessDPIAware()
 user32.WindowFromPoint.argtypes = [wintypes.POINT]

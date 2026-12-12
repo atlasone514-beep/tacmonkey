@@ -43,7 +43,7 @@ POPUPS = [("Peddler Shop", "View Later"), ("Vision Clear Reward", "OK"),
 
 
 def now_hm(ts=None):
-    return time.strftime("%H:%M", time.localtime(ts or time.time()))
+    return time.strftime("%H:%M:%S", time.localtime(ts or time.time()))
 
 
 def tag_of(text):
@@ -167,7 +167,8 @@ class Runner:
             return
         prev = (True, True)   # a key held at Start doesn't count
         while worker.is_alive():
-            keys = (gamewin.key_down(gamewin.VK_F8), gamewin.key_down(gamewin.VK_F9))
+            vk = gamewin.hotkeys()
+            keys = (gamewin.key_down(vk[0]), gamewin.key_down(vk[1]))
             if keys[0] and not prev[0]:
                 self.toggle_pause()
             if keys[1] and not prev[1]:
@@ -180,17 +181,17 @@ class Runner:
             return
         if self.pause.is_set():
             self.pause.clear()
-            self.log(f"{time.strftime('%H:%M:%S')} RESUMED", "info")
+            self.log("Continued", "info")
         else:
             self.pause.set()
-            self.log(f"{time.strftime('%H:%M:%S')} PAUSED", "warn")
+            self.log("Paused", "warn")
         self.put("state", state=self.state())
 
     def halt(self):
         if self.busy() and not self.stop.is_set():
             self.stop.set()
             self.pause.clear()
-            self.log(f"{time.strftime('%H:%M:%S')} Stop pressed (F9)", "bad")
+            self.log("Stop pressed", "bad")
             self.put("state", state=self.state())
 
 
@@ -276,7 +277,15 @@ class Api:
                 "status": r.status, "runs": r.runs,
                 "elapsed": int(time.time() - r.started) if r.busy() and r.started else 0,
                 "queue": self._q_running, "foot": self._foot(), "task": self._task_now(),
-                "update": self._update}
+                "update": self._update, "keys": self._keys()}
+
+    @staticmethod
+    def _keys():
+        try:
+            import gamewin
+            return list(gamewin.hotkey_names())
+        except Exception:
+            return ["F8", "F9"]
 
     # ----- updates and the old window -----
     def _startup_checks(self):
@@ -706,7 +715,8 @@ class Api:
         return daily_farm.DailyFarm(rows=rows, go_home=d.get("home", True),
                                     restore_party=d.get("restore", True),
                                     use_leaves=d.get("leaves", False),
-                                    on_counts=self._daily.set_counts,
+                                    on_counts=lambda c: (self._daily.set_counts(c),
+                                                         r.put("daily")),
                                     on_parties=self._got_parties,
                                     parties=list(self._s.get("parties") or []), **self._common(r))
 
@@ -822,6 +832,54 @@ class Api:
         return [{**{k: v for k, v in g.items() if k != "img"}, "pic": png_url(g["img"], 64)}
                 for g in view]
 
+    def goal_count(self, gid, n):
+        """An item goal's stop-at number (0 or blank: no number, it only shows what's owned)."""
+        try:
+            n = max(0, int(n or 0))
+        except (TypeError, ValueError):
+            n = 0
+        if not self._runner.busy():
+            item_goal.update_goal(self._s.get("script"), gid, count=n or None)
+        return self.scripts()
+
+    def goal_remove(self, gid):
+        if not self._runner.busy():
+            item_goal.remove_goal(self._s.get("script"), gid)
+        return self.scripts()
+
+    def check_buttons(self):
+        """Score every button picture of the script on the game's screen now, into the log
+        (the 1.9 window's Test buttons on screen)."""
+        if self._runner.busy() or getattr(self, "_checking", False):
+            return False
+        script, log = self._s.get("script"), self._runner.log
+        self._checking = True
+
+        def job():
+            import farm
+            try:
+                (w, h), scores, action = farm.check(script)
+                log(f"--- Check buttons: {script} (window {w}x{h}, threshold "
+                    f"{app_config.THRESHOLD:.2f}) ---", "muted")
+                for name, score, diff in scores:
+                    note = farm.check_note(score, diff)
+                    log(f"  {name}  {score:.2f}{'  ' + note if note else ''}",
+                        "good" if note == "<- seen" else "warn" if note else "muted")
+                log(action, "info")
+            except SystemExit as e:
+                log(str(e), "bad")
+            except Exception as e:
+                log(f"Check failed: {e!r}", "bad")
+            finally:
+                self._checking = False
+                self._runner.put("checked")
+        try:
+            app_config.THRESHOLD = min(0.99, max(0.5, float(self._s.get("threshold") or 0.85)))
+        except (TypeError, ValueError):
+            pass
+        threading.Thread(target=job, daemon=True).start()
+        return True
+
     def set_runs(self, n):
         self._s["web_runs"] = max(0, int(n or 0))
         self._s.save()
@@ -863,7 +921,8 @@ class Api:
 
     def box_pics(self):
         """{portrait code: picture} for the Box page's tiles (asked once; rows name the code)."""
-        codes = {c for c in self._box.pics.values() if c}
+        codes = {c for c in self._box.pics.values() if c} | \
+            {c for c in self._box.gpics.values() if c}
         return {c: file_url(live_data.PORTRAITS / f"{c}.png", 92) for c in codes}
 
     def box_tick(self, mode, unit, on):
@@ -884,6 +943,18 @@ class Api:
             return {"ok": True, "events": len(data.get("events", {}))}
         except Exception as e:
             return {"ok": False, "error": str(e)}
+
+    # ----- Ex Genesis -----
+    def ex_view(self):
+        v = self._box.ex_view()
+        v["messages"] = self._runner.messages()
+        v["leaves"] = leaf_settings(self._s)
+        return v
+
+    def ex_tick(self, key, on):
+        if not self._runner.busy():
+            self._box.set_ex(key, bool(on))
+        return self.ex_view()
 
     # ----- Daily -----
     def daily_view(self):
@@ -950,12 +1021,22 @@ class Api:
                 "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
                 "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
                 "classic_window": s.flag("classic_window"),
+                "keys": self._keys(), "key_names": list(self._key_names()),
                 "version": app_config.VERSION, "mod": app_config.MOD_VERSION,
                 "messages": self._runner.messages()}
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
-                "box_solo", "genesis_solo", "leaf_per", "leaf_most", "leaf_floor"}
+                "box_solo", "genesis_solo", "leaf_per", "leaf_most", "leaf_floor",
+                "key_pause", "key_stop"}
+
+    @staticmethod
+    def _key_names():
+        try:
+            import gamewin
+            return gamewin.HOTKEYS
+        except Exception:
+            return ()
 
     def set(self, key, value):
         if key not in self.SETTABLE:
@@ -969,6 +1050,13 @@ class Api:
                 value = None
             if key == "leaf_per":
                 value = value or genesis_farm.AP_PCS
+        elif key in ("key_pause", "key_stop"):
+            if value not in self._key_names():
+                return self.settings_view()
+            mine, other = (0, 1) if key == "key_pause" else (1, 0)
+            now = self._keys()
+            if now[other] == value:   # never the same key for both: they swap
+                self._s["key_stop" if other else "key_pause"] = now[mine]
         self._s[key] = value
         self._s.save()
         if key == "on_top" and self._window is not None:
