@@ -83,15 +83,18 @@ main{display:grid;grid-template-columns:320px minmax(0,1fr) 270px;gap:12px;paddi
 .badge.live{background:var(--redbg);color:#fff}
 .badge.paused{background:var(--yel);color:#000}
 .badge.stopped{background:var(--fg);color:#000}
-.hero h1{font-size:42px;font-weight:900;font-style:italic;line-height:1.08;letter-spacing:-.01em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.2em}
+.hero h1{font-size:42px;font-weight:900;font-style:italic;line-height:1.08;letter-spacing:-.01em;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:.04em .25em .22em 0;margin-bottom:-.22em}
 .clock{display:flex;align-items:baseline;gap:18px;margin-top:6px}
 .clock b{font-size:52px;font-weight:900;line-height:1;color:var(--yel);white-space:nowrap;padding-right:.1em}
 .clock span{font-size:15px;color:var(--sub);line-height:1.35;min-width:0}
+.clock .ms{display:flex;flex-direction:column;align-self:center;padding-left:18px;border-left:1px solid var(--line);flex:none}
+.clock .ms b{font-size:21px;font-style:italic;color:var(--fg);padding-right:.2em}
+.clock .ms small{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
 
 /* gauges, sectors */
 .gauges{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:none}
 .g{background:var(--p1);border-radius:6px;padding:9px 12px;min-width:0}
-.g b{font-size:21px;font-weight:900;font-style:italic;line-height:1.15;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.2em}
+.g b{font-size:21px;font-weight:900;font-style:italic;line-height:1.25;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:.2em}
 .g b img{width:24px;height:24px;object-fit:contain;vertical-align:-5px;margin-right:6px;border-radius:3px}
 .g span{display:block;font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .g select{margin-top:2px}
@@ -241,6 +244,37 @@ select.inp option{background:var(--p2);color:var(--fg)}
 .menu .mr .btn{flex:none}
 .goals .th .gb{display:flex;gap:6px;color:inherit}
 .goals .th{padding:6px 8px 6px 12px}
+
+.tbtn .btn.more{flex:none;width:38px;padding:0;font-size:18px}
+.menu button.red{color:var(--red)}
+.row .tm .x{margin-right:8px}
+
+/* "+ Add stages" picker */
+.ovl{position:absolute;inset:0;background:rgba(4,4,8,.62);display:grid;place-items:center;z-index:5}
+.pk{width:min(820px,calc(100% - 48px));height:min(540px,calc(100% - 60px));background:var(--p1);border:1.5px solid var(--edge);border-top:3px solid var(--acc);border-radius:4px;display:flex;flex-direction:column;box-shadow:0 18px 48px rgba(0,0,0,.6)}
+.pkh{display:flex;align-items:baseline;gap:12px;padding:14px 16px 10px}
+.pkh h2{font-size:19px;font-weight:900;font-style:italic;padding-right:.2em}
+.pkh span{color:var(--mut);font-size:13px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pkbody{flex:1;min-height:0;display:grid;grid-template-columns:300px minmax(0,1fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.pkl{border-right:1px solid var(--line);padding-bottom:8px}
+.pks{padding:10px 12px 4px;font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.pkb{display:flex;width:100%;align-items:center;gap:8px;background:none;border:0;text-align:left;padding:6px 12px;font-weight:600;color:var(--fg)}
+.pkb span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pkb i{font-style:normal;color:var(--mut)}
+.pkb:hover{background:var(--p2)}.pkb.on{background:var(--p3);color:var(--yel)}.pkb.dim:not(.on){color:var(--mut)}
+.pkn{padding:3px 12px;font-size:12.5px;color:var(--mut)}
+.lnk{background:none;border:0;padding:0;color:var(--yel);font-weight:700;font-size:inherit}
+.lnk:hover:not(:disabled){text-decoration:underline}.lnk:disabled{color:var(--mut)}
+.pkr{padding:12px 16px}
+.pkr h3{font-size:17px;font-weight:800}
+.pki{display:flex;justify-content:space-between;gap:12px;font-size:12.5px;color:var(--mut);margin:2px 0 10px}
+.pkst{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer;font-weight:600}
+.pkst input{accent-color:var(--grn);width:16px;height:16px}
+.pkst span{flex:1;min-width:0}
+.pkst small{color:var(--mut);font-size:12.5px;white-space:nowrap}
+.pkst.have{color:var(--mut);cursor:default}
+.pkhint{color:var(--mut);padding-top:24px;line-height:1.5}.pkhint b{color:var(--fg)}
+.pkf{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px}
 
 /* narrow window: the messages column hides (the foot line and the log drawer still have them) */
 @media (max-width:1080px){

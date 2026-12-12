@@ -35,6 +35,11 @@ DROP_TRIES = 12      # looks for the results screen's drop list, DROP_GAP s apar
 DROP_GAP = 0.5
 
 
+class Moved(Exception):
+    """After a pause the game was on a screen the play loop doesn't know (the quest was ended by
+    hand, another screen opened): the box farm opens the stage again, as Stop and Start would."""
+
+
 class BattleLost(Exception):
     """The party lost a battle played on auto: the farm stops (not a RuntimeError, so no grace
     period retries the stage)."""
@@ -132,6 +137,18 @@ class BoxPlayer(daily_farm.DailyFarm):
                          f"{self.stage_name}: the party lost the battle on auto - the box farm "
                          "stopped. Give up the battle in the game (never Continue: it costs "
                          "Gems), then change the party or play it by hand")
+
+    PLAY_SCREENS = ("team", "battle", "result", "missions", "expskip", "apwindow", "shop",
+                    "popup", "confirm")
+
+    def on_result(self, els):
+        self.count_run()
+
+    def after_pause(self):
+        # a screen between two (loading, the results still animating) gets a few seconds
+        if not self.wait_for(lambda: self.state()[0] in self.PLAY_SCREENS, 6):
+            raise Moved(f"{self.stage_name}: after the pause the game is on another screen "
+                        "- opening the stage again")
 
     def press_end(self, els, end, what):
         if end == daily_farm.RETRY_END:

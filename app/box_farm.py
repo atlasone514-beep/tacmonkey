@@ -465,6 +465,10 @@ class BoxFarm(genesis_farm.GenesisFarm):
                     try:
                         self.farm_quest(eid, q)
                         break
+                    except box_play.Moved as e:   # moved by hand while paused: from the top
+                        self.say(f"  {e}", "muted")
+                        self.here = None
+                        continue
                     except map_scan.Unavailable as e:   # waiting won't open it
                         self.here = None
                         off[eid] = str(e)
