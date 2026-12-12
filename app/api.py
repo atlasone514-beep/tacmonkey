@@ -1038,6 +1038,12 @@ class Api:
         self._box.set_pick("box" if mode == "box" else "hard", unit, bool(on))
         return self.box_view()
 
+    def box_solo(self, eid, on):
+        """Solo stages only: every event ("*") or one event's switch."""
+        if not self._runner.busy():
+            self._box.set_solo(str(eid), bool(on))
+        return self.box_view()
+
     def box_order(self, key):
         if not self._runner.busy():
             o = key.split(",") if key else []
@@ -1137,7 +1143,7 @@ class Api:
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
-                "box_solo", "genesis_solo", "box_play", "leaf_per", "leaf_most", "leaf_floor",
+                "box_solo", "genesis_solo", "box_play", "box_main_only", "leaf_per", "leaf_most", "leaf_floor",
                 "key_pause", "key_stop"}
 
     @staticmethod

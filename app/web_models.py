@@ -63,6 +63,7 @@ class Box:
         self.live = live if live is not None else live_data.load()
         self.units = live_data.units(self.live)          # {unit: [quests]}
         self.owners = box_farm.quest_owners(self.live)
+        self.mains = box_farm.main_events(self.live)
         self.pics = live_data.portraits(self.live)
         try:
             self.gdata = genesis_farm.load_data("hard")      # {unit: {"stages": [...]}}
@@ -108,6 +109,27 @@ class Box:
     def solo_now(self):
         return True if self.s.flag("box_solo") else frozenset(self.s.get("box_solo_events") or ())
 
+    def set_solo(self, eid, on):
+        """Solo stages only for every event (eid "*") or for one event (its header's switch, as
+        the 1.9 window): all events ticked one by one turns the all-events switch on."""
+        every = set(self.live.get("events", {}))
+        if eid == "*":
+            self.s["box_solo"], self.s["box_solo_events"] = bool(on), []
+        else:
+            evs = box_farm.solo_events(self.live, self.solo_now())
+            (evs.add if on else evs.discard)(eid)
+            allon = bool(every) and every <= evs
+            self.s["box_solo"] = allon
+            self.s["box_solo_events"] = [] if allon else sorted(evs)
+        self.s.save()
+
+    def main_only(self):
+        return self.s.flag("box_main_only")
+
+    def skipped(self, eid, unit):
+        """Main event only leaves this ticked unit out of this event."""
+        return self.main_only() and box_farm.off_main(self.live, eid, unit, self.mains)
+
     def order(self):
         return live_data.clear_order(self.live, self.s.get("box_order") or None)
 
@@ -128,7 +150,8 @@ class Box:
         picks, gpicks = self.picks("box"), self.picks("hard")
         jobs = []
         for eid, _ev in self.events_in_order():
-            here = [u for u in picks if any(q["event"] == eid for q in self.unit_quests(u))]
+            here = [u for u in picks if any(q["event"] == eid for q in self.unit_quests(u))
+                    and not self.skipped(eid, u)]
             if here:
                 jobs.append(("box", eid, here))
         if gpicks:
@@ -190,26 +213,32 @@ class Box:
                 if live_data.event_kind(ev) != kind:
                     continue
                 rows, mains = [], set(live_data.main_units(ev))
+                solo_here = eid in box_farm.solo_events(self.live, self.solo_now())
                 for u, qs in self.units.items():
                     mine = [q for q in self.unit_quests(u) if q["event"] == eid]
                     if not mine:
                         continue
                     left = sum(1 for q in mine if not c.finished(box_farm.quest_key(eid, q),
                                                                  q.get("max") or 1))
-                    on = u in picks
-                    total_left += left if on else 0
+                    on, skip = u in picks, self.skipped(eid, u)
+                    total_left += left if on and not skip else 0
                     rows.append({"mode": "box", "unit": u, "title": ev.get("name") or eid,
-                                 "on": on, "left": left, "of": len(mine),
-                                 "sub": "Main unit" if u in mains else "", "main": u in mains,
+                                 "on": on, "left": left, "of": len(mine), "skip": skip,
+                                 "sub": "Main unit" if u in mains else
+                                 ("main event only" if skip else ""), "main": u in mains,
                                  "pic": self.pics.get(u)})
                 if rows:
                     left, total = box_farm.left_today(self.live, c, eid)
                     groups.append({"kind": kind, "eid": eid, "name": ev.get("name") or eid,
                                    "group": KIND_NAMES[kind], "left": left, "total": total,
-                                   "rows": rows})
+                                   "solo": solo_here, "rows": rows})
         return {"groups": groups, "left": total_left, "order": self.order(),
                 "order_text": self.order_text(), "mine": bool(self.s.get("box_order")),
-                "solo": self.s.flag("box_solo"), "leaves": self.s.flag("vcr_leaves", True),
+                "solo": self.s.flag("box_solo"), "main_only": self.main_only(),
+                "multi": any(len([g for g in groups if g.get("eid") and
+                                  any(r["unit"] == u for r in g["rows"])]) > 1
+                             for u in self.mains),
+                "leaves": self.s.flag("vcr_leaves", True),
                 "play": self.s.flag("box_play"),
                 "archive_unlock": self.s.flag("archive_unlock", True),
                 "reset": fmt_wait(box_farm.until_reset()),

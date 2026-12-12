@@ -139,6 +139,23 @@ def solo_events(data, solo):
     return set(solo or ())
 
 
+def main_events(data):
+    """{unit: {event ids it's a main unit of}} over the live events."""
+    out = {}
+    for eid, ev in data.get("events", {}).items():
+        for u in live_data.main_units(ev):
+            out.setdefault(u, set()).add(eid)
+    return out
+
+
+def off_main(data, eid, unit, mains=None):
+    """True when "Main event only" leaves this unit out of event eid: it's a main unit of
+    another live event but not of this one."""
+    mains = mains if mains is not None else main_events(data)
+    home = mains.get(unit)
+    return bool(home) and eid not in home
+
+
 def unit_quests(data, unit, picks=(), solo=False, by_unit=None, owners=None):
     """A unit's quests in order. solo (Solo stages only - True, or the events it's on for, see
     solo_events): in those events leave out quests that drop another unit's shard too, unless

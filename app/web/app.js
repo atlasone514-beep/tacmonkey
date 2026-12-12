@@ -208,7 +208,7 @@ R.box = d => {
       tower += row({pos: on.length ? ++n : "–", t: "Genesis Hard", d: on.length ? on.slice(0, 4).map(r => esc(r.unit)).join(", ") + (on.length > 4 ? " …" : "") : "nothing ticked",
         tm: on.length ? (left ? left + " left" : "Done") : "–", sm: "stages", c: on.length ? (left ? "off" : "grn") : "off", cls: on.length ? "" : "skip"});
     } else {
-      const on = g.rows.filter(r => r.on), left = on.reduce((a, r) => a + r.left, 0);
+      const on = g.rows.filter(r => r.on && !r.skip), left = on.reduce((a, r) => a + r.left, 0);
       tower += row({pos: on.length ? ++n : "–", t: esc(g.name), d: (on.length ? on.map(r => esc(r.unit)).join(", ") : "no unit ticked") + " · " + g.group,
         tm: !on.length ? "–" : left ? left + " left" : "Done", sm: `${g.left} of ${g.total} today`, c: on.length && !left ? "grn" : "off", cls: on.length ? "" : "skip"});
     }
@@ -222,8 +222,8 @@ R.box = d => {
     const hidden = others.filter(r => !rows.includes(r));
     const fold = !others.length ? "" : `<button class="fold" data-act="fold" data-k="${esc(g.eid)}">` +
       (open ? "▾ Hide the other units" : `▸ ${hidden.length} other unit${hidden.length === 1 ? "" : "s"} <span>${esc(hidden.slice(0, 5).map(r => r.unit).join(", "))}${hidden.length > 5 ? " …" : ""}</span>`) + "</button>";
-    tiles += `<div class="grp"><span>${esc(g.name)}</span><span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></div>`;
-    tiles += rows.map(r => `<button class="u ${r.on ? "" : "off"}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.unit)}" data-on="${r.on}">` +
+    tiles += `<div class="grp"><span>${esc(g.name)}</span><span class="gr">${g.kind === "genesis" ? "" : tg("solo", g.solo, "Solo stages only", `data-k="${esc(g.eid)}" ${busy() ? "disabled" : ""}`)}<span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></span></div>`;
+    tiles += rows.map(r => `<button class="u ${r.on ? "" : "off"} ${r.skip ? "skip" : ""}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.unit)}" data-on="${r.on}">` +
       (r.pic && S.pics && S.pics[r.pic] ? `<img src="${S.pics[r.pic]}" alt="">` : '<span class="noimg"></span>') +
       `<b>${esc(r.unit)}</b><small class="${r.left === 0 ? "done" : ""}">${r.left === 0 ? "done for today" : r.left + " of " + r.of + " left"}${r.sub ? " · " + esc(r.sub) : ""}</small>` +
       `<span class="ck" role="checkbox" aria-checked="${r.on}"></span></button>`).join("") + (hidden.length || open ? fold : "");
@@ -235,7 +235,8 @@ R.box = d => {
     `<div class="clock"><b>${d.left}</b><span>quests and stages left today for the ticked units<br>resets in ${esc(d.reset)} (00:00 GMT)</span></div></div>` +
     haul() + `<div style="display:flex;gap:8px;align-items:center;flex:none"><input class="inp" id="search" placeholder="Search units or events" value="${esc(S.search)}" style="flex:1">` +
     `<select class="inp" data-in="order" aria-label="Clear order" ${busy() ? "disabled" : ""}>${d.orders.map(o => `<option value="${o.key}" ${(o.key === "" && !d.mine) || (d.mine && o.key === d.order.join(",")) ? "selected" : ""}>${esc(o.text)}</option>`).join("")}</select>` +
-    `${tg("set", d.solo, "Solo stages only", 'data-k="box_solo"')}</div>` +
+    `</div><div style="display:flex;gap:22px;align-items:center;flex:none;padding:0 2px">${d.multi ? tg("set", d.main_only, "Main event only", 'data-k="box_main_only" title="A unit that is a main unit of an event is farmed only there, not in the other events it drops in"') : ""}` +
+    `${tg("solo", d.solo, "Solo stages only: all events", `data-k="*" ${busy() ? "disabled" : ""}`)}</div>` +
     `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
     `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box stage is played on auto with the party the game has, as many times as attempts are left today. A lost battle stops the farm."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
     `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>${msgs(d.messages)}</main>`;
@@ -413,6 +414,7 @@ document.addEventListener("click", async e => {
     case "customize": if (await call("customize")) toast("The editor opens in the old window"); return;
     case "folder": await call("open_folder", k || null); return;
     case "unit": { const r = await call("box_tick", a.dataset.mode, k, a.dataset.on !== "true"); if (r) { S.data.box = r; draw(); } return; }
+    case "solo": { const cur = a.querySelector(".tg").getAttribute("aria-checked") === "true"; const r = await call("box_solo", k, !cur); if (r) { S.data.box = r; draw(); } return; }
     case "set": { const cur = a.querySelector(".tg").getAttribute("aria-checked") === "true"; await call("set", k, !cur); return load(); }
     case "boxrefresh": { toast("Checking for new box events…"); const r = await call("box_refresh"); if (r) toast(r.ok ? `${r.events} events live` : "Couldn't check: " + r.error); return load(); }
     case "updcheck": { toast("Checking for updates..."); const r = await call("update_check", true);
