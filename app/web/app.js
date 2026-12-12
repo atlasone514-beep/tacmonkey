@@ -187,7 +187,11 @@ R.scripts = d => {
     `<h1>${esc(cur)}</h1><div class="clock"><b ${mine ? 'id="runs"' : ""}>${mine ? S.poll.runs : d.runs || "∞"}</b><span>${mine ? "runs this session<br>" + esc(S.poll.status || "") : d.runs ? "runs asked for the next start<br>it stops by itself after them" : "no run limit<br>it runs until you stop it (F9)"}</span></div></div>` +
     `<div class="bts">${bts || '<div class="empty">No buttons picked yet: open Customize.</div>'}</div>` +
     `<div class="key"><span>Pressed in this order, first found wins</span><span><i style="background:var(--pur)"></i>This button counts a run (without the mod)</span></div>` +
-    (goals ? `<section class="panel goals"><div class="th">Item goals<span>it stops once every number is reached · add goals in Customize</span></div><div class="scroll">${goals}</div></section>` : "") + `<div class="grow"></div>` +
+    `<section class="panel goals"><div class="th">Item goals<span class="gb">` +
+    `<button class="btn sm" data-act="gpick" ${lock} title="Read the drops on the results screen showing now (needs the mod)">Pick from results</button>` +
+    `<button class="btn sm" data-act="gpic" ${lock} title="A goal from the item's picture, for playing without the mod">Picture…</button>` +
+    `<button class="btn sm" data-act="gmove" ${lock || (d.goals.length ? "" : "disabled")}>Copy / move…</button></span></div>` +
+    `<div class="scroll">${goals || '<div class="empty">No item goals. Open a results screen in the game and press Pick from results: the script stops once you own the number you set.</div>'}</div></section><div class="grow"></div>` +
     `<div class="ctl">Runs ${stepper("runs", d.runs || "", "∞")}<span>0 or blank: until you stop it</span><span class="sp"></span>` +
     `<button class="btn" data-act="checkbtn" ${lock} title="Score every button picture on the game's screen now (into the messages)">Check buttons</button>` +
     `${qBtn('<button class="btn" data-act="qscript">Add to queue</button>')}${goBtn("runscript", "Run " + esc(cur))}</div></section>${msgs(d.messages)}</main>`;
@@ -233,7 +237,7 @@ R.box = d => {
     `<select class="inp" data-in="order" aria-label="Clear order" ${busy() ? "disabled" : ""}>${d.orders.map(o => `<option value="${o.key}" ${(o.key === "" && !d.mine) || (d.mine && o.key === d.order.join(",")) ? "selected" : ""}>${esc(o.text)}</option>`).join("")}</select>` +
     `${tg("set", d.solo, "Solo stages only", 'data-k="box_solo"')}</div>` +
     `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
-    `<div class="ctl">${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
+    `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box stage is played on auto with the party the game has, as many times as attempts are left today. A lost battle stops the farm."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
     `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>${msgs(d.messages)}</main>`;
 };
 
@@ -387,10 +391,10 @@ document.addEventListener("click", async e => {
   const nb = e.target.closest("[data-page]");
   if (nb) return go(nb.dataset.page);
   if (e.target.closest("#openlog")) return openLog();
-  const m = e.target.closest(".menu button");
+  const m = e.target.closest(".menu button[data-add]");
   if (m) { $(".menu")?.remove(); const [kind, script] = m.dataset.add.split("|");
     S.data.today = await call("queue_add", kind, script || null, 0); return draw(); }
-  $(".menu")?.remove();
+  if (!e.target.closest(".menu.keep") || e.target.closest(".menu [data-close]")) $(".menu")?.remove();
   if (e.target.closest("#upd")) return updateClick();
   const a = e.target.closest("[data-act]");
   if (!a || a.disabled) return;
@@ -425,6 +429,24 @@ document.addEventListener("click", async e => {
       const v = Math.max(0, (g.count || 0) + +a.dataset.d * 10); S.data.scripts = await call("goal_count", g.id, v); return draw(); }
     case "grm": { const g = d.goals.find(g => String(g.id) === k);
       if (g && confirm(`Remove the item goal ${g.name || "(a picture)"} from ${d.cur}?`)) { S.data.scripts = await call("goal_remove", g.id); draw(); } return; }
+    case "gpick": { a.disabled = true; const r = await call("goal_drops"); a.disabled = false;
+      if (!r) return; if (r.error) return toast(r.error);
+      return popMenu(a, r.map(x => `<button data-act="gadd" data-k="${esc(x.name)}" data-close>${x.listed ? "✓ " : ""}${esc(x.name)}${x.owned != null ? `<small>owned ${num(x.owned)}</small>` : ""}</button>`).join("")); }
+    case "gadd": S.data.scripts = await call("goal_pick", k); return draw();
+    case "gpic": return popMenu(a, `<button data-act="gcap" data-close>Capture<small>drag a box round the icon on the game</small></button><button data-act="gfile" data-close>From file<small>a picture of the item</small></button>`);
+    case "gcap": if (await call("goal_capture")) toast("A window opens: drag a box round the item's icon, then Enter"); else toast("Stop the farm first"); return;
+    case "gfile": { const r = await call("goal_file"); if (r && r.error) return toast(r.error); if (r) { S.data.scripts = r; draw(); } return; }
+    case "gmove": { const others = d.scripts.map(s => s.name).filter(n => n !== d.cur);
+      if (!others.length) return toast("There's no other script to copy them to");
+      return popMenu(a, `<div class="mh">Item goals of ${esc(d.cur)}</div>` +
+        d.goals.map(g => `<label class="mk"><input type="checkbox" value="${esc(g.id)}" checked>${esc(g.name || "(a picture)")}${g.count ? `<small>${num(g.count)}</small>` : ""}</label>`).join("") +
+        `<div class="mr">To <select class="inp" id="gto">${others.map(n => `<option>${esc(n)}</option>`).join("")}</select></div>` +
+        `<div class="mr"><button class="btn go sm" data-act="gxfer" data-k="copy" data-close>Copy</button><button class="btn sm" data-act="gxfer" data-k="move" data-close>Move</button><button class="btn sm" data-close>Cancel</button></div>`, true); }
+    case "gxfer": { const box = a.closest(".menu"), ids = [...box.querySelectorAll("input:checked")].map(i => i.value);
+      const to = box.querySelector("#gto").value; if (!ids.length) return;
+      const gids = d.goals.filter(g => ids.includes(String(g.id))).map(g => g.id);
+      S.data.scripts = await call("goal_transfer", gids, to, k === "move"); draw();
+      return toast(`${k === "move" ? "Moved" : "Copied"} ${gids.length} goal${gids.length === 1 ? "" : "s"} to ${to}`); }
     case "dtick": { const r = d.rows.find(r => r.key === k); S.data.daily = await call("daily_tick", k, !r.on); return draw(); }
     case "dopt": { const cur = a.querySelector(".tg").getAttribute("aria-checked") === "true"; S.data.daily = await call("daily_opt", k, !cur); return draw(); }
     case "shop": return load("shops", k);
@@ -460,6 +482,18 @@ async function stepBy(k, dir) {
   if (k === "threshold") { S.data[S.page] = await call("set", k, (d.threshold + dir * 0.01).toFixed(2)); return draw(); }
   const cur = d[k] || 0, nv = cur + dir * (k === "leaf_floor" ? 10 : 1);
   S.data[S.page] = await call("set", k, nv > 0 ? nv : ""); draw();
+}
+/* a small menu under a button (keep: clicks inside don't close it, only [data-close] ones) */
+function popMenu(btn, html, keep = false) {
+  $(".menu")?.remove();
+  const r = btn.getBoundingClientRect(), app = $("#app").getBoundingClientRect();
+  const m = document.createElement("div");
+  m.className = "menu" + (keep ? " keep" : ""); m.innerHTML = html;
+  m.style.top = (r.bottom - app.top + 6) + "px";
+  m.style.maxHeight = (app.bottom - r.bottom - 50) + "px"; m.style.overflow = "auto";
+  $("#app").appendChild(m);
+  m.style.left = Math.max(8, Math.min(r.left - app.left, app.width - m.offsetWidth - 8)) + "px";
+  m.querySelector("button, input")?.focus();
 }
 function addMenu(btn) {
   const d = S.data.today, have = new Set(d.tasks.filter(t => t.on).map(t => t.kind));

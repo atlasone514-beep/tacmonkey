@@ -459,7 +459,9 @@ class Api:
             return f"{v['ticked']} stages · {v['ap']} AP a day"
         if k == "box":
             jobs = self._box.jobs()
-            return f"{len(jobs)} events · {self._box.order_text()}" if jobs else "nothing ticked"
+            return (f"{len(jobs)} events · {self._box.order_text()}"
+                    + (" · played on auto" if self._s.flag("box_play") else "")) if jobs \
+                else "nothing ticked"
         if k == "ex":
             n = len(self._s.get("ex_units") or [])
             return f"{n} chapters ticked" if n else "nothing ticked"
@@ -675,7 +677,8 @@ class Api:
             try:
                 if kind == "box":
                     data = {"format": 1, "events": {eid: live["events"][eid]}}
-                    f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(), **common)
+                    f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(),
+                                         play=self._s.flag("box_play"), **common)
                     f.leaves_used = used
                     f.mapper.free_unlock = self._s.flag("archive_unlock", True)
                     reason = f.run(units, counts, self._box.solo_now())
@@ -845,6 +848,112 @@ class Api:
     def goal_remove(self, gid):
         if not self._runner.busy():
             item_goal.remove_goal(self._s.get("script"), gid)
+        return self.scripts()
+
+    # adding goals (the 1.9 window's Pick from results, Picture..., Copy / move)
+    def goal_drops(self):
+        """The drops on the results screen showing now (read through the mod), for Pick from
+        results: [{"name", "owned", "listed"}] or {"error": why}."""
+        if self._runner.busy():
+            return {"error": "Stop the farm first"}
+        try:
+            drops = item_goal.results_drops()
+        except Exception as e:
+            return {"error": f"couldn't read the results screen ({e})"}
+        if drops is None:
+            return {"error": "No results screen found. Open a results screen that has the item "
+                             "first (this needs the mod)."}
+        listed = {g.get("name") for g in item_goal.load_goals(self._s.get("script"))}
+        self._drops, out = {}, []
+        for d in drops:
+            if d["name"] not in self._drops:
+                self._drops[d["name"]] = d
+                out.append({"name": d["name"], "owned": d["owned"], "listed": d["name"] in listed})
+        if not out:
+            return {"error": "The results screen's drops couldn't be read - try again once "
+                             "they've all shown."}
+        return out
+
+    def goal_pick(self, name):
+        """Add a drop from goal_drops() as an item goal of the picked script."""
+        drop = (getattr(self, "_drops", None) or {}).get(name)
+        script = self._s.get("script")
+        if drop is None or self._runner.busy():
+            return self.scripts()
+        try:
+            _gid, cut, new = item_goal.pick_goal(script, drop)
+            self._runner.log((f"Item goal added to script '{script}': {name}" if new
+                              else f"Item goal {name}: read again") +
+                             ("" if cut else " - no icon yet: it's only needed without the mod. "
+                              "For it, press Pick again once the drops page shows every item."),
+                             "good")
+        except Exception as e:
+            self._runner.log(f"Item goal pick failed: {e!r}", "bad")
+        return self.scripts()
+
+    def goal_capture(self):
+        """A goal from the item's picture: drag a box round its icon on a capture of the game
+        (a window of its own opens); the list redraws when it's saved."""
+        if self._runner.busy() or getattr(self, "_grabbing", False):
+            return False
+        script, log = self._s.get("script"), self._runner.log
+        self._grabbing = True
+        log("Item goal: drag a box round the item's icon on a results screen (just the picture, "
+            "not the x12), then press Enter", "info")
+
+        def job():
+            try:
+                item_goal.grab_goal(script)
+                log(f"Added an item goal from its picture to script '{script}' - set its number "
+                    "in the list", "good")
+            except SystemExit as e:
+                log(f"Item goal: {e}", "bad")
+            except Exception as e:
+                log(f"Item goal capture failed: {e!r}", "bad")
+            finally:
+                self._grabbing = False
+                self._runner.put("goal")
+        threading.Thread(target=job, daemon=True).start()
+        return True
+
+    def goal_file(self):
+        """A goal from a picture file of the item (the window's own file dialog)."""
+        if self._window is None or self._runner.busy():
+            return {"error": "Picking a file needs the TACMonkey window"}
+        import webview
+        kind = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
+        try:
+            paths = self._window.create_file_dialog(
+                kind, file_types=("Images (*.png;*.jpg;*.jpeg;*.webp;*.bmp)",))
+        except Exception as e:
+            return {"error": f"couldn't open the file dialog ({e})"}
+        if not paths:
+            return self.scripts()
+        path = paths[0] if isinstance(paths, (list, tuple)) else paths
+        img = app_config.cv2.imread(str(path), app_config.cv2.IMREAD_UNCHANGED)
+        if img is None:
+            return {"error": "Couldn't read that image"}
+        try:
+            import gamewin
+            _, region = gamewin.find_window()
+        except Exception:
+            region = None
+        width = region[2] if region else 2405   # as if cut from the game at its size now
+        item_goal.set_goal_image(self._s.get("script"), img, width)
+        self._runner.log(f"Item goal added from {os.path.basename(str(path))} (window width "
+                         f"{width}) - set its number in the list", "good")
+        return self.scripts()
+
+    def goal_transfer(self, gids, to, move=False):
+        """Copy (or move) goals of the picked script to another script."""
+        src = self._s.get("script")
+        if self._runner.busy() or to == src or to not in script_store.list_scripts():
+            return self.scripts()
+        added, updated = item_goal.transfer_goals(src, to, list(gids or []), move=bool(move))
+        parts = ([f"{added} added"] if added else []) + \
+            ([f"{updated} already there (number updated)"] if updated else [])
+        self._runner.log(f"{'Moved' if move else 'Copied'} {len(gids or [])} item goal(s) to "
+                         f"'{to}': {', '.join(parts) or 'nothing new'}", "good")
         return self.scripts()
 
     def check_buttons(self):
@@ -1018,6 +1127,7 @@ class Api:
                 "vcr_leaves": s.flag("vcr_leaves", True), "vcr_party": s.get("vcr_party") or KEEP,
                 "parties": [KEEP] + [p for p in s.get("parties") or [] if isinstance(p, str)],
                 "box_solo": s.flag("box_solo"), "genesis_solo": s.flag("genesis_solo"),
+                "box_play": s.flag("box_play"),
                 "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
                 "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
                 "classic_window": s.flag("classic_window"),
@@ -1027,7 +1137,7 @@ class Api:
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
-                "box_solo", "genesis_solo", "leaf_per", "leaf_most", "leaf_floor",
+                "box_solo", "genesis_solo", "box_play", "leaf_per", "leaf_most", "leaf_floor",
                 "key_pause", "key_stop"}
 
     @staticmethod
