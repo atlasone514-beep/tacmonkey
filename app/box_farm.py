@@ -216,10 +216,8 @@ def left_today(data, counter, eid, quests=None):
 
 class BoxFarm(genesis_farm.GenesisFarm):
     def __init__(self, data=None, counter=None, play=False, **kw):
-        super().__init__(mode="hard", **kw)
+        super().__init__(mode="hard", play=play, record=kw.pop("record", True), **kw)
         self.label = "Box"
-        self.play = bool(play)   # play the stages on auto instead of skipping them
-        self._player = None
         self.data = data or live_data.load()
         self.counter = counter or DayCounter()
         self.nav = EventScanner(log=self.log, stop=self.stop)
@@ -325,7 +323,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
         else:
             raise RuntimeError(f"{name}: team screen didn't open")
         self.sleep(1.0)
-        if self.play:
+        if self.autoplay:
             self.play_stage(key, name, most, self.nav.on_quest_list)
             return
         got, skipped = self.skip_stage(name)
@@ -384,7 +382,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
             ms.close_popups()
             raise RuntimeError(f"{name}: team screen didn't open")
         self.sleep(genesis_farm.SETTLE)
-        if self.play:
+        if self.autoplay:
             # End Quest comes back to the map with the stage's popup still open over it (seen
             # 2026-12-12): back only once that's closed too
             self.play_stage(key, name, most, lambda: ms.on_map() and not ms.popup_up(),
@@ -394,43 +392,6 @@ class BoxFarm(genesis_farm.GenesisFarm):
         self.counter.note(key, most, most)
         self.done_quest(name, got, skipped)
         self.back_to_map(name, ms.on_map, ms.close_popups)
-
-    # ---------- playing on auto (instead of the skip) ----------
-    def play_stage(self, key, name, most, back_here, close_popups=None):
-        """On the team screen: self.skips runs on auto (the attempts left today), the shards
-        counted, then back to the event's list / map (back_here)."""
-        if self._player is None:
-            self._player = box_play.BoxPlayer(self)
-        runs = self.skips
-        try:
-            got, played = self._player.play_stage(name, runs, back_here)
-        except BaseException:
-            # stopped, out of leaves, lost or stuck mid-way: the runs played still count
-            got = self._player.got
-            if got:
-                self.got_shards(f"{name} (part)", got)
-            raise
-        self.counter.note(key, most, most)
-        if played:
-            self.got_shards(name, got)
-        else:
-            self.miss(name, "not played", f"  {name}: no run was played")
-        self.back_after_play(name, back_here, close_popups or self.close_popups)
-
-    def back_after_play(self, name, back_here, close_popups):
-        """After the last results screen: to the list / map the stage was opened from. Usually
-        there already; a team screen is left with its Back, popups are closed."""
-        for _ in range(int(40 * self.lag)):
-            if back_here():
-                return
-            if self.on_team():
-                self.tap(genesis_farm.TEAM_BACK)
-                self.wait_for(lambda: not self.on_team(), 4)
-                continue
-            if not self.dismiss_popup():
-                close_popups()
-            self.sleep(0.5)
-        raise RuntimeError(f"{name}: didn't get back to the event after playing")
 
     def done_quest(self, name, got, skipped):
         if skipped:
@@ -446,7 +407,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
                 if not self.counter.finished(quest_key(e, q), q.get("max") or 1)]
         names = lambda lst: ", ".join(q["title"] for _, q in lst)
         unlock_on = self.mapper.free_unlock   # the page's "free archive unlocks" switch
-        self.log(f"Box farm{' (playing on auto)' if self.play else ''}: {', '.join(units)} -> "
+        self.log(f"Box farm{' (playing on auto)' if self.autoplay else ''}: {', '.join(units)} -> "
                  f"{len(order)} quest{'s' if len(order) != 1 else ''}"
                  + (f", {len(order) - len(todo)} already done today" if len(todo) < len(order) else "")
                  + (f": {names(todo)}" if todo else ""))
@@ -458,6 +419,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
                 if self.wait_if_paused():
                     self.here = None
                 st = {"stage": q["title"]}
+                self.source = self.data["events"].get(eid, {}).get("name") or eid
                 why = unlock_reason(self.data["events"].get(eid, {}), units)
                 self.mapper.free_unlock = unlock_on and not why
                 self.mapper.no_unlock_note = why

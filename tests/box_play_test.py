@@ -253,6 +253,81 @@ def t_shard_names():
     assert box_play.shards_of(drops) == {"Eins": 3, "Demi-fiend": 1}
 
 
+
+def t_genesis_plays_on_auto():
+    """2.2: a Genesis Hard stage with Play on auto is played (the attempts left), not skipped,
+    with the party picked for it; the shards go to today's record under its chapter."""
+    import genesis_farm
+    import shard_day
+    seen = {}
+    g = genesis_farm.GenesisFarm(mode="hard", play=True, record=True, counter=box_farm.DayCounter(),
+                                 party=lambda key: "Boss" if key == "genesis|19-1" else "Keep current")
+    st = {"stage": "19-1", "hard": 1, "chapter": 19, "chapter_name": "X"}
+    g.set_mode = lambda: None
+    g.tap = lambda p: None
+    g.sleep = lambda s: None
+    g.popup_title = lambda: "Hard 1"
+    g.popup_attempts = lambda: (1, 3)
+    g.on_team = lambda: True
+    g.title_re = "Hard"
+    g.skip_stage = lambda key: seen.setdefault("skipped", True)
+
+    class P:
+        got, parties, on_parties = {}, [], None
+
+        def play_stage(self, name, runs, back_here, party):
+            seen.update(name=name, runs=runs, party=party)
+            return {"Mira": 4}, runs
+    g._player = P()
+    g.back_after_play = lambda *a: None
+    g.source = "Genesis · X"
+    g.farm_stage(st)
+    assert seen == {"name": "19-1", "runs": 2, "party": "Boss"}, seen
+    assert g.shards == {"Mira": 4} and g.counter.finished("genesis|19-1", 3)
+    assert shard_day.load()["rows"]["Genesis · X"] == {"Mira": 4}
+    shard_day.FILE.unlink()
+
+
+
+def t_genesis_searches_a_moved_node():
+    """2.2: a Genesis stage not at its fixed spot is searched for on the map (as box events)
+    and its spot remembered; a stage found nowhere is missed, not mis-farmed."""
+    import genesis_farm
+    import map_scan
+    g = genesis_farm.GenesisFarm(mode="hard", counter=box_farm.DayCounter())
+    taps, opened = [], {"at": None}
+    real = (0.62, 0.33)
+    titles = {genesis_farm.NODES[2]: "Hard 2", real: "Hard 3", (0.2, 0.6): "Hard 1"}
+    g.set_mode = lambda: None
+    g.sleep = lambda s: None
+    g.title_re = "Hard"
+
+    def tap(p):
+        taps.append(p)
+        opened["at"] = p
+    g.tap = tap
+    g.wait_for = lambda f, t=0: f()
+    g.popup_title = lambda: titles.get(opened["at"])
+    g.notice = lambda: None
+    g.close_popups = lambda: opened.update(at=None)
+    g.popup_attempts = lambda: (3, 3)   # used up: no skip needed for the test
+    real_spots = map_scan.MapScanner.node_spots
+    map_scan.MapScanner.node_spots = lambda self, step=0.03: {"A": (0.2, 0.6), "B": real}
+    try:
+        st = {"stage": "19-3", "hard": 3, "chapter": 19, "chapter_name": "X"}
+        g.farm_stage(st)
+        assert g.node_at[(19, 3)] == real and taps[-1] == real, taps
+        taps.clear()
+        g.farm_stage(st)   # remembered: straight there
+        assert taps == [real], taps
+        titles.pop(real)
+        g.node_at.clear()
+        g.farm_stage(st)
+        assert g.misses[-1] == ("19-3", "not found on the map"), g.misses
+    finally:
+        map_scan.MapScanner.node_spots = real_spots
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

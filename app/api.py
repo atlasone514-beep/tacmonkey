@@ -27,6 +27,8 @@ import live_data
 import script_store
 import shop_model
 import web_models
+from web_dev import DevMixin
+from web_editor import EditorMixin
 from party import KEEP
 from web_models import Box, Daily, Settings, fmt_wait, leaf_settings
 
@@ -258,7 +260,7 @@ def recycle(path):
     if rc or op.fAnyOperationsAborted or os.path.exists(path):
         raise OSError(f"the Recycle Bin refused it (code {rc})")
 
-class Api:
+class Api(EditorMixin, DevMixin):
     def __init__(self, settings=None):
         self._s = settings or Settings()
         self._box = Box(self._s)
@@ -686,6 +688,14 @@ class Api:
         counts, gcounts = self._box.counts("box"), self._box.counts("hard")
         common = self._common(r)
         used, failed = 0, []
+        play = self._s.flag("box_play")
+        # 2.2: box events and Genesis Hard are one pass with the same switches: play on auto,
+        # one party for all of them, today's shards recorded for the Shards popup
+        extra = dict(play=play, party=self._box.party_for, on_parties=self._got_parties)
+        known = [p for p in self._s.get("parties") or [] if isinstance(p, str)]
+        if play:
+            r.log("Playing on auto: " + self._box.party_text(), "info")
+        mini = 0
         for kind, eid, units in jobs:
             if r.stop.is_set():
                 return "Stopped."
@@ -697,21 +707,21 @@ class Api:
                 if kind == "box":
                     data = {"format": 1, "events": {eid: live["events"][eid]}}
                     f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(),
-                                         play=self._s.flag("box_play"), **common)
-                    f.leaves_used = used
+                                         **extra, **common)
+                    f.leaves_used, f.mini_used, f.parties_known = used, mini, known
                     f.mapper.free_unlock = self._s.flag("archive_unlock", True)
                     reason = f.run(units, counts, self._box.solo_now())
                 else:
                     f = genesis_farm.GenesisFarm(mode="hard", counter=box_farm.DayCounter(),
-                                                 **common)
-                    f.leaves_used = used
+                                                 record=True, **extra, **common)
+                    f.leaves_used, f.mini_used, f.parties_known = used, mini, known
                     reason = f.run(units, gcounts, self._s.flag("genesis_solo"))
             except RuntimeError as e:
                 failed.append(title)
                 r.log(f"{title}: given up ({e}) - going on with the next one", "warn")
-                used = f.leaves_used if f is not None else used
+                used, mini = (f.leaves_used, f.mini_used) if f is not None else (used, mini)
                 continue
-            used = f.leaves_used
+            used, mini = f.leaves_used, f.mini_used
             r.put("box", eid=eid or "genesis", st="done")
             if reason != "Finished.":
                 return reason
@@ -1039,7 +1049,7 @@ class Api:
             return False
 
     def customize(self, script=None):
-        """Customize is still the Tk editor until its page is built: it opens on its own."""
+        """The old window's editor (2.2 has its own Customize page; this stays for the old window)."""
         import subprocess
         import sys
         try:
@@ -1144,6 +1154,35 @@ class Api:
     def box_tick(self, mode, unit, on):
         self._box.set_pick("box" if mode == "box" else "hard", unit, bool(on))
         return self.box_view()
+
+    def box_count(self, mode, unit, n):
+        """Trim a unit: only its first n quests / stages (2.2, as the 1.9 window's boxes)."""
+        if not self._runner.busy():
+            self._box.set_count("box" if mode == "box" else "hard", unit, n)
+        return self.box_view()
+
+    def box_party(self, name):
+        """The one party played with on auto, for every box event and Genesis stage."""
+        self._box.set_party(name)
+        return self.box_view()
+
+    def box_shards(self):
+        """Today's box farm shards (shard_day), by the event / Genesis chapter they came from:
+        {"day", "total", "sources": [{"name", "total", "units": [{"unit", "n", "pic"}]}]}."""
+        import shard_day
+        d = shard_day.load()
+        pics = {**self._box.gpics, **self._box.pics}
+        out = []
+        for name, units in d["rows"].items():
+            us = sorted(({"unit": u, "n": n, "pic": pics.get(u)} for u, n in units.items()),
+                        key=lambda x: (-x["n"], x["unit"].lower()))
+            g = name.startswith("Genesis · ")
+            out.append({"name": "Genesis · " + web_models.chapter_title(name[10:]) if g else name,
+                        "total": sum(units.values()), "units": us, "genesis": g})
+        out.sort(key=lambda x: (x["genesis"], -x["total"]))
+        return {"day": d["day"], "total": sum(x["total"] for x in out), "sources": out,
+                "pics": {c: file_url(live_data.PORTRAITS / f"{c}.png", 92)
+                         for c in {u["pic"] for x in out for u in x["units"] if u["pic"]}}}
 
     def box_solo(self, eid, on):
         """Solo stages only: every event ("*") or one event's switch."""
@@ -1280,6 +1319,7 @@ class Api:
                 "box_play": s.flag("box_play"),
                 "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
                 "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
+                "leaf_item": s.get("leaf_item") if s.get("leaf_item") in genesis_farm.LEAF_ITEMS else "drops",
                 "classic_window": s.flag("classic_window"),
                 "keys": self._keys(), "key_names": list(self._key_names()),
                 "version": app_config.VERSION, "mod": app_config.MOD_VERSION,
@@ -1288,6 +1328,7 @@ class Api:
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
                 "box_solo", "genesis_solo", "box_play", "box_main_only", "leaf_per", "leaf_most", "leaf_floor",
+                "leaf_item",
                 "key_pause", "key_stop"}
 
     @staticmethod
@@ -1310,6 +1351,8 @@ class Api:
                 value = None
             if key == "leaf_per":
                 value = value or genesis_farm.AP_PCS
+        elif key == "leaf_item":
+            value = value if value in genesis_farm.LEAF_ITEMS else "drops"
         elif key in ("key_pause", "key_stop"):
             if value not in self._key_names():
                 return self.settings_view()
@@ -1337,21 +1380,6 @@ class Api:
                 "pics": [{"name": name, "from": home, "pic": png_url(tpl, 120)}
                          for _, (name, home, tpl) in shown],
                 "threshold": float(self._s.get("threshold") or 0.85)}
-
-    def dev_view(self):
-        draft = live_data.load_draft() if live_data.DEV_FILE.exists() else {}
-        evs = []
-        for eid, ev in self._box.live.get("events", {}).items():
-            evs.append({"eid": eid, "name": ev.get("name") or eid,
-                        "kind": "Event Archives" if ev.get("list") == "archive"
-                        else "Boss Battle Quest", "quests": len(ev.get("quests", [])),
-                        "units": len({u for q in ev.get("quests", [])
-                                      for u in live_data.quest_units(q)}), "live": True})
-        for eid, ev in (draft.get("events") or {}).items() if isinstance(draft, dict) else []:
-            if eid not in self._box.live.get("events", {}):
-                evs.append({"eid": eid, "name": ev.get("name") or eid, "kind": "Draft",
-                            "quests": len(ev.get("quests", [])), "units": 0, "live": False})
-        return {"events": evs, "dev": live_data.DEV_FILE.exists()}
 
     def log_lines(self, n=400):
         with self._runner.lock:

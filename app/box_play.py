@@ -14,6 +14,7 @@ import re
 
 import daily_farm
 import event_scan
+import genesis_farm
 import item_goal
 import notify
 from party import KEEP
@@ -35,18 +36,7 @@ DROP_TRIES = 12      # looks for the results screen's drop list, DROP_GAP s apar
 DROP_GAP = 0.5
 
 
-class Moved(Exception):
-    """After a pause the game was on a screen the play loop doesn't know (the quest was ended by
-    hand, another screen opened): the box farm opens the stage again, as Stop and Start would."""
-
-
-class BattleLost(Exception):
-    """The party lost a battle played on auto: the farm stops (not a RuntimeError, so no grace
-    period retries the stage)."""
-
-    def __init__(self, stage, text):
-        super().__init__(text)
-        self.stage = stage
+Moved, BattleLost = genesis_farm.Moved, genesis_farm.BattleLost   # one class each, shared
 
 
 def lost_screen(els):
@@ -194,17 +184,18 @@ class BoxPlayer(daily_farm.DailyFarm):
         return shards_of(again if len(again) >= len(drops) else drops)
 
     # ---------- one stage ----------
-    def play_stage(self, name, runs, back_here):
+    def play_stage(self, name, runs, back_here, party=KEEP):
         """From the stage's team screen: `runs` runs on auto. Returns ({unit: shards}, runs
         played). Raises BattleLost, Stop, LeafLimit, or RuntimeError (stuck)."""
         f = self.farm
         self.stage_name, self.back_here = name, back_here
         self.got, self.counted_at, self.done_runs = {}, None, 0
         self.lag, self.leaves_used, self.leaves_left = f.lag, f.leaves_used, f.leaves_left
+        self.mini_used = f.mini_used
         self.log(f"  {name}: playing {runs}x on auto")
         try:
-            self.play(name, runs, KEEP)
+            self.play(name, runs, party or KEEP)
         finally:
             f.lag = max(f.lag, self.lag)
-            f.leaves_used, f.leaves_left = self.leaves_used, self.leaves_left
+            f.leaves_used, f.leaves_left, f.mini_used = self.leaves_used, self.leaves_left, self.mini_used
         return dict(self.got), self.done_runs

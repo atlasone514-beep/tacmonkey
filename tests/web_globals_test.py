@@ -11,7 +11,8 @@ import re
 import sys
 from pathlib import Path
 
-APP_JS = Path(__file__).resolve().parent.parent / "app" / "web" / "app.js"
+WEB = Path(__file__).resolve().parent.parent / "app" / "web"
+SCRIPTS = ["app.js", "editor.js"]   # loaded in this order by index.html, sharing one global scope
 
 
 def wrapper_names():
@@ -28,15 +29,37 @@ def wrapper_names():
     return {"value", "keys"}
 
 
+def names_in(name):
+    text = (WEB / name).read_text(encoding="utf-8")
+    out = re.findall(r"^(?:const|let|class|function|var)\s+([A-Za-z_$][\w$]*)", text, re.M)
+    for extra in re.findall(r"^(?:const|let|var)\s+[^=;]+=[^;]*?,\s*([A-Za-z_$][\w$]*)\s*=", text, re.M):
+        out.append(extra)   # const A = {}, B = {}
+    return out
+
+
 def page_names():
-    text = APP_JS.read_text(encoding="utf-8")
-    return set(re.findall(r"^(?:const|let|class|function|var)\s+([A-Za-z_$][\w$]*)", text, re.M))
+    return {n for f in SCRIPTS for n in names_in(f)}
+
+
+def doubles():
+    """A name declared in two of the scripts: the second script fails to load at all."""
+    seen, out = {}, []
+    for f in SCRIPTS:
+        for n in set(names_in(f)):
+            if n in seen:
+                out.append(f"{n} ({seen[n]} and {f})")
+            seen[n] = f
+    return out
 
 
 def main():
+    twice = doubles()
+    if twice:
+        print(f"FAIL: declared in two scripts: {', '.join(twice)}")
+        return 1
     clash = sorted(wrapper_names() & page_names())
     if clash:
-        print(f"FAIL: app.js declares {clash} at the top level; pywebview's reply script declares them too")
+        print(f"FAIL: the page declares {clash} at the top level; pywebview's reply script declares them too")
         return 1
     print(f"ok: no clash ({len(page_names())} page names checked against {sorted(wrapper_names())})")
     return 0
