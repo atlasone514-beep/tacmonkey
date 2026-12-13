@@ -199,6 +199,7 @@ select.inp option{background:var(--p2);color:var(--fg)}
 .u{display:grid;grid-template-columns:46px minmax(0,1fr) 18px;gap:0 10px;align-items:center;background:var(--p1);border-radius:4px;padding:8px 12px 8px 8px;border:0;text-align:left;color:inherit;min-height:62px}
 .u:hover{background:var(--p2)}
 .u img,.u .noimg{width:46px;height:46px;border-radius:3px;grid-row:1/3;object-fit:cover;background:var(--p3)}
+.u .noimg{display:grid;place-items:center;font-size:13px;font-weight:700;color:var(--mut)}
 .u b{font-weight:700;font-size:14px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u small{font-size:12.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .u small.done{color:var(--grn)}

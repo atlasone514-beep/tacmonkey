@@ -124,12 +124,28 @@ def clear_order(data, mine=None):
     return list(ORDER)
 
 
+EX_TABS = ("extra", "ex")
+
+
+def is_ex(q):
+    """An EX stage (scanned from the event's Extra tab)."""
+    return str(q.get("tab") or "").strip().lower() in EX_TABS
+
+
+def ex_quests(ev):
+    """The event's EX stages, in the file's order. 2.2.1: they're one tile of their own on the
+    Box events page (not in the units' counts) and are only ever skip-ticketed."""
+    return [q for q in ev.get("quests", []) if is_ex(q)]
+
+
 def units(data):
     """{unit name: [{"event", "event_name", "title", "ap", "max", "tab"}]} - every quest whose
-    loot has the unit's Soul Shard, in the file's order."""
+    loot has the unit's Soul Shard, in the file's order. EX stages are left out (their own tile)."""
     out = {}
     for eid, ev in data.get("events", {}).items():
         for q in ev.get("quests", []):
+            if is_ex(q):
+                continue
             for it in q.get("loot", []):
                 m = SHARD.match(it["name"]) if it["type"] == "UnitPiece" else None
                 if m:

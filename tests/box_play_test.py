@@ -173,6 +173,38 @@ def t_switch_off_still_skips():
     assert f.shards == {"Eins": 6}, f.shards
 
 
+EX_DATA = {"format": 1, "events": {"ev1": {"name": "Box Event", "quests": [
+    {"title": "Box Quest", "tab": "Extra", "max": 3, "ap": 10,
+     "loot": [{"name": "Eins's Soul Shard", "type": "UnitPiece", "iname": "IT_EINS"}]}]}}}
+
+
+def t_ex_stages_skip_even_on_auto():
+    """2.2.1: EX stages are only ever skip-ticketed: Play stages on auto doesn't play them."""
+    f, g = farm(play=True)
+    f.data = EX_DATA
+    calls = []
+
+    def skip_stage(name):
+        calls.append(name)
+        return {"Eins": 6}, True
+    f.skip_stage = skip_stage
+    assert f.run([], ex={"ev1"}) == "Finished.", f.logs
+    assert calls == ["Box Quest (Extra)"], calls
+    assert TEAM + "go" not in g.taps and g.runs == 0, g.taps
+    assert f.shards == {"Eins": 6}, f.shards
+    assert f.run(["Eins"]) == "Finished."   # the unit alone doesn't get its EX stages
+    assert calls == ["Box Quest (Extra)"], calls
+
+
+def t_ex_stage_out_of_tickets_carries_on():
+    f, g = farm(play=True)
+    f.data = EX_DATA
+    f.skip_stage = lambda name: ({}, False)
+    assert f.run([], ex={"ev1"}) == "Finished.", f.logs
+    assert f.misses and f.misses[0][1] == "couldn't skip", f.misses
+    assert g.runs == 0
+
+
 def t_lost_battle_stops_the_farm():
     f, g = farm(lose_on={2})   # the first run is won, the second lost
     reason = f.run(["Eins"])

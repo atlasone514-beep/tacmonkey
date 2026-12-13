@@ -686,6 +686,7 @@ class Api(EditorMixin, DevMixin):
             return "Nothing ticked on Box events."
         live = self._box.live
         counts, gcounts = self._box.counts("box"), self._box.counts("hard")
+        ex = set(self._box.picks("boxex"))
         common = self._common(r)
         used, failed = 0, []
         play = self._s.flag("box_play")
@@ -700,7 +701,8 @@ class Api(EditorMixin, DevMixin):
             if r.stop.is_set():
                 return "Stopped."
             title = (live["events"][eid].get("name") or eid) if kind == "box" else "Genesis"
-            r.log(f"=== {title}: {', '.join(units)} ===", "info")
+            who = list(units) + (["EX stages"] if kind == "box" and eid in ex else [])
+            r.log(f"=== {title}: {', '.join(who)} ===", "info")
             r.put("box", eid=eid or "genesis", st="run")
             f = None
             try:
@@ -710,7 +712,8 @@ class Api(EditorMixin, DevMixin):
                                          **extra, **common)
                     f.leaves_used, f.mini_used, f.parties_known = used, mini, known
                     f.mapper.free_unlock = self._s.flag("archive_unlock", True)
-                    reason = f.run(units, counts, self._box.solo_now())
+                    reason = f.run(units, counts, self._box.solo_now(),
+                                   ex={eid} if eid in ex else ())
                 else:
                     f = genesis_farm.GenesisFarm(mode="hard", counter=box_farm.DayCounter(),
                                                  record=True, **extra, **common)
@@ -1152,7 +1155,9 @@ class Api(EditorMixin, DevMixin):
         return {c: file_url(live_data.PORTRAITS / f"{c}.png", 92) for c in codes}
 
     def box_tick(self, mode, unit, on):
-        self._box.set_pick("box" if mode == "box" else "hard", unit, bool(on))
+        """Tick a unit ("box"), a Genesis unit ("hard") or an event's EX stages ("boxex", unit =
+        the event id)."""
+        self._box.set_pick(mode if mode in ("box", "boxex") else "hard", unit, bool(on))
         return self.box_view()
 
     def box_count(self, mode, unit, n):
