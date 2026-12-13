@@ -308,6 +308,157 @@ def t_daily_add_scan_and_remove():
     assert [r["title"] for r in a2.daily_view()["rows"] if r["custom"]] == ["Crystal Quest - Water"]
 
 
+def t_customize_edits():
+    """2.2's Customize page: add, move, when seen, options, run counter, undo, remove."""
+    import numpy as np
+    import script_store
+    a = fresh()
+    for n, color in (("go", 40), ("ok", 120), ("back", 200)):
+        script_store.save_image("Default", n, np.full((30, 90, 3), color, "uint8"), 2405)
+    a.script_new("T")
+    v = a.cz_view("T")
+    assert v["script"] == "T" and v["steps"] == [] and not v["can_undo"]
+    lib = a.cz_library("T")
+    assert lib["homes"][0]["home"] == "Default" and len(lib["homes"][0]["items"]) == 3
+    for b in ("go", "ok", "back"):
+        v = a.cz_add("T", f"Default/{b}")
+    assert [s["key"] for s in v["steps"]] == ["go", "ok", "back"], v["steps"]
+    assert v["what"] == "Added back" and v["steps"][0]["looks"][0]["pic"].startswith("data:image/png")
+    assert all(b["here"] for b in a.cz_library("T")["homes"][0]["items"])
+    v = a.cz_move("T", "back", 0)
+    assert [s["key"] for s in v["steps"]] == ["back", "go", "ok"] and v["custom_order"]
+    v = a.cz_when("T", "go", "top")
+    assert next(s for s in v["steps"] if s["key"] == "go")["when"] == "top"
+    v = a.cz_when("T", "ok", "other", "Default/go")
+    ok = next(s for s in v["steps"] if s["key"] == "ok")
+    assert ok["when"] == "other" and ok["target"] == "go", ok
+    v = a.cz_option("T", "go", "spot", True)
+    assert next(s for s in v["steps"] if s["key"] == "go")["options"] == ["spot"]
+    v = a.cz_counter("T", "ok")
+    assert v["counter"] == "ok" and next(s for s in v["steps"] if s["key"] == "ok")["counter"]
+    v = a.cz_add("T", "Default/back", "go")   # a look of go... back is a step: it moves in
+    assert [l["name"] for l in next(s for s in v["steps"] if s["key"] == "go")["looks"]] == ["back", "go"]
+    v = a.cz_move_look("T", "back", None)
+    assert any(s["key"] == "back" for s in v["steps"])
+    for _ in range(3):
+        v = a.cz_undo("T")
+    assert v["what"].startswith("Undid") and v["counter"] is None, v["counter"]
+    v = a.cz_remove_step("T", "back")
+    assert "back" not in [s["key"] for s in v["steps"]]
+    v = a.cz_every("T", "Default/ok", True)
+    assert [b["name"] for b in v["every"]] == ["ok"] and "ok" not in [s["key"] for s in v["steps"]]
+    v = a.cz_every("T", "Default/ok", False)
+    assert v["every"] == []
+    v = a.cz_reset_order("T")
+    assert not v["custom_order"]
+    assert a.cz_file("T", "x")["error"].startswith("Picking a file")   # no window in tests
+    assert a.cz_capture("T", "")["error"].startswith("Give the new button a name")
+    script_store.save_image("T", "mine", np.full((30, 90, 3), 9, "uint8"), 2405)
+    assert a.cz_capture("T", "mine")["error"].endswith("pick another name")   # taken: no capture opens
+    v = a.cz_delete_picture("T", "Default/ok")
+    assert "ok" not in [b["name"] for h in a.cz_library("T")["homes"] for b in h["items"]]
+    a.script_delete("T")
+
+
+def t_dev_publish():
+    """2.2's Dev page: a draft from a rename, publish (GitHub replaced), order, token."""
+    import live_data
+    a = fresh()
+    eid = next(iter(a._box.live["events"]))
+    v = a.dev_view()
+    assert v["event"]["eid"] == v["sel"] and v["event"]["state"] == "live" and not v["token"]
+    assert a.dev_publish(eid)["error"].startswith("Save your GitHub token")
+    v = a.dev_name(eid, "Renamed")
+    assert v["event"]["name"] == "Renamed" and v["event"]["state"] == "changed" and v["event"]["draft"]
+    v = a.dev_main(eid, v["event"]["units"][-1]["name"])
+    assert a.dev_token("tok")["token"] and live_data.dev_settings()["token"] == "tok"
+    sent = {}
+
+    def publish_events(token, add=None, remove=()):
+        sent.update(token=token, add=add, remove=list(remove))
+        data = json.loads(json.dumps(a._box.live))
+        data["events"].update({k: {**e, "id": k} for k, e in (add or {}).items()})
+        return "https://example/commit", data
+    real, live_data.publish_events = live_data.publish_events, publish_events
+    try:
+        assert a.dev_publish(eid)["ok"]
+        wait_idle(a)
+    finally:
+        live_data.publish_events = real
+    assert sent["token"] == "tok" and sent["add"][eid]["name"] == "Renamed", sent
+    v = a.dev_view(eid)
+    assert v["event"]["state"] == "live" and v["event"]["name"] == "Renamed" and not v["event"]["draft"]
+    assert any(e["kind"] == "dev" for e in a._runner.events)
+    v = a.dev_order_move("genesis", -2)
+    assert [o["k"] for o in v["order"]][0] == "genesis" and not v["order_live"]
+    v = a.dev_token("")
+    assert not v["token"]
+    assert a.dev_old_scan("event")["error"].startswith("Pick the event")
+
+
+
+def t_box_trims_parties_and_shards():
+    """2.2: trim a unit, one party for every box stage, today's shards by where they're from."""
+    import shard_day
+    a = fresh()
+    box = a._box
+    unit = next(u for u, qs in box.units.items() if len(qs) > 1)
+    most = len(box.units[unit])
+    a.box_tick("box", unit, True)
+    v = a.box_count("box", unit, 1)
+    row = next(r for g in v["groups"] for r in g["rows"] if r["unit"] == unit and r["mode"] == "box")
+    assert row["count"] == 1 and row["most"] == most, row
+    assert a._s.get("box_counts")[unit] == 1
+    v = a.box_count("box", unit, most + 3)   # at its most: all again, nothing saved
+    assert unit not in (a._s.get("box_counts") or {})
+    # one party for every box event and Genesis stage (not per event)
+    eid = next(iter(box.live["events"]))
+    a._s["parties"] = ["General", "Boss"]
+    v = a.box_view()
+    assert v["party"] == "Keep current" and v["parties"] == ["Keep current", "General", "Boss"]
+    v = a.box_party("Boss")
+    assert v["party"] == "Boss" and box.party_for(f"{eid}|Hard|x") == "Boss"
+    assert box.party_for("genesis|19-1") == "Boss" and "Boss" in box.party_text()
+    assert "party" not in next(g for g in v["groups"] if g.get("eid"))
+    a.box_party("Keep current")
+    assert a._s.get("box_party") is None and box.party_for("genesis|1-1") == "Keep current"
+    assert a.box_shards()["sources"] == [] and a.box_view()["shards_today"] == 0
+    shard_day.add("A Roar", {"Orion": 3, "Langhao": 2})
+    shard_day.add("A Roar", {"Orion": 3})
+    shard_day.add("Genesis · X", {"Mira": 4})
+    v = a.box_shards()
+    assert v["total"] == 12 and [x["name"] for x in v["sources"]] == ["A Roar", "Genesis · X"]
+    assert v["sources"][0]["units"][0] == {"unit": "Orion", "n": 6, "pic": box.pics.get("Orion")}
+    assert a.box_view()["shards_today"] == 12
+    old = json.loads(shard_day.FILE.read_text(encoding="utf-8"))
+    old["day"] = "2000-01-01"
+    shard_day.FILE.write_text(json.dumps(old), encoding="utf-8")
+    assert a.box_shards()["sources"] == []   # a new game day starts empty
+    shard_day.FILE.unlink()
+
+
+def t_leaf_choice_and_rows():
+    import genesis_farm
+    a = fresh()
+    assert a.settings_view()["leaf_item"] == "drops"
+    assert a.set("leaf_item", "mini_first")["leaf_item"] == "mini_first"
+    assert a.set("leaf_item", "nonsense")["leaf_item"] == "drops"
+    assert genesis_farm.leaf_settings(7, None, None, "mini")["item"] == "mini"
+    els = [{"top": True, "on": True, "path": "x/HealAPItemList/a", "text": "@ | 803 | Alchemy Drops | 120 | AP Replenished"},
+           {"top": True, "on": True, "path": "x/HealAPItemList/b", "text": "@ | 40 | Alchemy Droplets | 30 | AP Replenished"}]
+    rows = genesis_farm.heal_rows(els)
+    assert [(r[1], r[2], r[3]) for r in rows] == [(803, "Alchemy Drops", 120), (40, "Alchemy Droplets", 30)]
+
+
+def t_dev_category():
+    a = fresh()
+    eid = next(iter(a._box.live["events"]))
+    v = a.dev_list(eid, "archive" if a._box.live["events"][eid].get("list") != "archive" else "boss battle list")
+    assert v["event"]["state"] == "changed" and v["event"]["draft"], v["event"]["state"]
+    assert a.dev_list(eid, "nowhere")["error"]
+    a.dev_clear(eid)
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

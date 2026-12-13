@@ -12,6 +12,7 @@ import daily_farm
 import daily_model
 import genesis_farm
 import live_data
+import shard_day
 from party import KEEP
 
 SETTINGS = app_config.APP_DIR / "ui_settings.json"
@@ -44,7 +45,8 @@ class Settings(dict):
 
 
 def leaf_settings(s):
-    return genesis_farm.leaf_settings(s.get("leaf_per"), s.get("leaf_most"), s.get("leaf_floor"))
+    return genesis_farm.leaf_settings(s.get("leaf_per"), s.get("leaf_most"), s.get("leaf_floor"),
+                                      s.get("leaf_item"))
 
 
 def fmt_wait(secs):
@@ -106,6 +108,43 @@ class Box:
             c = saved.get(k)
             out[k] = n if not isinstance(c, int) or c >= n else max(1, c)
         return out
+
+    def set_count(self, mode, unit, n):
+        """Trim a unit: farm only its first n quests / stages (n at its most, or none: all)."""
+        have = self.units if mode == "box" else self.gdata
+        if unit not in have:
+            return
+        most = len(have[unit]) if mode == "box" else len(have[unit]["stages"])
+        key = "box_counts" if mode == "box" else "genesis_counts"
+        saved = dict(self.s.get(key) or {})
+        try:
+            n = int(n)
+        except (TypeError, ValueError):
+            n = most
+        if n >= most:
+            saved.pop(unit, None)
+        else:
+            saved[unit] = max(1, n)
+        self.s[key] = saved
+        self.s.save()
+
+    # the party played with on auto (2.2): ONE for every box event and Genesis stage (the user,
+    # 2026-12-13: not per event)
+    def party(self):
+        p = self.s.get("box_party")
+        return p if isinstance(p, str) and p else "Keep current"
+
+    def set_party(self, name):
+        self.s["box_party"] = name if isinstance(name, str) and name and name != "Keep current" else None
+        self.s.save()
+
+    def party_for(self, key):
+        """The party for any box stage (its day key isn't needed: one party for all)."""
+        return self.party()
+
+    def party_text(self):
+        p = self.party()
+        return f"party {p}" if p != "Keep current" else "the party the game has"
 
     def solo_now(self):
         return True if self.s.flag("box_solo") else frozenset(self.s.get("box_solo_events") or ())
@@ -192,6 +231,7 @@ class Box:
         c = box_farm.DayCounter()
         picks, gpicks = set(self.picks("box")), set(self.picks("hard"))
         groups, total_left = [], 0
+        counts, gcounts = self.counts("box"), self.counts("hard")
         for kind in self.order():
             if kind == "genesis":
                 if not self.gdata:
@@ -205,6 +245,7 @@ class Box:
                     on = u in gpicks
                     total_left += left if on else 0
                     rows.append({"mode": "hard", "unit": u, "title": u, "on": on,
+                                 "count": gcounts.get(u), "most": len(self.gdata[u]["stages"]),
                                  "sub": "Hard " + ", ".join(st["stage"] for st in sts[:2])
                                  + (" …" if len(sts) > 2 else ""),
                                  "left": left, "of": len(sts), "pic": self.gpics.get(u)})
@@ -224,6 +265,7 @@ class Box:
                     on, skip = u in picks, self.skipped(eid, u)
                     total_left += left if on and not skip else 0
                     rows.append({"mode": "box", "unit": u, "title": ev.get("name") or eid,
+                                 "count": counts.get(u), "most": len(self.units[u]),
                                  "on": on, "left": left, "of": len(mine), "skip": skip,
                                  "sub": "Main unit" if u in mains else
                                  ("main event only" if skip else ""), "main": u in mains,
@@ -241,6 +283,10 @@ class Box:
                              for u in self.mains),
                 "leaves": self.s.flag("vcr_leaves", True),
                 "play": self.s.flag("box_play"),
+                "party": self.party(),
+                "parties": ["Keep current"] + [n for n in self.s.get("parties") or []
+                                               if isinstance(n, str)],
+                "shards_today": sum(sum(r.values()) for r in shard_day.load()["rows"].values()),
                 "archive_unlock": self.s.flag("archive_unlock", True),
                 "reset": fmt_wait(box_farm.until_reset()),
                 "events": len(self.live.get("events", {}))}

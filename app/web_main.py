@@ -56,6 +56,21 @@ def can_run():
     return True, ""
 
 
+def free_port(first=42001):
+    """The port the window's page is served on. pywebview always takes 42001, so a second
+    TACMonkey (another version, or one run from source) showed the FIRST one's page files with its
+    own Python behind them (seen 2026-12-13): 42001 when it's free, else any free port."""
+    import socket
+    for port in (first, 0):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.bind(("127.0.0.1", port))
+                return sock.getsockname()[1]
+        except OSError:
+            continue
+    return None
+
+
 def main():
     import webview
 
@@ -82,6 +97,6 @@ def main():
     window.events.closing += closing
     # Windows takes the window's icon from the exe (installed) or python; pywebview's icon= wants
     # an .ico there and crashes on a .png
-    webview.start(gui="edgechromium", private_mode=False,
+    webview.start(gui="edgechromium", private_mode=False, http_port=free_port(),
                   storage_path=str(app_config.APP_DIR / "webview"))
     api._after_close()
