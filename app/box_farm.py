@@ -173,11 +173,11 @@ def unit_quests(data, unit, picks=(), solo=False, by_unit=None, owners=None):
     return [q for q in qs if q["event"] not in on or owners.get(key(q), {unit}) <= picked]
 
 
-def plan(data, units, counts=None, solo=False):
+def plan(data, units, counts=None, solo=False, ex=()):
     """[(event id, quest)] for the picked units, each unit's first counts[unit] quests (all if
     no count), a quest shared by units once, in the live file's order (event by event).
     solo: leave out shared quests - in every event (True) or in the given events (see
-    unit_quests)."""
+    unit_quests). ex: event ids whose EX stages are ticked (all of them, 2.2.1)."""
     by_unit = live_data.units(data)
     owners = quest_owners(data) if solo else None
     wanted = set()
@@ -187,6 +187,10 @@ def plan(data, units, counts=None, solo=False):
         if isinstance(n, int) and 0 < n < len(qs):
             qs = qs[:n]
         wanted |= {(q["event"], q.get("tab"), q["title"]) for q in qs}
+    for eid in ex or ():
+        ev = data.get("events", {}).get(eid)
+        if ev:
+            wanted |= {(eid, q.get("tab"), q["title"]) for q in live_data.ex_quests(ev)}
     out = []
     for eid, ev in data["events"].items():
         for q in ev["quests"]:
@@ -323,7 +327,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
         else:
             raise RuntimeError(f"{name}: team screen didn't open")
         self.sleep(1.0)
-        if self.autoplay:
+        if self.autoplay and not live_data.is_ex(q):   # EX stages: skip tickets only
             self.play_stage(key, name, most, self.nav.on_quest_list)
             return
         got, skipped = self.skip_stage(name)
@@ -382,7 +386,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
             ms.close_popups()
             raise RuntimeError(f"{name}: team screen didn't open")
         self.sleep(genesis_farm.SETTLE)
-        if self.autoplay:
+        if self.autoplay and not live_data.is_ex(q):   # EX stages: skip tickets only
             # End Quest comes back to the map with the stage's popup still open over it (seen
             # 2026-12-12): back only once that's closed too
             self.play_stage(key, name, most, lambda: ms.on_map() and not ms.popup_up(),
@@ -401,13 +405,17 @@ class BoxFarm(genesis_farm.GenesisFarm):
                       f"  {name}: can't skip - no attempt left, or not cleared by hand yet")
 
     # ---------- run ----------
-    def run(self, units, counts=None, solo=False):
-        order = plan(self.data, units, counts, solo)
+    def run(self, units, counts=None, solo=False, ex=()):
+        """units: the ticked units; ex: the event ids whose EX stages are ticked (skip-ticketed
+        even when playing on auto)."""
+        ex = set(ex or ())
+        order = plan(self.data, units, counts, solo, ex)
         todo = [(e, q) for e, q in order
                 if not self.counter.finished(quest_key(e, q), q.get("max") or 1)]
         names = lambda lst: ", ".join(q["title"] for _, q in lst)
         unlock_on = self.mapper.free_unlock   # the page's "free archive unlocks" switch
-        self.log(f"Box farm{' (playing on auto)' if self.autoplay else ''}: {', '.join(units)} -> "
+        who = list(units) + (["EX stages"] if ex else [])
+        self.log(f"Box farm{' (playing on auto)' if self.autoplay else ''}: {', '.join(who)} -> "
                  f"{len(order)} quest{'s' if len(order) != 1 else ''}"
                  + (f", {len(order) - len(todo)} already done today" if len(todo) < len(order) else "")
                  + (f": {names(todo)}" if todo else ""))
@@ -420,7 +428,8 @@ class BoxFarm(genesis_farm.GenesisFarm):
                     self.here = None
                 st = {"stage": q["title"]}
                 self.source = self.data["events"].get(eid, {}).get("name") or eid
-                why = unlock_reason(self.data["events"].get(eid, {}), units)
+                # ticking an event's EX stages lets its free unlock be used, as a main unit does
+                why = "" if eid in ex else unlock_reason(self.data["events"].get(eid, {}), units)
                 self.mapper.free_unlock = unlock_on and not why
                 self.mapper.no_unlock_note = why
                 while True:

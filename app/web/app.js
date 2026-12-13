@@ -221,17 +221,18 @@ R.box = d => {
     if (!rows.length) continue;
     // an event with main units shows those (and ticked ones) until its other units are opened;
     // a search shows every match
-    const others = g.rows.some(r => r.main) && !q ? g.rows.filter(r => !r.main) : [];
+    // the EX stages tile (2.2.1) always shows, next to the units
+    const others = g.rows.some(r => r.main) && !q ? g.rows.filter(r => !r.main && r.mode !== "boxex") : [];
     const open = S.boxOpen.has(g.eid);
-    if (others.length && !open) rows = rows.filter(r => r.main || r.on);
+    if (others.length && !open) rows = rows.filter(r => r.main || r.on || r.mode === "boxex");
     const hidden = others.filter(r => !rows.includes(r));
     const fold = !others.length ? "" : `<button class="fold" data-act="fold" data-k="${esc(g.eid)}">` +
       (open ? "▾ Hide the other units" : `▸ ${hidden.length} other unit${hidden.length === 1 ? "" : "s"} <span>${esc(hidden.slice(0, 5).map(r => r.unit).join(", "))}${hidden.length > 5 ? " …" : ""}</span>`) + "</button>";
     tiles += `<div class="grp"><span>${esc(g.name)}</span><span class="gr">${g.kind === "genesis" ? "" : tg("solo", g.solo, "Solo stages only", `data-k="${esc(g.eid)}" ${busy() ? "disabled" : ""}`)}<span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></span></div>`;
-    tiles += rows.map(r => `<div class="u ${r.on ? "" : "off"} ${r.skip ? "skip" : ""}" role="checkbox" tabindex="0" aria-checked="${r.on}" aria-label="${esc(r.unit)}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.unit)}" data-on="${r.on}">` +
-      (r.pic && S.pics && S.pics[r.pic] ? `<img src="${S.pics[r.pic]}" alt="">` : '<span class="noimg"></span>') +
+    tiles += rows.map(r => `<div class="u ${r.on ? "" : "off"} ${r.skip ? "skip" : ""}" role="checkbox" tabindex="0" aria-checked="${r.on}" aria-label="${esc(r.unit)}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.key || r.unit)}" data-on="${r.on}">` +
+      (r.pic && S.pics && S.pics[r.pic] ? `<img src="${S.pics[r.pic]}" alt="">` : `<span class="noimg">${r.mode === "boxex" ? "EX" : ""}</span>`) +
       `<b>${esc(r.unit)}</b><small class="${r.left === 0 ? "done" : ""}">${r.left === 0 ? "done for today" : r.left + " of " + r.of + " left"}${r.sub ? " · " + esc(r.sub) : ""}</small>` +
-      `<span class="ck"></span>` + (r.on ? unitMore(d, r) : "") + `</div>`).join("") + (hidden.length || open ? fold : "");
+      `<span class="ck"></span>` + (r.on && r.mode !== "boxex" ? unitMore(d, r) : "") + `</div>`).join("") + (hidden.length || open ? fold : "");
   }
   const mine = S.poll.kind === "box";
   return `<main><section class="tower"><div class="th">Clear order<span>${esc(d.order_text)}</span></div><div class="scroll">${tower}</div>` +
@@ -244,7 +245,7 @@ R.box = d => {
     `</div><div style="display:flex;gap:22px;align-items:center;flex:none;padding:0 2px">${d.multi ? tg("set", d.main_only, "Main event only", 'data-k="box_main_only" title="A unit that is a main unit of an event is farmed only there, not in the other events it drops in"') : ""}` +
     `${tg("solo", d.solo, "Solo stages only: all events", `data-k="*" ${busy() ? "disabled" : ""}`)}${d.play ? `<span class="sp"></span><span class="pty">Party on auto ${partySel(d, d.party)}</span>` : ""}</div>` +
     `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
-    `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box event and Genesis stage is played on auto, as many times as attempts are left today. A lost battle stops the farm."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
+    `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box event and Genesis stage is played on auto, as many times as attempts are left today. A lost battle stops the farm. EX stages are always skip-ticketed."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
     `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>${msgs(d.messages)}</main>` + (S.bsh ? shardsPop() : "");
 };
 

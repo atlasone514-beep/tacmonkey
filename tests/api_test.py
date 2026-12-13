@@ -437,6 +437,38 @@ def t_box_trims_parties_and_shards():
     shard_day.FILE.unlink()
 
 
+def t_box_ex_stages_tile():
+    """2.2.1: an event's EX stages are one tile of their own (not in the units' counts), ticked
+    by event id, and the farm gets them as ex."""
+    import live_data
+    shard = lambda u: {"name": f"{u}'s Soul Shard", "type": "UnitPiece", "iname": "IT_" + u}
+    live = {"format": 1, "events": {"evx": {"name": "Ex Event", "list": "boss battle list", "quests": [
+        {"title": "Hard 1", "tab": "Hard", "max": 3, "loot": [shard("Orion")]},
+        {"title": "EX 1", "tab": "Extra", "max": 3, "loot": [shard("Orion")]},
+        {"title": "EX 2", "tab": "Extra", "max": 3, "loot": []}]}}}
+    a = fresh()
+    a._box.reload(live)
+    assert [q["title"] for q in a._box.units["Orion"]] == ["Hard 1"], a._box.units
+    g = next(g for g in a.box_view()["groups"] if g.get("eid") == "evx")
+    ex = [r for r in g["rows"] if r["mode"] == "boxex"]
+    assert len(ex) == 1 and ex[0]["key"] == "evx" and ex[0]["of"] == 2 and not ex[0]["on"], ex
+    orion = next(r for r in g["rows"] if r["unit"] == "Orion")
+    assert orion["of"] == 1 and orion["most"] == 1, orion
+    assert a._box.jobs() == []
+    v = a.box_tick("boxex", "evx", True)
+    assert a._s["box_ex"] == ["evx"] and a._box.jobs() == [("box", "evx", [])]
+    assert next(r for g in v["groups"] for r in g["rows"] if r["mode"] == "boxex")["on"]
+    assert v["left"] == 2, v["left"]
+    plan = api.box_farm.plan(live, [], None, False, {"evx"})
+    assert [q["title"] for _, q in plan] == ["EX 1", "EX 2"], plan
+    plan = api.box_farm.plan(live, ["Orion"], None, False, ())
+    assert [q["title"] for _, q in plan] == ["Hard 1"], plan
+    assert live_data.is_ex({"tab": "EX"}) and not live_data.is_ex({"tab": "Hard"})
+    a.box_tick("boxex", "evx", False)
+    assert a._s["box_ex"] == []
+    a._box.reload()
+
+
 def t_leaf_choice_and_rows():
     import genesis_farm
     a = fresh()

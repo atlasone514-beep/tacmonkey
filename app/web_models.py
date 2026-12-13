@@ -64,7 +64,9 @@ class Box:
 
     def reload(self, live=None):
         self.live = live if live is not None else live_data.load()
-        self.units = live_data.units(self.live)          # {unit: [quests]}
+        self.units = live_data.units(self.live)          # {unit: [quests]} (no EX stages)
+        self.exev = {eid: live_data.ex_quests(ev)         # {event id: its EX stages}, 2.2.1
+                     for eid, ev in self.live.get("events", {}).items() if live_data.ex_quests(ev)}
         self.owners = box_farm.quest_owners(self.live)
         self.mains = box_farm.main_events(self.live)
         self.pics = live_data.portraits(self.live)
@@ -84,14 +86,16 @@ class Box:
         self.exdata = dict(sorted(((k, v) for k, v in ex.items() if k.startswith("ch")),
                                   key=lambda kv: -int(kv[0][2:])))   # newest chapter first
 
-    # ticks
+    # ticks: units ("box"), Genesis units ("hard"), events whose EX stages are ticked ("boxex")
+    PICK_KEYS = {"box": "box_units", "hard": "genesis_units", "boxex": "box_ex"}
+
     def picks(self, mode="box"):
-        have = self.units if mode == "box" else self.gdata
-        return [u for u in self.s.get("box_units" if mode == "box" else "genesis_units", [])
+        have = {"box": self.units, "boxex": self.exev}.get(mode, self.gdata)
+        return [u for u in self.s.get(self.PICK_KEYS.get(mode, "genesis_units")) or []
                 if u in have]
 
     def set_pick(self, mode, unit, on):
-        key = "box_units" if mode == "box" else "genesis_units"
+        key = self.PICK_KEYS.get(mode, "genesis_units")
         cur = [u for u in self.s.get(key, []) if u != unit]
         if on:
             cur.append(unit)
@@ -187,12 +191,12 @@ class Box:
 
     def jobs(self):
         """[(kind, event id, units)] in the clearing order (as farm_ui_box.box_jobs)."""
-        picks, gpicks = self.picks("box"), self.picks("hard")
+        picks, gpicks, ex = self.picks("box"), self.picks("hard"), set(self.picks("boxex"))
         jobs = []
         for eid, _ev in self.events_in_order():
             here = [u for u in picks if any(q["event"] == eid for q in self.unit_quests(u))
                     and not self.skipped(eid, u)]
-            if here:
+            if here or eid in ex:   # an event with only its EX stages ticked: units []
                 jobs.append(("box", eid, here))
         if gpicks:
             jobs.append(("genesis", None, list(gpicks)))
@@ -230,6 +234,7 @@ class Box:
         (quest counts left today) and the unit tiles."""
         c = box_farm.DayCounter()
         picks, gpicks = set(self.picks("box")), set(self.picks("hard"))
+        expicks = set(self.picks("boxex"))
         groups, total_left = [], 0
         counts, gcounts = self.counts("box"), self.counts("hard")
         for kind in self.order():
@@ -270,6 +275,16 @@ class Box:
                                  "sub": "Main unit" if u in mains else
                                  ("main event only" if skip else ""), "main": u in mains,
                                  "pic": self.pics.get(u)})
+                exq = self.exev.get(eid)
+                if exq:   # 2.2.1: the EX stages, one tile next to the units, skip tickets only
+                    left = sum(1 for q in exq if not c.finished(box_farm.quest_key(eid, q),
+                                                                q.get("max") or 1))
+                    on = eid in expicks
+                    total_left += left if on else 0
+                    rows.append({"mode": "boxex", "unit": "EX stages", "key": eid,
+                                 "title": ev.get("name") or eid, "on": on, "left": left,
+                                 "of": len(exq), "skip": False, "sub": "skip tickets",
+                                 "main": False, "pic": None})
                 if rows:
                     left, total = box_farm.left_today(self.live, c, eid)
                     groups.append({"kind": kind, "eid": eid, "name": ev.get("name") or eid,
