@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-09 19:18",
+ "updated": "2026-12-13 23:49",
  "events": {
   "ADVANCE_ORION_CC": {
    "quests": [
@@ -498,11 +498,306 @@
       0.39
      ],
      "max": 3
+    },
+    {
+     "title": "A Roar and a Thunderclap - EX (Extra Stage 1)",
+     "name": "Extra Stage 1",
+     "iname": "QE_EV_ADVANCE_ORION_CC_EX_01",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ORION_CC_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_AF_ARMS_LANGHAO_01",
+       "name": "Thunderwolf Spear Shard",
+       "type": "ArtifactPiece"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 1
+    },
+    {
+     "title": "A Roar and a Thunderclap - EX (Extra Stage 2)",
+     "name": "Extra Stage 2",
+     "iname": "QE_EV_ADVANCE_ORION_CC_EX_02",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_ORION_CC_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_AF_ARMS_LANGHAO_01",
+       "name": "Thunderwolf Spear Shard",
+       "type": "ArtifactPiece"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 1
+    },
+    {
+     "title": "A Roar and a Thunderclap - EX (Extra Stage 3)",
+     "name": "Extra Stage 3",
+     "iname": "QE_EV_ADVANCE_ORION_CC_EX_03",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_AF_ARMS_LANGHAO_01",
+       "name": "Thunderwolf Spear Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ORION_CC_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 1
+    },
+    {
+     "title": "A Roar and a Thunderclap - EX (Extra Stage 4)",
+     "name": "Extra Stage 4",
+     "iname": "QE_EV_ADVANCE_ORION_CC_EX_04",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_ORION_CC_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_AF_ARMS_LANGHAO_01",
+       "name": "Thunderwolf Spear Shard",
+       "type": "ArtifactPiece"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 1
+    },
+    {
+     "title": "A Roar and a Thunderclap - EX (Extra Stage 5)",
+     "name": "Extra Stage 5",
+     "iname": "QE_EV_ADVANCE_ORION_CC_EX_05",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_ORION_CC_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_AF_ARMS_LANGHAO_01",
+       "name": "Thunderwolf Spear Shard",
+       "type": "ArtifactPiece"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 1
     }
    ],
    "kind": "map",
    "chapter": "ADVANCE_ORION_CC",
-   "list": "boss battle list",
+   "list": "archive",
    "name": "A Roar and a Thunderclap",
    "main": [
     "Langhao"
