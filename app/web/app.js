@@ -317,8 +317,14 @@ R.shops = d => {
   const q = S.shopSearch.trim().toLowerCase();
   const hits = s => !q ? 0 : (s.items || []).filter(n => n.toLowerCase().includes(q)).length;
   const shown = !q ? d.shops : d.shops.filter(s => s.name.toLowerCase().includes(q) || s.title.toLowerCase().includes(q) || hits(s));
-  const shopRow = (s, k) => row({act: "shop", k: s.key, pos: k + 1, t: esc(s.name) + (s.daily ? '<i class="chip y">Daily</i>' : ""),
-    d: q && hits(s) ? hits(s) + (hits(s) === 1 ? " item matches" : " items match") : num(s.coins) + " coins · " + s.not_bought + " not bought", tm: num(s.left_total), sm: "left to buy", c: s.key === d.key ? "yel" : "off", cls: s.key === d.key ? "sel" : ""});
+  // the number on the right follows the order the list is in (2.3.1)
+  const shopNum = s => ({to_farm: [num(s.to_farm), "to farm"], coins: [num(s.coins), "coins owned"],
+    share: [Math.round(s.share * 100) + "%", "you can buy"], not_bought: [num(s.not_bought), "not bought"],
+    sold_out: [num(s.sold_out), "sold out"],
+    goal: s.goal_left == null ? ["–", "no goal"] : s.goal_left === 0 ? ["✓", "goal reached"] : [num(s.goal_left), "goal to farm"]}[d.sort]
+    || [num(s.left_total), "left to buy"]);
+  const shopRow = (s, k) => { const [tm, sm] = shopNum(s); return row({act: "shop", k: s.key, pos: k + 1, t: esc(s.name) + (s.daily ? '<i class="chip y">Daily</i>' : ""),
+    d: q && hits(s) ? hits(s) + (hits(s) === 1 ? " item matches" : " items match") : num(s.coins) + " coins · " + (d.sort === "goal" && s.goal ? "goal " + num(s.goal) : s.not_bought + " not bought"), tm, sm, c: s.key === d.key ? "yel" : "off", cls: s.key === d.key ? "sel" : ""}); };
   const vis = shown.filter(s => !s.hidden || q), hid = q ? [] : shown.filter(s => s.hidden);
   const tower = vis.map(shopRow).join("") + (hid.length ? `<button class="fold" data-act="shophid">${S.shopHid ? "▾" : "▸"} Hidden shops (${hid.length})</button>` + (S.shopHid ? hid.map((s, k) => shopRow(s, vis.length + k)).join("") : "") : "");
   const sorts = `<select class="inp" data-in="shopsort" aria-label="Sort shops">${d.sorts.map(([k, v]) => `<option value="${k}" ${k === d.sort ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>` +

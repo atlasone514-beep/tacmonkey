@@ -1310,7 +1310,9 @@ class Api(EditorMixin, DevMixin):
             shop_model.save(self._shops)
         self._shop_show = show   # a tick / rename redraws the same filter
         sort = self._s.get("shop_sort") or "left"
-        rows = shop_model.shops_view(self._shops, sort, self._s.get("shop_desc", True))
+        script = self._s.get("script") or app_config.DEFAULT_SCRIPT
+        goals = {g["name"]: g for g in item_goal.load_goals(script) if g.get("name")}
+        rows = shop_model.shops_view(self._shops, sort, self._s.get("shop_desc", True), goals)
         key = key or self._s.get("web_shop") or (rows[0]["key"] if rows else None)
         one = shop_model.shop_view(self._shops, key, show) if key else None
         if key and one:
@@ -1321,7 +1323,8 @@ class Api(EditorMixin, DevMixin):
         return {"shops": rows, "key": key, "shop": one,
                 "scanned": shop_model.scanned_text(self._shops),
                 "sort": sort, "desc": bool(self._s.get("shop_desc", True)),
-                "sorts": [[k, label] for k, label, _ in shop_model.SORTS],
+                "sorts": [[k, f"Goal on {script}" if k == "goal" else label]
+                          for k, label, _ in shop_model.SORTS],
                 "buy_on": self._s.flag("shop_buy"),
                 "goals": len(shop_model.goals_all(self._shops)),
                 "script": self._s.get("script"), "messages": self._runner.messages()}

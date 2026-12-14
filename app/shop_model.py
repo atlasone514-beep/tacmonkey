@@ -26,7 +26,8 @@ SHOWS = ("not_bought", "sold_out", "daily", "all")
 SORTS = (("left", "Coins for all left", True), ("to_farm", "Coins still to farm", True),
          ("coins", "Coins owned", True), ("share", "Share you can buy", True),
          ("not_bought", "Items not bought", True), ("sold_out", "Items sold out", True),
-         ("name", "Name", False), ("read", "Last read", True))
+         ("name", "Name", False), ("read", "Last read", True),
+         ("goal", "Goal on this script", True))
 
 PRICE_ICON = "ui_ItemPriceIcon"   # a coin's icon: the same picture in its shop and in Coins Owned
 # Each shop's coin by its id, as the game names it in Coins Owned (read 2026-12-14). Wreath and
@@ -398,11 +399,26 @@ def scanned_text(store):
     return f"Saved scan from {when} · {n} shop{'s' * (n != 1)}"
 
 
-def shops_view(store, sort="left", desc=True):
+def goal_left(goal, shop):
+    """What a shop's coin goal still needs: its count less what's owned - the goal's own reading
+    when it's newer than the shop's scan, else the coins the scan saw. None: no goal (or no
+    number set on it)."""
+    if not goal or not goal.get("count"):
+        return None
+    owned = goal.get("owned")
+    if owned is None or (goal.get("seen") or 0) < (shop.get("read_at") or 0):
+        owned = shop.get("coins") or 0
+    return max(0, int(goal["count"]) - int(owned))
+
+
+def shops_view(store, sort="left", desc=True, goals=None):
     """[{"key", "title", "name", "coins", "left_total", "to_farm", "items", "not_bought",
     "sold_out", "daily", "share", "read_at", "hidden", "ticked_cost"}]: share = coins owned /
     left_total (0..1, for the little bar); sorted by `sort` (SORTS), biggest first when desc. Ties
-    keep the biggest left_total first."""
+    keep the biggest left_total first. goals: the script's item goals ({name: goal}, 2.3.1) ->
+    each row's "goal" (its count) and "goal_left" (goal_left); sorted by "goal", shops without
+    a goal go last."""
+    goals = goals or {}
     out = []
     hidden = set(store.get("hidden") or [])
     for s in store["shops"]:
@@ -414,12 +430,20 @@ def shops_view(store, sort="left", desc=True):
                     "to_farm": max(0, tot["left_total"] - coins),
                     "read_at": s.get("read_at") or 0, "hidden": s["key"] in hidden,
                     "ticked_cost": ticked_cost(store, s["key"], s), **tot})
+        g = goals.get(s["coin_name"])
+        out[-1]["goal"] = (g or {}).get("count") or None
+        out[-1]["goal_left"] = goal_left(g, s)
     out.sort(key=lambda r: -r["left_total"])   # the tie-break, kept by the stable sort below
     pick = {"left": lambda r: r["left_total"], "to_farm": lambda r: r["to_farm"],
             "coins": lambda r: r["coins"] or 0, "share": lambda r: r["share"],
             "not_bought": lambda r: r["not_bought"], "sold_out": lambda r: r["sold_out"],
-            "name": lambda r: r["name"].lower(), "read": lambda r: r["read_at"]}
-    return sorted(out, key=pick.get(sort, pick["left"]), reverse=desc)
+            "name": lambda r: r["name"].lower(), "read": lambda r: r["read_at"],
+            "goal": lambda r: r["goal_left"] or 0}
+    out = sorted(out, key=pick.get(sort, pick["left"]), reverse=desc)
+    if sort == "goal":   # shops with no goal on this script: after the ones with one
+        out = [r for r in out if r["goal_left"] is not None] + \
+              [r for r in out if r["goal_left"] is None]
+    return out
 
 
 def shop_view(store, key, show="all"):
@@ -505,4 +529,5 @@ __all__ = ["SCAN_FILE", "SHOWS", "SORTS", "NOT_FOR_SALE", "item_from_entry", "pa
            "empty", "load", "save", "put_shop", "toggle_tick", "find", "rest_cost",
            "shop_totals", "scanned_text", "shops_view", "shop_view", "fmt", "KNOWN_COINS",
            "restock", "reset_times", "rename", "hide", "shop_name", "short_title", "sold_in",
-           "tick_everywhere", "set_want", "want_of", "ticked_cost", "goals_all", "buy_plan"]
+           "tick_everywhere", "set_want", "want_of", "ticked_cost", "goals_all", "buy_plan",
+           "goal_left"]
