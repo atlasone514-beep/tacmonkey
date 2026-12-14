@@ -149,6 +149,7 @@ class ShopScanner(GenesisFarm):
             self.close_shop()
             return None
         self.close_shop()
+        shop["slot"] = idx   # its place in the Coin Exchange list (a buy opens it from there)
         tot = shop_model.shop_totals(shop)
         self.log(f"  {shop['title']}: {tot['items']} items, "
                  f"{tot['not_bought']} not bought, {tot['sold_out']} sold out")
@@ -192,4 +193,207 @@ class ShopScanner(GenesisFarm):
             return "Stopped."
 
 
-__all__ = ["ShopScanner", "mod_ready", "mod_version", "NEEDS_MOD"]
+# ---------- buying (2.3) ----------
+# A coin shop's items sit in a grid that scrolls sideways (2 rows, ~3 columns on screen; the
+# cells are reused, so a cell is known by its text "name | price | stock | @ | amount"). Tapping a
+# cell opens Confirm Purchase: its amount ("1 個") with - / + and a slider, and Purchase. The game
+# shows no result popup: the window closes and the stock / coins go down. Read 2026-12-14.
+CELL = COIN_WINDOW + "(Clone)/CanvasBoundsPanel/window/layout/viewport/content/item(Clone)"
+GRID_AT = (0.510, 0.455)          # a point on the item grid, for "scroll"
+CONFIRM = "EventShopBuyConfirmWindow(Clone)/CanvasBoundsPanel/window/"
+CONFIRM_ITEM = CONFIRM + "contents/left/item/item"   # its text: the item's name
+CONFIRM_CLOSE = CONFIRM + "title/close"
+AMOUNT_AT = (0.500, 0.726)        # .../slider_use/num: "1 個"
+PLUS_AT, PLUS_END = (0.640, 0.788), "slider_use/select/plus"
+MINUS_AT, MINUS_END = (0.355, 0.788), "slider_use/select/minus"
+BUY_AT, BUY_END = (0.590, 0.906), "limited_item/btn_buy"
+COINS_AT = (0.200, 0.265)         # the shop window's PaidCoin/Text_paid_coin_num
+
+
+class ShopBuyer(ShopScanner):
+    """Buys a shop's ticked items (shop_model.buy_plan rows: name, price, count) - the only part
+    of TACMonkey that spends coins. Before every press it checks what's under the point (probe):
+    the item's name in Confirm Purchase, the amount, then Purchase - anything else, it stops.
+    on_shop(shop) gets the shop as it reads after buying."""
+
+    def __init__(self, log=print, stop=None, status=None, on_shop=None, dry=False):
+        super().__init__(log=log, stop=stop, status=status, on_shop=on_shop)
+        self.dry = dry   # everything but Purchase: the amount is set, then the window closed
+
+    # ---------- getting to the shop ----------
+    def open_by_title(self, shop):
+        """Open the shop from the Coin Exchange list: its saved place first, then any banner
+        showing its coin count, then every banner (each opened and its title read)."""
+        tried, coins = set(), str(shop.get("coins") or "")
+        passes = (["slot"] if shop.get("slot") is not None else []) + ["coins", "any"]
+        for want in passes:
+            for step in range(41):
+                self.scroll(1 - step / 40)
+                for idx, node in sorted(self.nodes().items()):
+                    if idx in tried or (want == "slot" and idx != shop["slot"]) or \
+                            (want == "coins" and node["text"].replace(",", "").strip() != coins):
+                        continue
+                    tried.add(idx)
+                    self.open_shop(node)
+                    if self.title() == shop["title"]:
+                        return True
+                    self.close_shop()
+                    self.scroll(1 - step / 40)
+                if want == "slot" and shop["slot"] in tried:
+                    break
+        return False
+
+    def cell(self, name, price):
+        """The on-screen cell of an item: scroll the grid until it shows. (element, stock)"""
+        head = f"{name} | {price} |"
+
+        def look():
+            for e in self.elements():
+                if e["path"].endswith(CELL) and e["top"] and e["on"] and 0.08 < e["x"] < 0.92 \
+                        and e["text"].replace("\xa0", " ").startswith(head):
+                    return e
+            return None
+        for step in range(41):
+            self.send(f"scroll {GRID_AT[0]:.3f} {GRID_AT[1]:.3f} {step / 40:.3f}")
+            self.sleep(0.35)
+            e = look()
+            if e:
+                self.sleep(0.3)
+                e = look() or e
+                parts = [x.strip() for x in e["text"].split("|")]
+                stock = int(parts[2].replace(",", "")) if len(parts) > 2 and \
+                    parts[2].replace(",", "").isdigit() else None
+                return e, stock
+        return None, None
+
+    # ---------- Confirm Purchase ----------
+    def under(self, at, end):
+        """True when the point holds the element whose path ends with `end` (nothing pressed)."""
+        r = self.probe(at) or ""
+        return r.startswith("ok ") and r.replace(" (probe only)", "").rstrip().endswith(end)
+
+    def press_at(self, at, end, what):
+        if not self.under(at, end):
+            raise RuntimeError(f"{what} isn't where it should be - nothing bought from here on")
+        r = self.tap(at)
+        if r.startswith("ok ") and "late" not in r and not r.rstrip().endswith(end):
+            raise RuntimeError(f"pressed {r[3:]} instead of {what}")
+
+    def amount(self):
+        nums = [t for t in self.texts(self.inspect(AMOUNT_AT)) if t.replace(",", "").isdigit()]
+        return int(nums[0].replace(",", "")) if nums else None
+
+    def set_amount(self, n):
+        """Press + / - until the amount reads n (the game stops at what the coins and stock
+        allow). The amount it ends on."""
+        cur = self.amount()
+        for _ in range(n * 2 + 6):
+            if cur is None or cur == n:
+                break
+            if cur < n:
+                self.press_at(PLUS_AT, PLUS_END, "+")
+            else:
+                self.press_at(MINUS_AT, MINUS_END, "-")
+            self.sleep(0.15)
+            now = self.amount()
+            if now == cur and cur < n:   # + does nothing more: that's the most it allows
+                break
+            cur = now
+        return cur
+
+    def confirm_open(self):
+        return self.find(path_end=CONFIRM_CLOSE)
+
+    def coins_now(self):
+        nums = [t for t in self.texts(self.inspect(COINS_AT)) if t.replace(",", "").isdigit()]
+        return int(nums[0].replace(",", "")) if nums else None
+
+    def buy_one(self, row, coins):
+        """Buy one ticked item: as many as asked, the stock and the coins allow. Coins spent."""
+        name, price = row["name"], row["price"]
+        e, stock = self.cell(name, price)
+        if not e:
+            self.say(f"  {name}: not found in the shop - skipped", "bad")
+            return 0
+        n = row["count"]
+        if stock is not None and stock < 9_999:
+            n = min(n, stock)
+        if price:
+            n = min(n, coins // price)
+        if n <= 0:
+            self.say(f"  {name}: {'sold out' if stock == 0 else 'not enough coins'} - skipped",
+                     "bad")
+            return 0
+        self.press(e, name)
+        if not self.wait_for(self.confirm_open, 6):
+            raise RuntimeError(f"Confirm Purchase didn't open for {name}")
+        self.settled(2.0)
+        shown = self.find(path_end=CONFIRM_ITEM, usable=False)
+        if not shown or shown["text"].replace("\xa0", " ").strip() != name:
+            self.close_confirm()
+            raise RuntimeError(f"Confirm Purchase shows {shown and shown['text']!r}, not {name}")
+        got = self.set_amount(n)
+        if not got:
+            self.close_confirm()
+            raise RuntimeError(f"couldn't read the amount for {name}")
+        if got > n:
+            self.close_confirm()
+            raise RuntimeError(f"the amount for {name} went past {n}")
+        if self.dry:
+            if not self.under(BUY_AT, BUY_END):
+                raise RuntimeError("Purchase isn't where it should be")
+            self.log(f"  (dry run) would buy {name} x{got} for {got * price:,} coins")
+            self.close_confirm()
+            return 0
+        self.press_at(BUY_AT, BUY_END, "Purchase")
+        if not self.wait_for(lambda: not self.confirm_open(), 8):
+            raise RuntimeError(f"Confirm Purchase didn't close after buying {name}")
+        self.sleep(0.6)
+        spent = got * price
+        self.log(f"  Bought {name} x{got}" + (f" ({got * row['num']} pcs)" if row["num"] > 1 else "")
+                 + f" for {spent:,} coins" + (f" - {row['count'] - got} short" if got < row["count"] else ""))
+        return spent
+
+    def close_confirm(self):
+        btn = self.confirm_open()
+        if btn:
+            self.press(btn, "close")
+            self.wait_for(lambda: not self.confirm_open(), 5)
+
+    # ---------- the whole buy ----------
+    def buy(self, shop, rows):
+        """Buy rows (top of the shop first) in this saved shop. Returns why it ended."""
+        if not mod_ready():
+            raise RuntimeError("buying needs TAC Auto Tap 1.3.2 or newer")
+        try:
+            self.status(f"Shops: going to {shop['title']}")
+            self.navigator.go("coin shops")
+            self.settled(3.0)
+            if not self.open_by_title(shop):
+                raise RuntimeError(f"{shop['title']} isn't in the Coin Exchange list")
+            coins = self.coins_now()
+            if coins is None:
+                coins = shop.get("coins") or 0
+            spent, bought = 0, 0
+            try:
+                for row in rows:
+                    self.status(f"Shops: buying {row['name']}")
+                    got = self.buy_one(row, coins - spent)
+                    spent += got
+                    bought += bool(got)
+            finally:
+                try:   # what the shop says now, bought or stopped
+                    fresh = self.read_open("coin", str(self.coins_now() or coins - spent))
+                    fresh["slot"] = shop.get("slot")
+                    self.on_shop(fresh)
+                except (RuntimeError, Stop):
+                    pass
+            self.close_shop()
+            self.log(f"Shop buy finished: {bought} item{'s' * (bought != 1)} bought "
+                     f"for {spent:,} coins.")
+            return "Bought." if bought else "Nothing bought."
+        except Stop:   # Stop means stop: the screen is left as it is
+            return "Stopped."
+
+
+__all__ = ["ShopScanner", "ShopBuyer", "mod_ready", "mod_version", "NEEDS_MOD"]

@@ -779,6 +779,23 @@ class Api(EditorMixin, DevMixin):
         return shop_scan.ShopScanner(log=c["log"], stop=r.stop, status=r.set_status,
                                      on_shop=got, on_coins=coins).scan()
 
+    def _shop_buy_work(self, r, key):
+        import shop_scan
+        if not shop_scan.mod_ready():
+            raise Failed("buying needs TAC Auto Tap 1.3.2")
+        shop = shop_model.find(self._shops, key)
+        plan = shop_model.buy_plan(self._shops, key)
+        if not shop or not plan or not plan["rows"]:
+            return "Nothing ticked to buy."
+
+        def got(fresh):   # the shop as it reads after buying
+            shop_model.put_shop(self._shops, fresh)
+            shop_model.save(self._shops)
+            r.put("shop", key=fresh.get("key"))
+        c = self._common(r)
+        return shop_scan.ShopBuyer(log=c["log"], stop=r.stop, status=r.set_status,
+                                   on_shop=got).buy(shop, plan["rows"])
+
     def _got_parties(self, names):
         if names:
             self._s["parties"] = [n for n in names if isinstance(n, str)]
@@ -807,6 +824,14 @@ class Api(EditorMixin, DevMixin):
             return self._runner.start(
                 "daily_scan", "Daily: reading banners",
                 lambda r: self._daily_farm(r, [], on_scan=lambda bn: got(bn, r)).scan_banners(only))
+        if kind == "shop_buy":   # script = the shop's key; only with buying switched on
+            if not self._s.flag("shop_buy"):
+                return False
+            plan = shop_model.buy_plan(self._shops, script)
+            if not plan or not plan["rows"]:
+                return False
+            return self._runner.start("shop_buy", f"Shops: buying in {plan['name']}",
+                                     lambda r: self._shop_buy_work(r, script))
         if kind == "script":
             script = script or self._s.get("script")
             return self._runner.start(
@@ -1281,8 +1306,11 @@ class Api(EditorMixin, DevMixin):
 
     # ----- Shops -----
     def shops_view(self, key=None, show="all"):
-        rows = shop_model.shops_view(self._shops, self._s.get("shop_sort") or "left",
-                                     self._s.get("shop_desc", True))
+        if shop_model.restock(self._shops):   # a new game day / month since the scan
+            shop_model.save(self._shops)
+        self._shop_show = show   # a tick / rename redraws the same filter
+        sort = self._s.get("shop_sort") or "left"
+        rows = shop_model.shops_view(self._shops, sort, self._s.get("shop_desc", True))
         key = key or self._s.get("web_shop") or (rows[0]["key"] if rows else None)
         one = shop_model.shop_view(self._shops, key, show) if key else None
         if key and one:
@@ -1292,12 +1320,60 @@ class Api(EditorMixin, DevMixin):
             r["items"] = [str(i.get("name") or "") for i in shop.get("items") or []]
         return {"shops": rows, "key": key, "shop": one,
                 "scanned": shop_model.scanned_text(self._shops),
+                "sort": sort, "desc": bool(self._s.get("shop_desc", True)),
+                "sorts": [[k, label] for k, label, _ in shop_model.SORTS],
+                "buy_on": self._s.flag("shop_buy"),
+                "goals": len(shop_model.goals_all(self._shops)),
                 "script": self._s.get("script"), "messages": self._runner.messages()}
+
+    def _shops_saved(self, key):
+        shop_model.save(self._shops)
+        return self.shops_view(key, getattr(self, "_shop_show", "all"))
 
     def shop_tick(self, key, iname):
         shop_model.toggle_tick(self._shops, key, iname)
-        shop_model.save(self._shops)
-        return self.shops_view(key)
+        return self._shops_saved(key)
+
+    def shop_tick_all(self, key, iname):
+        """Tick an item in every shop that sells it (untick everywhere when it already is)."""
+        shop_model.tick_everywhere(self._shops, iname)
+        return self._shops_saved(key)
+
+    def shop_want(self, key, iname, n):
+        """Stop after n of a ticked item (blank: all that's left)."""
+        shop_model.set_want(self._shops, key, iname, None if n in (None, "") else n)
+        return self._shops_saved(key)
+
+    def shop_sort(self, sort, desc=None):
+        keys = [k for k, _, _ in shop_model.SORTS]
+        if sort in keys:
+            if desc is None:   # a new order starts in its natural direction
+                desc = dict((k, d) for k, _, d in shop_model.SORTS)[sort]
+            self._s["shop_sort"], self._s["shop_desc"] = sort, bool(desc)
+            self._s.save()
+        return self.shops_view(None, getattr(self, "_shop_show", "all"))
+
+    def shop_rename(self, key, name):
+        shop_model.rename(self._shops, key, name)
+        return self._shops_saved(key)
+
+    def shop_hide(self, key, on):
+        shop_model.hide(self._shops, key, bool(on))
+        return self._shops_saved(key)
+
+    def shop_goal_all(self):
+        """One item goal per shop with something ticked, on the current script."""
+        script = self._s.get("script") or app_config.DEFAULT_SCRIPT
+        made = []
+        for g in shop_model.goals_all(self._shops):
+            gid = item_goal.add_goal(script, name=g["coin_name"], owned=g["coins"])
+            item_goal.update_goal(script, gid, count=g["cost"])
+            made.append(g["coin_name"])
+        return {"ok": bool(made), "script": script, "n": len(made)}
+
+    def shop_buy_plan(self, key):
+        """What Buy would get in this shop (the page shows it before anything is bought)."""
+        return shop_model.buy_plan(self._shops, key)
 
     def shop_goal(self, key):
         view = shop_model.shop_view(self._shops, key)
@@ -1321,7 +1397,7 @@ class Api(EditorMixin, DevMixin):
                 "vcr_leaves": s.flag("vcr_leaves", True), "vcr_party": s.get("vcr_party") or KEEP,
                 "parties": [KEEP] + [p for p in s.get("parties") or [] if isinstance(p, str)],
                 "box_solo": s.flag("box_solo"), "genesis_solo": s.flag("genesis_solo"),
-                "box_play": s.flag("box_play"),
+                "box_play": s.flag("box_play"), "shop_buy": s.flag("shop_buy"),
                 "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
                 "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
                 "leaf_item": s.get("leaf_item") if s.get("leaf_item") in genesis_farm.LEAF_ITEMS else "drops",
@@ -1332,7 +1408,7 @@ class Api(EditorMixin, DevMixin):
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
-                "box_solo", "genesis_solo", "box_play", "box_main_only", "leaf_per", "leaf_most", "leaf_floor",
+                "box_solo", "genesis_solo", "box_play", "box_main_only", "shop_buy", "leaf_per", "leaf_most", "leaf_floor",
                 "leaf_item",
                 "key_pause", "key_stop"}
 
