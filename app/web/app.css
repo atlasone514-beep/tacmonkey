@@ -413,3 +413,13 @@ main.ed .col>.grow{flex-shrink:1}
 .shr b{display:block;font-size:14px}
 .shr small{display:block;font-size:12px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .shr .n{font:700 16px/1 var(--num,inherit);color:var(--yel)}
+/* Shops (2.3): sort in the list's header, "in N shops" ticks, the Amount box */
+.th .srt{display:flex;gap:4px;align-items:center}
+.th .srt select.inp{height:24px;font-size:12.5px;padding:0 4px}
+.th .srt .btn.sm{height:24px;padding:0 8px}
+button.chip.all{border:0;cursor:pointer;font-family:inherit;font-size:12px;line-height:18px;padding:0 6px}
+button.chip.all:hover{background:var(--edge);color:var(--fg)}
+button.chip.all.on{background:#174d31;color:#bff5d6}
+.tbl td .chip{vertical-align:1px}
+.tbl .inp.amt{width:72px;height:24px;font-size:13px;text-align:right;padding:0 6px}
+.tower .fold{display:block;width:100%;padding:8px 12px}

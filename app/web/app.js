@@ -316,30 +316,51 @@ function picker(p) {
 R.shops = d => {
   const q = S.shopSearch.trim().toLowerCase();
   const hits = s => !q ? 0 : (s.items || []).filter(n => n.toLowerCase().includes(q)).length;
-  const shown = !q ? d.shops : d.shops.filter(s => s.title.toLowerCase().includes(q) || hits(s));
-  const tower = shown.map((s, k) => row({act: "shop", k: s.key, pos: k + 1, t: esc(s.title.replace(/ Coin Exchange Shop$| Exchange Shop$/, "")),
-    d: q && hits(s) ? hits(s) + (hits(s) === 1 ? " item matches" : " items match") : num(s.coins) + " coins · " + s.not_bought + " not bought", tm: num(s.left_total), sm: "left to buy", c: s.key === d.key ? "yel" : "off", cls: s.key === d.key ? "sel" : ""})).join("");
+  const shown = !q ? d.shops : d.shops.filter(s => s.name.toLowerCase().includes(q) || s.title.toLowerCase().includes(q) || hits(s));
+  const shopRow = (s, k) => row({act: "shop", k: s.key, pos: k + 1, t: esc(s.name) + (s.daily ? '<i class="chip y">Daily</i>' : ""),
+    d: q && hits(s) ? hits(s) + (hits(s) === 1 ? " item matches" : " items match") : num(s.coins) + " coins · " + s.not_bought + " not bought", tm: num(s.left_total), sm: "left to buy", c: s.key === d.key ? "yel" : "off", cls: s.key === d.key ? "sel" : ""});
+  const vis = shown.filter(s => !s.hidden || q), hid = q ? [] : shown.filter(s => s.hidden);
+  const tower = vis.map(shopRow).join("") + (hid.length ? `<button class="fold" data-act="shophid">${S.shopHid ? "▾" : "▸"} Hidden shops (${hid.length})</button>` + (S.shopHid ? hid.map((s, k) => shopRow(s, vis.length + k)).join("") : "") : "");
+  const sorts = `<select class="inp" data-in="shopsort" aria-label="Sort shops">${d.sorts.map(([k, v]) => `<option value="${k}" ${k === d.sort ? "selected" : ""}>${esc(v)}</option>`).join("")}</select>` +
+    `<button class="btn sm" data-act="shopdir" title="${d.desc ? "Biggest first" : "Smallest first"}" aria-label="Flip the order">${d.desc ? "↓" : "↑"}</button>`;
   const sh = d.shop;
   let mid;
-  if (!sh) mid = `<div class="hero"><div class="lbl"><span class="badge">COIN SHOPS</span>reads only · never buys</div><div class="acts"><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><h1>Shops</h1><div class="clock"><b>0</b><span>shops read so far<br>scan once with the game open</span></div></div>`;
+  if (!sh) mid = `<div class="hero"><div class="lbl"><span class="badge">COIN SHOPS</span>${d.buy_on ? "buying is on" : "reads only · never buys"}</div><div class="acts"><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><h1>Shops</h1><div class="clock"><b>0</b><span>shops read so far<br>scan once with the game open</span></div></div>`;
   else {
     const t = sh.totals;
     const qi = q && sh.rows.some(i => i.name.toLowerCase().includes(q)) ? q : "";   // the shop's own name matched: all its items
     const items = sh.rows.filter(i => !qi || i.name.toLowerCase().includes(qi)).map(i => `<tr class="${i.sold_out ? "sold" : ""}"><td><button class="ck" role="checkbox" aria-checked="${i.ticked}" data-act="item" data-k="${esc(i.iname)}" ${i.sold_out ? "disabled" : ""} aria-label="Tick ${esc(i.name)}"></button></td>` +
-      `<td class="n l">${esc(i.name)}</td><td>${num(i.price)}${i.num > 1 ? ` <small style="color:var(--mut)">×${i.num}</small>` : ""}</td><td>${i.unlimited ? "∞" : num(i.left)}</td><td>${num(i.bought)}</td><td>${i.sold_out ? "Sold out" : num(i.rest)}</td></tr>`).join("");
-    mid = `<div class="hero"><div class="lbl"><span class="badge">${d.shops.length} COIN SHOPS</span>${esc(d.scanned)} · reads only, never buys</div>` +
-      `<div class="acts"><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><h1>${esc(sh.title.replace(/ Coin Exchange Shop$/, ""))}</h1>` +
-      `<div class="clock"><b>${num(sh.coins)}</b><span>${esc(sh.coin_name)} owned · ${num(t.left_total)} worth left to buy<br>${t.items} items · ${t.not_bought} not bought · ${t.sold_out} sold out</span></div></div>` +
-      `<div style="flex:none;display:flex;gap:8px;align-items:center"><input class="inp" id="shopsearch" placeholder="Search shops or items" value="${esc(S.shopSearch)}" style="flex:1"><span class="seg">${[["all", "All"], ["not_bought", "Not bought"], ["sold_out", "Sold out"]].map(([k, v]) => `<button data-act="show" data-k="${k}" aria-pressed="${S.shopShow === k}">${v}</button>`).join("")}</span></div>` +
-      `<section class="panel grow"><div class="scroll"><table class="tbl"><thead><tr><th></th><th class="l">Item</th><th>Cost</th><th>Left</th><th>Bought</th><th>For the rest</th></tr></thead><tbody>${items || `<tr><td></td><td class="l" colspan="5">No item here matches "${esc(S.shopSearch)}"</td></tr>`}</tbody></table></div></section>` +
+      `<td class="n l">${esc(i.name)}${i.reset === "daily" ? '<i class="chip y">Daily</i>' : ""}${i.elsewhere ? `<button class="chip all${i.everywhere ? " on" : ""}" data-act="itemall" data-k="${esc(i.iname)}" title="${i.everywhere ? "Untick it in every shop" : "Tick it in every shop that sells it"}">${i.everywhere ? "✓ " : ""}${i.elsewhere + 1} shops</button>` : ""}</td>` +
+      `<td>${num(i.price)}${i.num > 1 ? ` <small style="color:var(--mut)">×${i.num}</small>` : ""}</td><td>${i.unlimited ? "∞" : num(i.left) + "/" + num(i.max)}</td><td>${i.sold_out ? "Sold out" : num(i.rest)}</td>` +
+      `<td>${i.ticked && !i.sold_out ? `<input class="inp amt" data-in="shopwant" data-k="${esc(i.iname)}" inputmode="numeric" value="${i.capped ? esc(i.want) : ""}" placeholder="${i.unlimited ? "0" : "all " + num(i.left)}" aria-label="How many of ${esc(i.name)}" title="Stop after this many (blank: all that's left)">` : ""}</td></tr>`).join("");
+    const segs = [["all", "All"], ["not_bought", "Not bought"], ["sold_out", "Sold out"]].concat(t.daily ? [["daily", "Daily"]] : []);
+    mid = `<div class="hero"><div class="lbl"><span class="badge">${d.shops.length} COIN SHOPS</span>${esc(d.scanned)} · ${d.buy_on ? "buying is on" : "reads only, never buys"}</div>` +
+      `<div class="acts"><button class="btn" data-act="shopmore" aria-label="More for this shop">⋯</button><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><h1 title="${esc(sh.title)}">${esc(sh.name)}</h1>` +
+      `<div class="clock"><b>${num(sh.coins)}</b><span>${esc(sh.coin_name)} owned · ${num(t.left_total)} worth left to buy<br>${t.items} items · ${t.not_bought} not bought · ${t.sold_out} sold out${t.daily ? ` · ${t.daily} daily` : ""}</span></div></div>` +
+      `<div style="flex:none;display:flex;gap:8px;align-items:center"><input class="inp" id="shopsearch" placeholder="Search shops or items" value="${esc(S.shopSearch)}" style="flex:1"><span class="seg">${segs.map(([k, v]) => `<button data-act="show" data-k="${k}" aria-pressed="${S.shopShow === k}">${v}</button>`).join("")}</span></div>` +
+      `<section class="panel grow"><div class="scroll"><table class="tbl"><thead><tr><th></th><th class="l">Item</th><th>Cost</th><th>Stock</th><th>Remaining</th><th>Amount</th></tr></thead><tbody>${items || `<tr><td></td><td class="l" colspan="5">${S.shopSearch ? `No item here matches "${esc(S.shopSearch)}"` : "Nothing here"}</td></tr>`}</tbody></table></div></section>` +
       `<div class="ctl">Ticked: <b>${num(sh.ticked_cost)}</b> coins · you have ${num(sh.coins)} · <b>${num(sh.to_farm)}</b> to farm<span class="sp"></span>` +
+      tg("shopbuyon", d.buy_on, "Buying", 'title="Let TACMonkey buy the ticked items in the game"') +
+      (d.buy_on ? `<button class="btn" data-act="shopbuy" ${sh.ticked_cost && sh.kind === "coin" && !busy() ? "" : "disabled"}>Buy ticked</button>` : "") +
+      (d.goals > 1 ? `<button class="btn" data-act="shopgoals">Goals for ${d.goals} shops</button>` : "") +
       `<button class="btn go" data-act="shopgoal" ${sh.ticked_cost ? "" : "disabled"}>Set goal on ${esc(d.script)}</button></div>`;
   }
   const none = q ? `<div class="empty">No shop or item matches "${esc(S.shopSearch)}".</div>` : '<div class="empty">No shops read yet.</div>';
-  return `<main><section class="tower"><div class="th">Left to buy<span>${q ? shown.length + " of " + d.shops.length + " shops" : "biggest first"}</span></div><div class="scroll">${tower || none}</div></section>` +
+  return `<main><section class="tower"><div class="th">Shops<span class="srt">${q ? shown.length + " of " + d.shops.length + " shops" : sorts}</span></div><div class="scroll">${tower || none}</div></section>` +
     `<section class="col">${mid}</section>${msgs(d.messages, "Messages")}</main>`;
 };
-
+/* the Buy warning: every item, how many, what it costs, and what won't be bought */
+async function shopBuy(d) {
+  const p = await call("shop_buy_plan", d.key);
+  if (!p || !p.rows.length) return toast("Nothing ticked to buy");
+  const lines = p.rows.map(r => `${r.name} ×${num(r.count)}${r.num > 1 ? ` (${num(r.count * r.num)} pcs)` : ""}: ${num(r.cost)}` + (r.afford < r.count ? ` (coins cover ${num(r.afford)})` : ""));
+  const text = `TACMonkey will buy these in ${p.name} in the game:\n\n${lines.join("\n")}\n\nCost: ${num(p.cost)} of your ${num(p.coins)} ${p.coin_name}.` +
+    (p.short ? `\nYour coins run out first: ${num(p.short)} of them won't be bought.` : "") +
+    "\n\nThe game can't undo a purchase. Keep the game open and don't touch it until it's done.";
+  if (!await ask({title: "Buy in the game?", text, ok: `Buy for ${num(p.spend)} coins`, danger: true})) return;
+  if (await call("run", "shop_buy", d.key)) toast("Buying…"); else toast("Something is running already");
+  return poll();
+}
 /* VCR */
 R.vcr = d => {
   const how = [["Go", "starts the quest"], ["Battle on auto", "plays itself"], ["Quest Missions", "results"], ["Try Again!", "same quest"], ["Go again", "next run"]];
@@ -503,6 +524,18 @@ document.addEventListener("click", async e => {
     case "show": S.shopShow = k; return load("shops", d.key);
     case "item": S.data.shops = await call("shop_tick", d.key, k); return draw();
     case "shopgoal": { const r = await call("shop_goal", d.key); if (r && r.ok) toast(`Item goal on ${r.script}: ${r.name} ×${num(r.count)}`); return; }
+    case "shopgoals": { const r = await call("shop_goal_all"); if (r && r.ok) toast(`${r.n} item goals set on ${r.script}`); return; }
+    case "itemall": e.stopPropagation(); S.data.shops = await call("shop_tick_all", d.key, k); return draw();
+    case "shophid": S.shopHid = !S.shopHid; return draw();
+    case "shopdir": S.data.shops = await call("shop_sort", d.sort, !d.desc); return draw();
+    case "shopmore": return popMenu(a, `<button data-act="shopren" data-close>Rename<small>its name on this page</small></button>` +
+      `<button data-act="shophide" data-close>${d.shop.hidden ? "Show it again" : "Hide it"}<small>${d.shop.hidden ? "back in the list" : "to the bottom of the list"}</small></button>`);
+    case "shopren": { const n = await ask({title: "Rename shop", text: `Its name on this page (the game calls it ${d.shop.title}). Leave it blank for the game's name.`, input: d.shop.name, ok: "Rename"});
+      if (n == null) return; S.data.shops = await call("shop_rename", d.key, n); return draw(); }
+    case "shophide": S.data.shops = await call("shop_hide", d.key, !d.shop.hidden); return draw();
+    case "shopbuyon": { if (!d.buy_on && !await ask({title: "Let TACMonkey buy?", text: "With buying on, Buy ticked spends your coins in the game on the ticked items: as many of each as its Amount says (blank: all that's left), top of the shop first, until your coins run out.\n\nYou see the full list and the cost before each buy. The game can't undo a purchase.", ok: "Turn buying on", danger: true})) return;
+      await call("set", "shop_buy", !d.buy_on); return load(); }
+    case "shopbuy": return shopBuy(d);
   }
 });
 document.addEventListener("change", async e => {
@@ -511,6 +544,8 @@ document.addEventListener("change", async e => {
   if (CHG[k]) return CHG[k](el);
   if (k === "qend") { S.data.today = await call("queue_end", el.value); return draw(); }
   if (k === "order") { S.data.box = await call("box_order", el.value); return draw(); }
+  if (k === "shopsort") { S.data.shops = await call("shop_sort", el.value); return draw(); }
+  if (k === "shopwant") { const d = S.data.shops, v = el.value.trim(); S.data.shops = await call("shop_want", d.key, el.dataset.k, v === "" ? null : Math.max(0, parseInt(v) || 0)); return draw(); }
   if (k === "pktick") { const t = S.picker.ticks; el.checked ? t.add(el.dataset.k) : t.delete(el.dataset.k); return draw(); }
   if (k === "dparty") { S.data.daily = await call("daily_party", el.dataset.k, el.value); return draw(); }
   if (k === "vcrparty") { await call("set", "vcr_party", el.value); return load(); }
