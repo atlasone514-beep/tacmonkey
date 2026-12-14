@@ -164,6 +164,22 @@ def t_old_scan_still_loads():
     assert v["ticked_cost"] == 2 and v["name"] == "Old" and m.shops_view(st)[0]["daily"] == 0
 
 
+def t_goal_sort():
+    st = m.empty()
+    for key, coins in (("A", 100), ("B", 50), ("C", 10)):
+        sh = shop(f"{key} Coin Exchange Shop", "", "", coins, entry("I" + key, "Item", 5, 3, coin=key))
+        sh["read_at"] = 1000
+        m.put_shop(st, sh)
+    goals = {"A Coin": {"count": 500, "owned": 300, "seen": 2000},   # read after the scan: 200 left
+             "C Coin": {"count": 40, "owned": 99, "seen": 10}}       # older than the scan: 40 - 10
+    rows = m.shops_view(st, "goal", True, goals)
+    assert [(r["key"], r["goal_left"]) for r in rows] == [("A", 200), ("C", 30), ("B", None)], rows
+    rows = m.shops_view(st, "goal", False, goals)
+    assert [r["key"] for r in rows] == ["C", "A", "B"]   # no goal stays last either way
+    assert m.goal_left({"count": 5, "owned": 9, "seen": 2000}, st["shops"][0]) == 0
+    assert m.goal_left({"count": 0}, st["shops"][0]) is None
+
+
 # ---------- buying, on a fake shop window ----------
 class FakeShop(shop_scan.ShopBuyer):
     """The coin shop window and its Confirm Purchase, as the mod shows them (2026-12-14)."""
