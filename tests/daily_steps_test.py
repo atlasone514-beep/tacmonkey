@@ -1,0 +1,238 @@
+"""Tests of the Daily banner scan on the step engine (2.1, DailyFarm.read_banner_steps) on a fake
+event list: a banner with stages, one that opens another screen, a slow stage list, a tap the
+list ignores. No game, no mod.
+
+    python tests/daily_steps_test.py
+"""
+import os
+import pathlib
+import sys
+import tempfile
+import time
+import traceback
+
+os.environ["TACMONKEY_DATA"] = tempfile.mkdtemp()
+os.environ["TACMONKEY_ENGINE"] = "1"
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "app"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+
+import daily_farm  # noqa: E402
+import daily_model  # noqa: E402
+import event_scan  # noqa: E402
+from flow_test import FakeGame, el  # noqa: E402
+
+SEL = event_scan.EVENT_SCREEN
+LIST = SEL + "ChapterList/contents/viewport/list/"
+
+
+def chapters(g):
+    out = [el(LIST + f"{b}(Clone)/bg", f"banner {b}") for b in ("b1", "b2", "b3")]
+    for i, e in enumerate(out):
+        e["y"] = 0.3 + 0.2 * i
+    return out + [el(SEL + "ChapterList/Bottom/back", "Back")]
+
+
+SCREENS = {
+    "events": chapters,
+    "stages b1": [el(SEL + "QuestList/contents/viewport/list/row(Clone)", "Stage A"),
+                  el(SEL + "QuestList/Bottom/back/back", "Back")],
+    "point b2": [el("PointQuest(Clone)/window/back", "Back")],
+    "stages b3": [el(SEL + "QuestList/contents/viewport/list/row(Clone)", "Stage C"),
+                  el(SEL + "QuestList/Bottom/back/back", "Back")],
+}
+MOVES = {
+    ("events", "b1(Clone)/bg"): "stages b1",
+    ("events", "b2(Clone)/bg"): "point b2",
+    ("events", "b3(Clone)/bg"): "stages b3",
+    ("stages b1", "back/back"): "events",
+    ("stages b3", "back/back"): "events",
+    ("point b2", "window/back"): "events",
+}
+
+
+class FakeScanner:
+    def __init__(self, g):
+        self.g = g
+
+    def on_event_list(self):
+        return self.g.at == "events"
+
+    def back_to_event_list(self):
+        assert self.g.at == "events", f"back_to_event_list on {self.g.at}"
+
+    def visible_events(self):
+        return {"b1": {}, "b2": {}, "b3": {}} if self.g.at == "events" else {}
+
+    def scroll_list(self, which, v):
+        pass
+
+
+class Farm(daily_farm.DailyFarm):
+    """A DailyFarm whose game is the fake: no mod, no window."""
+
+    def __init__(self, g):   # noqa - none of the farm's own set-up
+        import threading
+        self.g, self.stop, self.lag, self.pause = g, g.stop, 1.0, threading.Event()
+        self.scanner = FakeScanner(g)
+        self._flow_rec = False
+        self.logs = []
+        self.recovered = 0
+
+    def elements(self, usable=False):
+        return self.g.elements()
+
+    def tap(self, p):
+        self.g.tap(p)
+
+    def sleep(self, s):
+        self.g.sleep(s)
+
+    def now(self):
+        return self.g.now()
+
+    def log(self, m, tag=None):
+        self.logs.append(m)
+
+    def open_rows(self):
+        row = next(e for e in self.g.elements() if "QuestList/contents" in e["path"])
+        return [{"title": row["text"], "ap": 10, "per_day": 1}]
+
+    def recover(self):
+        self.recovered += 1
+
+    def go_list(self, kind):
+        self.g.at = "events"
+
+    @property
+    def navigator(self):
+        import navigator
+        return navigator.Navigator(self)
+
+
+def farm(**kw):
+    g = FakeGame(SCREENS, "events", dict(MOVES), **kw)
+    return Farm(g), g
+
+
+def t_banner_with_stages():
+    f, g = farm()
+    b = f.read_banner_steps("b1", "daily", "banner b1", 0)
+    assert b["kind"] == "stages" and [s["title"] for s in b["stages"]] == ["Stage A"], b
+    assert g.at == "events"
+    assert [t.rsplit("/", 1)[-1] for t in g.taps] == ["bg", "back"], g.taps
+
+
+def t_banner_that_opens_another_screen():
+    f, g = farm()
+    t0 = g.now()
+    b = f.read_banner_steps("b2", "event", "banner b2", 1)
+    assert b["kind"] == "other", b
+    assert g.at == "events" and f.recovered == 0
+    assert g.now() - t0 < 8, f"took {g.now() - t0:.1f} s of game time"
+
+
+def t_slow_stage_list_is_not_another_screen():
+    f, g = farm(delay=12)   # 12 reads of nothing on top after each tap
+    b = f.read_banner_steps("b3", "daily", "", 2)
+    assert b["kind"] == "stages", b
+
+
+def t_ignored_tap_is_made_again():
+    f, g = farm()
+    real = g.tap
+    state = {"n": 0}
+
+    def tap(p):
+        e = next((e for e in g.last if (e["x"], e["y"]) == tuple(p)), None)
+        if e and e["path"].endswith("b1(Clone)/bg") and state["n"] == 0:
+            state["n"] += 1
+            g.taps.append(e["path"])
+            return
+        real(p)
+    g.tap = tap
+    b = f.read_banner_steps("b1", "daily", "", 0)
+    assert b["kind"] == "stages"
+    assert sum(t.endswith("b1(Clone)/bg") for t in g.taps) == 2, g.taps
+
+
+def t_recently_read_skipped():
+    """Other-screen banners are skipped for 14 days; ones read lately only when resuming a scan
+    that was cut off (2.4: a scan you start again on purpose reads them all)."""
+    store = daily_model.empty()
+    old = time.time() - 30 * 86400
+    store["banners"] = [
+        {**daily_model.make_banner("other_new", "event", [], other=True)},
+        {**daily_model.make_banner("other_old", "event", [], other=True), "read_at": old},
+        {**daily_model.make_banner("fresh", "daily", [{"title": "A"}])},
+        {**daily_model.make_banner("stale", "daily", [{"title": "B"}]), "read_at": old},
+    ]
+    daily_model.save(store)
+    f, _ = farm()
+    assert f.recently_read() == {"other_new"}, f.recently_read()
+    assert f.recently_read(time.time() - 60) == {"other_new", "fresh"}, \
+        f.recently_read(time.time() - 60)
+
+
+class ScanFarm(Farm):
+    """Farm with the rest of a full scan faked: the list's banners, the saved scan, a Stop."""
+
+    def __init__(self, g, stop_after=None):
+        super().__init__(g)
+        self.read, self.stop_after = [], stop_after
+
+    def go_list(self, kind):
+        self.kind = kind
+        self.g.at = "events"
+
+    def banner_texts(self):   # Daily Quests: b1, b2; Event Quest: b3
+        ids = ("b1", "b2") if self.kind == "daily" else ("b3",)
+        return {b: f"banner {b}" for b in ids}
+
+    def status(self, text):
+        pass
+
+    def say(self, text, tag):
+        self.logs.append(text)
+
+    def leave_to_list(self):
+        pass
+
+    def on_scan(self, banner):
+        self.read.append(banner["id"])
+        store = daily_model.load()
+        daily_model.put_banner(store, banner)
+        daily_model.save(store)
+        if self.stop_after and len(self.read) >= self.stop_after:
+            raise daily_farm.Stop()
+
+
+def t_scan_resumes_only_after_a_cut_off():
+    daily_model.save(daily_model.empty())
+    daily_farm._open_scan.clear()
+    f, _ = farm()
+    f = ScanFarm(f.g, stop_after=1)
+    assert f.scan_banners() == "Stopped." and f.read == ["b1"]
+    f = ScanFarm(f.g)                     # started again: picks up after b1
+    assert f.scan_banners() == "Read." and f.read == ["b2", "b3"], f.read
+    assert any("1 skipped (read before the scan was stopped" in m for m in f.logs), f.logs
+    f = ScanFarm(f.g)                     # the last one finished: all again, but b2 opens
+    assert f.scan_banners() == "Read." and f.read == ["b1", "b3"], f.read   # another screen
+
+
+def main():
+    tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
+    bad = 0
+    for name, fn in tests:
+        try:
+            fn()
+            print(f"pass  {name}")
+        except Exception:
+            bad += 1
+            print(f"FAIL  {name}")
+            traceback.print_exc()
+    print(f"\n{len(tests) - bad} of {len(tests)} passed")
+    sys.exit(1 if bad else 0)
+
+
+if __name__ == "__main__":
+    main()

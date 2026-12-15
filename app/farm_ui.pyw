@@ -671,6 +671,10 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.check(row, "Check for updates when TACMonkey starts", self.check_updates,
                    self.save_settings).pack(side="left")
         self.small_button(row, "Check now", self.check_for_updates).pack(side="right")
+        self.engine_on = tk.BooleanVar(value=True)
+        self.check(card, "Step engine: find the way around the game by steps that look at the "
+                   "screen first (off: the old way)", self.engine_on,
+                   self.save_settings).pack(fill="x", pady=(4, 0))
         # the keys that pause / stop from any window (gamewin.hotkeys)
         self.key_pause, self.key_stop = tk.StringVar(value="F8"), tk.StringVar(value="F9")
         row = tk.Frame(card, bg=PANEL)
@@ -977,6 +981,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.import_asked = s.get("import_asked", False)
         self.tidy_asked = s.get("tidy_asked", False)
         self.check_updates.set(s.get("check_updates", True))
+        self.engine_on.set(s.get("engine", True))
         self.key_pause.set(s.get("key_pause") if s.get("key_pause") in gamewin.HOTKEYS else "F8")
         self.key_stop.set(s.get("key_stop") if s.get("key_stop") in gamewin.HOTKEYS else "F9")
         self.keys_prev = (self.key_pause.get(), self.key_stop.get())
@@ -1060,6 +1065,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
                                             "import_asked": self.import_asked,
                                             "tidy_asked": self.tidy_asked,
                                             "check_updates": self.check_updates.get(),
+                                            "engine": self.engine_on.get(),
                                             "key_pause": self.key_pause.get(),
                                             "key_stop": self.key_stop.get(),
                                             "notify_done": self.notify_done.get(),

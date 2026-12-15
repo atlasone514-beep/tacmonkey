@@ -31,11 +31,16 @@ AFTER_PRESS = 0.3      # s after a press before the next read (the screen starts
 
 
 class FlowError(RuntimeError):
-    """A task that couldn't go on. .trace: its last events (dicts), for the log / a report."""
+    """A task that couldn't go on. .trace: its last events (dicts), for the log / a report.
+    .step: the step it was about ("" = the task as a whole); .kind: what went wrong - "timeout"
+    (nothing that may come next showed), "exceeded" (a step ran its max_tries), "repeated" (an
+    interrupt kept coming), "total" (the whole task's time ran out), "refused" (the gem guard)
+    or "failed" (an action gave up). Callers go by these, never by the message's words."""
 
-    def __init__(self, msg, trace=()):
+    def __init__(self, msg, trace=(), step="", kind="failed"):
         super().__init__(msg)
         self.trace = list(trace)
+        self.step, self.kind = step, kind
 
 
 # ---------- the screen and checks on it ----------
@@ -143,6 +148,8 @@ class Step:
     end: bool = False          # the task is done when it runs
     allow: tuple = ()          # OK / Confirm-type buttons it may press (path ends or texts)
     max_streak: int = 0        # interrupts: times in a row before giving up (0: STREAK)
+    max_wait: float = 0.0      # interrupts: s in a row before giving up, stretched by the game's
+    #                            lag (replaces max_streak when set: loading on a slow game)
     pre_delay: float = 0.0
     post_delay: float = 0.0
     note: str = ""             # the log line when it runs ("" = none)
@@ -180,9 +187,11 @@ class Run:
         self.anchors = {}
         self.hits = collections.Counter()
         self.streak = collections.Counter()
+        self.streak_since = {}         # interrupt -> when its streak began (max_wait)
         self.trace = collections.deque(maxlen=TRACE)
         self.rounds = self.presses = 0
         self.screen = None
+        self.current = None            # the step acting now (an action's fail() is about it)
 
     # ----- what the actions use -----
     def lag(self):
@@ -209,7 +218,8 @@ class Run:
         label = what or text_of(e) or e["path"].rsplit("/", 1)[-1]
         if why:
             self.emit("refused", step, f"{label}: {why}")
-            raise FlowError(f"{self.flow.name}: refused to press {label} - {why}", self.trace)
+            raise FlowError(f"{self.flow.name}: refused to press {label} - {why}", self.trace,
+                            step.name if step else "", "refused")
         self.c.tap((e["x"], e["y"]))
         self.presses += 1
         if self.recorder:
@@ -222,7 +232,8 @@ class Run:
         why = guard.refuse_probe(probe(p)) if probe else None
         if why:
             self.emit("refused", step, f"{what}: {why}")
-            raise FlowError(f"{self.flow.name}: refused to tap {what} - {why}", self.trace)
+            raise FlowError(f"{self.flow.name}: refused to tap {what} - {why}", self.trace,
+                            step.name if step else "", "refused")
         self.c.tap(p)
         self.presses += 1
         if self.recorder:
@@ -230,19 +241,25 @@ class Run:
                                  step.name if step else "")
 
     def emit(self, kind, step=None, why=""):
+        name = step.name if isinstance(step, Step) else (step or "")
         ev = {"t": round(self.now(), 2), "flow": self.flow.name, "kind": kind,
-              "step": step.name if step else "", "why": why, "round": self.rounds}
+              "step": name, "why": why, "round": self.rounds}
         self.trace.append(ev)
         if self.on_event:
             self.on_event(ev)
         return ev
 
-    def fail(self, msg):
-        self.emit("failed", None, msg)
+    def fail(self, msg, step=None, kind="failed"):
+        """End the task. step: the step it's about (a Step or its name; "" = the whole task;
+        None = the step acting now, for an action that gives up)."""
+        if step is None:
+            step = self.current
+        name = step.name if isinstance(step, Step) else (step or "")
+        self.emit("failed", name, msg)
         if self.recorder:
             self.recorder.error(self.rounds, self.screen.els if self.screen else [], msg,
                                 list(self.trace))
-        raise FlowError(f"{self.flow.name}: {msg}", self.trace)
+        raise FlowError(f"{self.flow.name}: {msg}", self.trace, name, kind)
 
     # ----- the loop -----
     def resolve(self, names):
@@ -266,7 +283,7 @@ class Run:
     def settle(self, step, m):
         """The match once it has stayed in one place for step.settle s (a list still sliding
         in), or None if it went away."""
-        if not step.settle or not isinstance(m, dict):
+        if not step.settle or not isinstance(m, dict) or "x" not in m:
             return m
         spot, since = (round(m["x"], 3), round(m["y"], 3)), self.now()
         end = since + max(3.0, step.settle * 6) * self.lag()
@@ -284,6 +301,7 @@ class Run:
         return m
 
     def act(self, step, m):
+        self.current = step
         if step.pre_delay:
             self.sleep(step.pre_delay)
         before = self.presses
@@ -313,7 +331,8 @@ class Run:
             if pause and pause():          # the game may have been used meanwhile: look again
                 deadline = self.now() + self.wait_for(came_from)
             if self.now() - start > f.timeout * self.lag():
-                self.fail(f"the whole task took over {f.timeout * self.lag() / 60:.0f} min")
+                self.fail(f"the whole task took over {f.timeout * self.lag() / 60:.0f} min", "",
+                          "total")
             self.rounds += 1
             try:
                 screen = self.read()
@@ -333,11 +352,13 @@ class Run:
                 step, m = hit
                 self.hits[step.name] += 1
                 self.streak.clear()
+                self.streak_since.clear()
                 in_error = False
                 if step.max_tries and self.hits[step.name] > step.max_tries:
                     self.emit("exceeded", step, f"ran {step.max_tries} times")
                     if not step.exceeded:
-                        self.fail(f"{step.name} came {step.max_tries} times without getting on")
+                        self.fail(f"{step.name} came {step.max_tries} times without getting on",
+                                  step, "exceeded")
                     waiting, came_from = self.resolve(step.exceeded), step
                     deadline = self.now() + self.wait_for(step)
                     continue
@@ -359,10 +380,15 @@ class Run:
                 step, m = irq
                 self.hits[step.name] += 1
                 self.streak[step.name] += 1
+                since = self.streak_since.setdefault(step.name, self.now())
                 if step.max_tries and self.hits[step.name] > step.max_tries:
-                    self.fail(f"{step.name} came {step.max_tries} times")
-                if self.streak[step.name] > (step.max_streak or STREAK):
-                    self.fail(f"{step.name} keeps coming back")
+                    self.fail(f"{step.name} came {step.max_tries} times", step, "exceeded")
+                if step.max_wait:
+                    if self.now() - since > step.max_wait * self.lag():
+                        self.fail(f"{step.name} went on for over "
+                                  f"{step.max_wait * self.lag():.0f} s", step, "repeated")
+                elif self.streak[step.name] > (step.max_streak or STREAK):
+                    self.fail(f"{step.name} keeps coming back", step, "repeated")
                 self.act(step, m)
                 self.emit("interrupt", step, self.describe(m))
                 deadline = self.now() + self.wait_for(came_from)   # the screen was busy
@@ -378,7 +404,7 @@ class Run:
                                         list(self.trace))
                 errs = self.resolve(came_from.on_error if came_from else f.on_error)
                 if in_error or not errs:
-                    self.fail(f"{names} didn't show{where}")
+                    self.fail(f"{names} didn't show{where}", came_from or "", "timeout")
                 waiting, in_error = errs, True
                 deadline = self.now() + self.wait_for(came_from)
                 continue
@@ -445,13 +471,17 @@ def _popup_allow():
 
 POPUP_STEP = Step("known popup", _known_popup, _answer_popup, max_streak=6)
 DIALOG_STEP = Step("menu dialog", _map_dialog, _close_dialog, max_streak=6)
-LOADING_STEP = Step("loading", nothing_on_top, None, max_streak=80)   # ~40 s of nothing
+# nothing on top: a loading screen. Up to 90 s in a row (more on a slow game: logging in again
+# after the title screen takes a while), then the task gives up
+LOADING_STEP = Step("loading", nothing_on_top, None, max_wait=90.0)
 
 
 def standard_interrupts():
     """Known popups (Peddler Shop, Login Bonus, Level Up, server error ...), the menu map's
     dialogs, and loading. Unknown popups aren't here: they're looked at on error only."""
     POPUP_STEP.allow = _popup_allow()
+    import navigator   # the menu map's dialogs: their "safe" button was picked by hand (a one-OK
+    DIALOG_STEP.allow = tuple(d["safe"] for d in navigator.load_map()[1].values())   # notice)
     return [POPUP_STEP, DIALOG_STEP, LOADING_STEP]
 
 
@@ -466,27 +496,41 @@ def unknown_popup_step(name="unknown popup", next=()):
 
 
 # ---------- record and replay ----------
+MAX_RECORDING = 10 * 1024 * 1024   # bytes of screens in one recording; presses and errors go on
+
+
 class Recorder:
     """Saves each round's list (only when the screen changed) and every press as JSON lines, to
-    replay a run without the game; errors keep their trace. One file per run."""
+    replay a run without the game; errors keep their trace. One file per run. The file is opened
+    for each line (nothing stays open when a job ends early), screens stop being saved once the
+    file holds MAX_RECORDING bytes, and a file that can't be written turns recording off: it
+    never stops a farm."""
 
-    def __init__(self, path):
+    def __init__(self, path, limit=MAX_RECORDING):
         self.path = path
         self.last = None
-        self.f = None
+        self.size, self.limit, self.broken = 0, limit, False
 
     def _write(self, rec):
-        if self.f is None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.f = open(self.path, "a", encoding="utf-8")
-        self.f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        self.f.flush()
+        if self.broken:
+            return
+        line = json.dumps(rec, ensure_ascii=False) + "\n"
+        try:
+            if not self.size:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+            with open(self.path, "a", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            self.broken = True
+            return
+        self.size += len(line.encode("utf-8"))
 
     def round(self, n, els):
         key = json.dumps(els, sort_keys=True, ensure_ascii=False)
         if key != self.last:
             self.last = key
-            self._write({"t": round(time.time(), 2), "n": n, "els": els})
+            if self.size < self.limit:
+                self._write({"t": round(time.time(), 2), "n": n, "els": els})
 
     def action(self, n, kind, what, step):
         self._write({"t": round(time.time(), 2), "n": n, "act": kind, "what": what,
@@ -497,9 +541,7 @@ class Recorder:
                      "trace": trace})
 
     def close(self):
-        if self.f:
-            self.f.close()
-            self.f = None
+        """Nothing stays open between lines; kept for the callers."""
 
 
 def recorder_for(name, folder=None, keep=20):

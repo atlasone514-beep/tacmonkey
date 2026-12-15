@@ -14,6 +14,8 @@ import json
 import time
 
 import app_config
+import engine
+import flow as F
 
 MAP_FILES = (app_config.RES_DIR / "screen_map.json",
              app_config.RES_DIR.parent / "data" / "screen_map.json")   # run from source
@@ -218,6 +220,8 @@ class Navigator:
 
     def go(self, target, tries=16):
         """Get to the target screen from wherever the game is. RuntimeError if it can't."""
+        if engine.on():
+            return self.go_steps(target)
         want = self.route(target)
         if want is None:
             raise RuntimeError(f"no route to {target}")
@@ -324,3 +328,181 @@ class Navigator:
                     self.f.wait_for(lambda: not self.find_step(step), 3)
                 self.f.sleep(0.5 if self.find_step(step) else 0.25)   # a tab: its list redraws
         return pressed
+
+
+    # ---------- 2.1: the same walk as steps on the engine (flow.py) ----------
+    def go_steps(self, target):
+        """go() on the step engine: every round it looks at the screen and does the one thing
+        that fits - the route's next button, the screen's Back, leave a results screen, wait out
+        a battle - with the engine's popups, loading, server errors, Stop and Pause. A press the
+        game ignored (its screen still sliding in) is simply made again on a later round."""
+        want = self.route(target)
+        if want is None:
+            raise RuntimeError(f"no route to {target}")
+        now = getattr(self.f, "now", time.time)
+        lag = lambda: max(1.0, float(getattr(self.f, "lag", 1.0) or 1.0))
+        seen = {}   # what the checks noticed: when a screen came, the last press
+
+        def where(s):
+            return self.where(s.els)
+
+        def at_target(s):
+            if where(s) != target:
+                return None
+            mark = self.screens[target].get("marker") or ""
+            return next((e for e in s.top if mark and mark in e["path"]), True)
+
+        def next_button(s):
+            """(position in the route, its button) for the route's next press, or None."""
+            here = where(s)
+            spots = []
+            have = self.route(here) if here else None
+            if here == "home" or (have is not None and have == want[:len(have)]
+                                  and "<" not in "".join(have)):
+                spots.append(len(have or []))
+            if seen.get("pos") is not None:
+                spots.append(seen["pos"])
+            for pos in spots:
+                if pos >= len(want) or want[pos].startswith("<"):
+                    continue
+                step = want[pos]
+                if step.startswith("@"):
+                    return pos, step, None
+                btn = self.find_step(step, s.els)
+                if btn:
+                    return pos, step, btn
+            return None
+
+        def forward_check(s):
+            got = next_button(s)
+            if not got:
+                return None
+            pos, step, btn = got
+            last = seen.get("pressed")
+            if last and last[0] == pos and now() - last[1] < 1.2 * lag():
+                return None   # just pressed: give the game a moment before pressing it again
+            return {**(btn or {}), "_pos": pos, "_step": step}
+
+        def forward_act(run, m):
+            pos, step = m["_pos"], m["_step"]
+            if step.startswith("@"):
+                x, y = (float(v) for v in step[1:].split(","))
+                run.tap_at((x, y), FORWARD, step)
+            else:
+                run.press(m, FORWARD, step.rsplit("/", 1)[-1].split("|")[0])
+            seen["pos"], seen["pressed"] = pos + 1, (pos, now())
+            for k in [k for k in seen if isinstance(k, tuple) and k[0] == "since"]:
+                del seen[k]
+
+        def on_route(here):
+            have = self.route(here)
+            return here == "home" or (have is not None and have == want[:len(have)]
+                                      and "<" not in "".join(have))
+
+        def back_button(s):
+            here = where(s)
+            if here is None or here == target:
+                return None
+            if on_route(here):
+                # on the way, the next button not up yet: wait a while before giving up on it
+                first = seen.setdefault(("since", here), now())
+                if now() - first < 8 * lag():
+                    return None
+            last = seen.get("back")
+            if last and last[0] == here and now() - last[1] < 1.5 * lag():
+                return None   # Back was just pressed here: the screen is on its way out
+            scr = self.screens.get(here) or {}
+            if here == "title":
+                end = scr.get("forward")
+            else:
+                end = scr.get("back")
+            if end and end.startswith("@"):
+                return {"spot": end, "here": here}
+            if end:
+                btn = self.find_step(end, s.els)
+                if btn:
+                    return {**btn, "here": here}
+            for end in ("/back", "/Back", "Btn_Close", "/close", "/btn_close"):
+                btn = next((e for e in s.usable() if e["path"].endswith(end)), None)
+                if btn:
+                    return {**btn, "here": here}
+            return None
+
+        def back_act(run, m):
+            if "spot" in m:
+                x, y = (float(v) for v in m["spot"][1:].split(","))
+                run.tap_at((x, y), BACK, "Back")
+            else:
+                run.press(m, BACK, "Play" if m["here"] == "title" else "Back")
+            seen["back"] = (m["here"], now())
+            seen.pop("pos", None)
+
+        def results(s):
+            if not any(RESULT_WINDOW in e["path"] for e in s.els):
+                return None
+            return next((e for end in RESULT_LEAVE for e in s.usable() if e["path"].endswith(end)),
+                        None)
+
+        def results_act(run, m):
+            if not seen.get("results"):
+                self.log("  A results screen - leaving it")
+                seen["results"] = True
+            run.press(m, RESULTS, "leave the results")
+
+        def battle(s):
+            return True if any("BattleUI" in e["path"] and RESULT_WINDOW not in e["path"]
+                               for e in s.els) else None
+
+        def battle_act(run, m):
+            if not seen.get("battle"):
+                self.log("  A battle is on - waiting for it to end")
+                seen["battle"] = True
+            t = now()
+            if "battle_since" not in seen or t - seen["battle_seen"] > 10 * lag():   # a new one
+                seen["battle_since"] = t
+            seen["battle_seen"] = t
+            if t - seen["battle_since"] > BATTLE_WAIT * lag():
+                run.fail(f"a battle has been on for {BATTLE_WAIT // 60} minutes", BATTLE)
+
+        def unknown(s):
+            if where(s) is not None or not s.top:
+                seen.pop("unknown", None)
+                return None
+            first = seen.setdefault("unknown", now())
+            return s.top[0] if now() - first >= 1.5 * lag() else None   # maybe between screens
+
+        def unknown_act(run, m):
+            seen.pop("unknown", None)
+            if self.unknown_popup(run.screen.els):
+                return
+            btn = next((e for end in ("/back", "/Back", "Btn_Close", "/close", "/btn_close")
+                        for e in run.screen.usable() if e["path"].endswith(end)), None)
+            if btn:
+                run.press(btn, UNKNOWN, "Back")
+
+        names = ("arrived", "forward", "results", "battle", "back", "unknown")
+        ARRIVED = F.Step("arrived", at_target, None, settle=0.3, end=True)
+        FORWARD = F.Step("forward", forward_check, forward_act, next=names, max_tries=40,
+                         settle=0.3, timeout=12)
+        RESULTS = F.Step("results", results, results_act, next=names, max_tries=12,
+                         post_delay=1.5)
+        BATTLE = F.Step("battle", battle, battle_act, next=names, post_delay=1.0,
+                        timeout=BATTLE_WAIT)
+        BACK = F.Step("back", back_button, back_act, next=names, max_tries=16, settle=0.3,
+                      timeout=12)
+        UNKNOWN = F.Step("unknown", unknown, unknown_act, next=names, max_tries=UNKNOWN_TRIES,
+                         fallback=True, post_delay=1.0, timeout=12)
+        steps = [ARRIVED, FORWARD, RESULTS, BATTLE, BACK, UNKNOWN]
+        flow = F.Flow(f"to {target}", steps, entry=names, interrupts=F.standard_interrupts(),
+                      timeout=BATTLE_WAIT + 300, entry_timeout=15)
+        try:
+            engine.run(self.f, flow)
+        except F.FlowError as e:   # by the step it was about, not the message's words
+            if e.step == "unknown" and e.kind != "refused":
+                raise RuntimeError("the game is on a screen the farm doesn't know - "
+                                   "go to the home screen and press Start again") from e
+            if e.step == "battle" and e.kind == "failed":
+                raise RuntimeError(f"a battle has been on for {BATTLE_WAIT // 60} minutes - "
+                                   "is auto on?") from e
+            raise RuntimeError(f"couldn't get to {target} ({e})") from e
+        return target

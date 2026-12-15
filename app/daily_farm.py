@@ -17,7 +17,9 @@ import time
 
 import app_config
 import daily_model
+import engine
 import event_scan
+import flow as F
 from event_scan import QUEST_LIST
 from genesis_farm import LeafLimit, Stop
 from party import KEEP
@@ -75,6 +77,10 @@ LEAVE_ENDS = ("/btn_owaru", "/btn_questlist", "/btn_quest", "/btn_next", "/btn_o
               "/btn_back", "/btn_close", "/btn_end")
 LEAVE_TEXTS = ("Quest List", "Return", "Back", "Next", "OK", "ＯＫ", "End Quest")
 STUCK = 180
+OTHER_KEEP = 14 * 86400   # 2.4: a banner that opened some other screen is skipped this long
+RESUME = 2 * 3600         # ... and a full scan cut off (Stop, an error) this recently picks up
+#                           where it was: the banners it read are skipped
+_open_scan = {}           # "at": when the full scan that hasn't finished yet started
 BATTLE_MAX = 30 * 60
 
 
@@ -286,14 +292,123 @@ class DailyFarm(VcrFarm):
         return out
 
     def banner_texts(self):
-        """Every banner in the open list, top to bottom: {id: its text} (scrolled through)."""
+        """Every banner in the open list, top to bottom: {id: its text} (scrolled through).
+        Where each was seen is kept in self.banner_at (the scroll value), to open it in one go."""
         seen = {}
+        self.banner_at = {}
         for step in range(11):
-            self.scanner.scroll_list(event_scan.EVENT_LIST, 1 - step / 10)
+            v = 1 - step / 10
+            self.scanner.scroll_list(event_scan.EVENT_LIST, v)
             for cid, e in sorted(self.scanner.visible_events().items(), key=lambda kv: kv[1]["y"]):
                 seen.setdefault(cid, event_scan.clean(e.get("text") or ""))
+                self.banner_at.setdefault(cid, v)
         self.scanner.scroll_list(event_scan.EVENT_LIST, 1)
         return seen
+
+    # ----- 2.1: one banner as steps on the engine -----
+    def read_banner_steps(self, cid, kind, text, order):
+        """read_banner on the step engine: tap the banner, then whichever comes - its stage list
+        (read it, Back) or some other screen (noticed as soon as it has held for a moment, left
+        with one Back) - instead of waiting 8 s and walking back from home."""
+        sc = self.scanner
+        if not sc.on_event_list():
+            sc.back_to_event_list()
+        if cid not in sc.visible_events():
+            v = getattr(self, "banner_at", {}).get(cid)
+            if v is not None:
+                sc.scroll_list(event_scan.EVENT_LIST, v)
+            if cid not in sc.visible_events():
+                sc.open_event(cid)              # the long way (raises "not in the event list")
+                sc.back_to_event_list()
+                if v is not None:
+                    sc.scroll_list(event_scan.EVENT_LIST, v)
+        now = getattr(self, "now", time.time)
+        lag = lambda: max(1.0, float(getattr(self, "lag", 1.0) or 1.0))
+        got = {"rows": None, "other": False}
+        held = {}
+
+        def chapters(s):
+            return next((e for e in s.usable() if (event_scan.EVENT_SCREEN + "ChapterList/Bottom/back")
+                         in e["path"]), None)
+
+        def stages(s):
+            return next((e for e in s.usable() if (event_scan.EVENT_SCREEN + "QuestList/Bottom/back")
+                         in e["path"]), None)
+
+        def banner(s):
+            for e in s.usable():
+                m = event_scan.LIST_ENTRY.search(e["path"])
+                if m and m.group(1) == cid and 0.2 < e["y"] < 0.92:
+                    return e
+            return None
+
+        def other(s):
+            if chapters(s) or stages(s) or not s.usable():
+                held.pop("since", None)
+                return None
+            first = held.setdefault("since", now())
+            return s.usable()[0] if now() - first >= 2.0 * lag() else None
+
+        def read(run, m):
+            self.sleep(0.6)   # the rows draw a moment after the list's Back
+            got["rows"] = self.open_rows()
+            b = stages(run.read())
+            if b:
+                run.press(b, STAGES, "Back")
+
+        def leave(run, m):
+            if stages(run.read()):    # the stage list was only slow to come
+                return read(run, m)
+            got["other"] = True
+            here = self.navigator.where(run.screen.els)
+            btn = None
+            end = (self.navigator.screens.get(here) or {}).get("back") if here else None
+            if end and not end.startswith("@"):
+                btn = self.navigator.find_step(end, run.screen.els)
+            btn = btn or next((e for end in ("/back", "/Back", "Btn_Close", "/close", "/btn_close")
+                               for e in run.screen.usable() if e["path"].endswith(end)), None)
+            if not btn:
+                run.fail("the banner opened a screen with no Back")
+            run.press(btn, OTHER, "Back")
+
+        TAP = F.Step("banner", banner, "press", next=("stages", "other"), settle=0.5,
+                     timeout=10, max_tries=3, on_error=("banner",))   # a tap the list ignored
+        STAGES = F.Step("stages", stages, read, next=("listed",), timeout=12)
+        OTHER = F.Step("other", other, leave, next=("listed",), fallback=True, timeout=12,
+                       max_tries=2)
+        LISTED = F.Step("listed", chapters, None, settle=0.3, end=True)
+        flow = F.Flow(f"banner {cid}", [TAP, STAGES, OTHER, LISTED], entry=("banner",),
+                      interrupts=F.standard_interrupts(), timeout=180)
+        try:
+            engine.run(self, flow)
+        except F.FlowError:
+            if got["rows"] is None and not got["other"]:
+                raise
+            # read, but the way back failed: get back to the list the long way
+            self.recover()
+            self.go_list(kind)
+        if got["other"]:
+            return daily_model.make_banner(cid, kind, [], text, other=True, order=order)
+        return daily_model.make_banner(cid, kind, got["rows"] or [], text, order=order)
+
+    def recently_read(self, resume_from=None):
+        """Banner ids to skip in a full scan (2.4): ones that opened some other screen in the
+        last 14 days and, when resuming a scan that was cut off (resume_from: when it started),
+        the ones it read. A scan that finished leaves nothing to resume: the next one reads
+        every banner again."""
+        now, out = time.time(), set()
+        for b in daily_model.load()["banners"]:
+            at = float(b.get("read_at") or 0)
+            if (b.get("kind") == "other" and now - at < OTHER_KEEP) or \
+                    (resume_from and at >= resume_from):
+                out.add(b["id"])
+        return out
+
+    @staticmethod
+    def scan_resumes():
+        """When the cut-off full scan to pick up from started, or None (none, or too old)."""
+        at = _open_scan.get("at")
+        return at if at and time.time() - at < RESUME else None
 
     def read_banner(self, cid, kind, text, order):
         """Open one banner, read its stages, back out (no team screen, no Go). A banner that
@@ -316,17 +431,27 @@ class DailyFarm(VcrFarm):
         """Read-only: every banner in Daily Quests and Event Quest with its stages, for the
         "+ Add stages" picker (only=(id, list): just that banner). on_scan(banner) gets each as
         it's read (daily_model.make_banner). No team screen, no Go, no AP."""
+        steps = engine.on()
+        full = steps and not only
+        resume = self.scan_resumes() if full else None
+        skip = self.recently_read(resume) if full else set()
+        if full:
+            _open_scan["at"] = resume or time.time()   # cleared once it has read everything
         try:
-            n = 0
+            n = skipped = 0
             for kind in ([only[1]] if only else [k for k, _ in daily_model.LISTS]):
                 self.status(f"Daily: reading {dict(daily_model.LISTS)[kind]}")
                 self.go_list(kind)
                 texts = self.banner_texts()
                 ids = [only[0]] if only else list(texts)
                 for cid in ids:
+                    if cid in skip:
+                        skipped += 1
+                        continue
                     order = list(texts).index(cid) if cid in texts else 0
+                    read = self.read_banner_steps if steps else self.read_banner
                     try:
-                        banner = self.read_banner(cid, kind, texts.get(cid, ""), order)
+                        banner = read(cid, kind, texts.get(cid, ""), order)
                     except RuntimeError as e:
                         self.say(f"  {cid}: {e}", "bad")
                         self.recover()
@@ -339,10 +464,17 @@ class DailyFarm(VcrFarm):
                         f"{stages} stage{'s' * (stages != 1)}"))
                     self.on_scan(banner)
             self.leave_to_list()
-            self.log(f"Daily scan finished: {n} banner{'s' * (n != 1)} read.")
+            if full:
+                _open_scan.clear()
+            self.log(f"Daily scan finished: {n} banner{'s' * (n != 1)} read"
+                     + (f", {skipped} skipped (" + ("read before the scan was stopped, or "
+                                                    if resume else "") +
+                        "they open another screen)." if skipped else "."))
             return "Read."
         except Stop:
             return "Stopped."
+        finally:
+            engine.close(self)
 
     # ---------- one stage ----------
     def stage(self, spec):

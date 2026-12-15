@@ -1404,12 +1404,12 @@ class Api(EditorMixin, DevMixin):
                 "leaf_per": s.get("leaf_per") or genesis_farm.AP_PCS,
                 "leaf_most": s.get("leaf_most"), "leaf_floor": s.get("leaf_floor"),
                 "leaf_item": s.get("leaf_item") if s.get("leaf_item") in genesis_farm.LEAF_ITEMS else "drops",
-                "classic_window": s.flag("classic_window"),
+                "classic_window": s.flag("classic_window"), "engine": s.flag("engine", True),
                 "keys": self._keys(), "key_names": list(self._key_names()),
                 "version": app_config.VERSION, "mod": app_config.MOD_VERSION,
                 "messages": self._runner.messages()}
 
-    SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window",
+    SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window", "engine",
                 "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
                 "box_solo", "genesis_solo", "box_play", "box_main_only", "shop_buy", "leaf_per", "leaf_most", "leaf_floor",
                 "leaf_item",
