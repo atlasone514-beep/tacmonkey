@@ -26,6 +26,7 @@ import app_config
 import gamewin
 import notify
 import popup_watch
+import unattended
 from mod_client import LAG_MAX, POLL, ModClient, Stop
 
 SHARDS_FILE = app_config.RES_DIR / "genesis_shards.json"
@@ -371,6 +372,9 @@ class GenesisFarm(ModClient):
             self.sleep(1.0)
             return True
         if got == "unknown":
+            # 2.5: in the day's routine nobody is there to close it - end this task instead
+            unattended.stuck("a popup the farm doesn't know is up, with no Close / Cancel / Back "
+                             "(its picture is in the popups folder)", "popup")
             self.say("  A popup the farm doesn't know is up, with no Close / Cancel / Back - "
                      "paused. Close it in the game, then press Resume (F8)", "bad")
             notify.notify("TACMonkey paused", "A popup the farm doesn't know")
@@ -387,6 +391,8 @@ class GenesisFarm(ModClient):
             self.log(f"  (server error popup: {note})")
         if not gamewin.server_retry_allowed():
             gamewin.server_retry_reset()
+            unattended.stuck(f"{gamewin.SERVER_ERROR}: Retry didn't help "
+                             f"{gamewin.SERVER_RETRIES} times", "server")
             self.say(f"  {gamewin.SERVER_ERROR}: Retry didn't help {gamewin.SERVER_RETRIES} "
                      "times - paused. Check the game's connection, then press Resume (F8)", "bad")
             notify.notify("TACMonkey paused", "The game couldn't reach the server")

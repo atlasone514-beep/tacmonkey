@@ -64,6 +64,21 @@ internal static class UiInspect
         return sb.ToString();
     }
 
+    /// "rowat FX FY" (1.3.3): the row of a list under the point, by its text - how a recorded
+    /// chore finds "the row with Relief Selector" again (UiClicks notes rows the same way).
+    public static string RowAt(Vector2 pos)
+    {
+        var hit = HitAt(pos);
+        if (hit == null) return "notfound nothing under the point";
+        var sr = hit.GetComponentInParent<ScrollRect>();
+        if (sr == null || sr.content == null) return "notfound no list";
+        var t = hit.transform;
+        while (t != null && t.parent != null && t.parent != sr.content.transform) t = t.parent;
+        if (t == null || t.parent != sr.content.transform) return "notfound no row";
+        return "ok {\"list\":" + UiQuery.JsonPublic(TapRunner.PathOfPublic(sr.gameObject)) +
+               ",\"row\":" + UiQuery.JsonPublic(UiQuery.LabelOfPublic(t.gameObject)) + "}";
+    }
+
     /// "inspect FX FY": the object under the point and its parents.
     public static string Inspect(Vector2 pos)
     {

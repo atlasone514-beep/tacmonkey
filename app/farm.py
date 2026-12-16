@@ -70,6 +70,7 @@ import time
 import app_config
 import gamewin
 import notify
+import unattended
 from run_count import RunCounter
 from app_config import (
     BACK_MARKER, CLICK_COOLDOWN, COLOR_TOL, DONE_MARKER, QUEST_BUTTON, RESULTS_REPEAT,
@@ -372,6 +373,8 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             popup = press_known_popup()
             if popup and popup[1] is None:   # the server error popup, out of Retry tries
                 gamewin.server_retry_reset()
+                unattended.stuck(f"{gamewin.SERVER_ERROR}: Retry didn't help "
+                                 f"{gamewin.SERVER_RETRIES} times", "server")
                 pause.set()
                 say(f"{gamewin.SERVER_ERROR}: Retry didn't help {gamewin.SERVER_RETRIES} times - "
                     "PAUSED. Check the game's connection, then press Resume")

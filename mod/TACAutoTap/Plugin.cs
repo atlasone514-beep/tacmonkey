@@ -21,6 +21,11 @@
 //   shopitems PART -> (1.3.2) every item of the shop list whose path contains PART, as "ok [JSON]":
 //                    the game's shop item fields with real numbers (bought, max, sold out, price),
 //                    plus the entry's visible texts and pictures. Read-only.
+//   clicks [N]    -> (1.3.3) the player's own presses after note N, as "ok [JSON]": the button
+//                    under the mouse as it went down (path, text, spot) and drags (UiClicks.cs).
+//   rowat FX FY   -> (1.3.3) the list row under the point: ok {"list":PATH,"row":ITS TEXT}
+//   texts NAME    -> (1.3.3) every visible text under the active object called NAME (a popup's
+//                    window), as "ok <JSON string>" joined by " | ": what a popup says.
 //   shot [Q]      -> the frame the game just drew, as "ok <w>x<h> <base64 JPEG>" (quality Q,
 //                    default 70) - read inside the game, so it works while the window is covered.
 // Several programs can be connected at once (up to 8); each command still runs on the game's
@@ -53,12 +58,12 @@ namespace TACAutoTap;
 public class Plugin : BasePlugin
 {
     public const string Guid = "tac.autotap";
-    public const string Version = "1.3.2";
+    public const string Version = "1.3.3";
     public const int Port = 47613;
     private const int MaxLine = 512;
     private static readonly string[] Commands =
         { "ping", "tap", "probe", "list", "click", "items", "inspect", "scroll", "itemsof", "shopitems",
-          "shot" };
+          "shot", "clicks", "texts", "rowat" };
     private const int MaxClients = 8;
     private static int _clients;
 
@@ -191,6 +196,7 @@ public class TapRunner : MonoBehaviour
 
     private void Update()
     {
+        Clicks.Poll();   // before any command of this frame: the player's press, as it was
         while (Plugin.Pending.TryDequeue(out var req))
         {
             if (req.Line.StartsWith("shot"))
@@ -248,12 +254,14 @@ public class TapRunner : MonoBehaviour
             case "items":
             case "inspect":
             case "scroll":
+            case "rowat":
             {
                 if (p.Length < 3) return $"err usage: {p[0]} FX FY" + (p[0] == "scroll" ? " V" : "");
                 var at = new Vector2(float.Parse(p[1], CultureInfo.InvariantCulture) * Screen.width,
                                      (1f - float.Parse(p[2], CultureInfo.InvariantCulture)) * Screen.height);
                 if (p[0] == "items") return UiInspect.Items(at);
                 if (p[0] == "inspect") return UiInspect.Inspect(at);
+                if (p[0] == "rowat") return UiInspect.RowAt(at);
                 if (p.Length < 4) return "err usage: scroll FX FY V";
                 return UiInspect.Scroll(at, float.Parse(p[3], CultureInfo.InvariantCulture));
             }
@@ -263,6 +271,11 @@ public class TapRunner : MonoBehaviour
             case "shopitems":
                 if (p.Length < 2) return "err usage: shopitems PART-OF-THE-LIST'S-PATH";
                 return UiShop.ShopItems(line.Substring(line.IndexOf(' ') + 1).Trim());
+            case "texts":
+                if (p.Length < 2) return "err usage: texts OBJECT-NAME";
+                return UiQuery.TextsOf(line.Substring(line.IndexOf(' ') + 1).Trim());
+            case "clicks":
+                return Clicks.Since(p.Length > 1 && int.TryParse(p[1], out var after) ? after : 0);
             case "click":
                 if (p.Length < 2) return "err usage: click <text on the button> [#N]";
                 return UiQuery.Click(line.Substring(line.IndexOf(' ') + 1), Press);

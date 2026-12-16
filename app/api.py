@@ -6,9 +6,11 @@ JSON values. Farms run one at a time on a worker thread (Runner); the page asks 
 times a second for what happened since (log lines, status, the queue's progress), never one
 call per line.
 
-The queue (the Today page) is a list of tasks saved in ui_settings.json "queue": Daily, Box
-events, Ex Genesis, VCR, shop scan, a script. A task that fails is marked stopped with its
-reason and the queue goes on; Stop (F9) ends the whole queue.
+The queue (the My Day page, 2.5) is a list of tasks saved in ui_settings.json "queue": Daily,
+Box events, Ex Genesis, VCR, shop scan, the Shops wish list, a script. It runs unattended
+(unattended.py): a task that fails or would wait for the player is marked stopped with its
+reason, the game goes home and the queue goes on; each task has a time limit; the daily reset is
+waited out. Stop (F9) ends the whole queue.
 """
 import base64
 import collections
@@ -21,24 +23,29 @@ import uuid
 
 import app_config
 import box_farm
+import chores
+import day_report
 import genesis_farm
 import item_goal
 import live_data
 import script_store
 import shop_model
+import unattended
 import web_models
 from web_dev import DevMixin
 from web_editor import EditorMixin
 from party import KEEP
 from web_models import Box, Daily, Settings, fmt_wait, leaf_settings
 
-# The Today page's task queue ("Morning routine") is held out of 2.0 for now: off hides the page
-# and every "Add to queue", and queue_start / queue_retry do nothing. The code stays for later.
-QUEUE = False
+# The My Day page's task queue (2.5; held out of 2.0-2.4): off hides the page and every
+# "Add to queue", and queue_start / queue_retry do nothing.
+QUEUE = True
 LOG_DIR = app_config.APP_DIR / "logs"
 KEEP_EVENTS = 600
 TASK_NAMES = {"daily": "Daily stages", "box": "Box events", "ex": "Ex Genesis",
-              "vcr": "VCR memento", "shops": "Shop scan", "script": "Script"}
+              "vcr": "VCR memento", "shops": "Shop scan", "wishlist": "Shops wish list",
+              "script": "Script", "chore": "Chore"}
+DAY_NAME = "My day"
 END_ACTIONS = {"idle": "Stay where it is", "home": "Go to the home screen"}
 POPUPS = [("Peddler Shop", "View Later"), ("Vision Clear Reward", "OK"),
           ("Login Bonus", "Close"), ("Level Up", "Close")]
@@ -270,6 +277,13 @@ class Api(EditorMixin, DevMixin):
         self._q_state = {}       # task id -> {"st", "start", "end", "note", "runs"}
         self._q_running = False
         self._q_started = None
+        self._q_report = None    # 2.5: the last end report (day_report), read from disk once
+        self._rec = None         # 2.5: the chore being recorded (chores.Recording), till saved
+        self._rec_live = False   # still recording (the player is playing)
+        self._rec_into = None    # Record more: the chore the new steps go on the end of
+        self._ask = None         # a chore's first try: the press it's asking about, or None
+        self._ask_got = threading.Event()
+        self._ask_yes = False
         self._window = None      # the pywebview window, when there is one
         self._lib = None
         self._queue_defaults()
@@ -454,14 +468,29 @@ class Api(EditorMixin, DevMixin):
     def _queue_defaults(self):
         q = self._s.get("queue")
         if isinstance(q, dict) and isinstance(q.get("tasks"), list):
+            if q.get("v", 1) < 2:
+                # 2.5: a queue saved while the page was still hidden (2.0-2.4) gets the new
+                # defaults: the new name, the wish list (off), and home when it's all done
+                if q.get("name") in (None, "", "Morning routine"):
+                    q["name"] = DAY_NAME
+                if q.get("end", "idle") == "idle":
+                    q["end"] = "home"
+                ts = q["tasks"]
+                if not any(isinstance(t, dict) and t.get("kind") == "wishlist" for t in ts):
+                    at = next((n + 1 for n, t in enumerate(ts)
+                               if isinstance(t, dict) and t.get("kind") == "shops"), len(ts))
+                    ts.insert(at, {"id": "wishlist", "kind": "wishlist", "on": False})
+                q["v"] = 2
+                self._s.save()
             return
         tasks = [{"id": "daily", "kind": "daily", "on": bool(self._daily.rows())},
                  {"id": "box", "kind": "box", "on": bool(self._box.picks("box")
                                                          or self._box.picks("hard"))},
                  {"id": "ex", "kind": "ex", "on": False},
                  {"id": "shops", "kind": "shops", "on": False},
+                 {"id": "wishlist", "kind": "wishlist", "on": False},
                  {"id": "vcr", "kind": "vcr", "on": False}]
-        self._s["queue"] = {"name": "Morning routine", "end": "idle", "tasks": tasks}
+        self._s["queue"] = {"v": 2, "name": DAY_NAME, "end": "home", "tasks": tasks}
         self._s.save()
 
     def queue_tasks(self):
@@ -471,6 +500,9 @@ class Api(EditorMixin, DevMixin):
     def _task_title(self, t):
         if t["kind"] == "script":
             return f"Script: {t.get('script')}"
+        if t["kind"] == "chore":
+            c = self._chore_info(t.get("chore"))
+            return c["name"] if c else "A deleted chore"
         return TASK_NAMES[t["kind"]]
 
     def _task_detail(self, t):
@@ -490,7 +522,20 @@ class Api(EditorMixin, DevMixin):
             return "leaves on" if self._s.flag("vcr_leaves", True) else "no leaves"
         if k == "shops":
             return "reads only · never buys"
-        return f"{t.get('runs') or 0} runs" if t.get("runs") else "until you stop it"
+        if k == "chore":
+            c = self._chore_info(t.get("chore"))
+            if not c:
+                return "its recording is gone"
+            return f"{c['steps']} step{'' if c['steps'] == 1 else 's'}" + \
+                ("" if c["tried"] else " · try it once first (Try)")
+        if k == "wishlist":
+            if not self._s.flag("shop_buy"):
+                return "buying is off on the Shops page"
+            n = len(self._wish_shops())
+            return f"buys the ticked items in {n} shop{'' if n == 1 else 's'}" if n \
+                else "nothing ticked to buy"
+        return f"{t.get('runs')} runs" if t.get("runs") else \
+            f"up to {round(self._q_limit(t) / 60)} min"
 
     def today(self):
         tasks = []
@@ -501,14 +546,17 @@ class Api(EditorMixin, DevMixin):
                           "start": now_hm(q["start"]) if q.get("start") else "",
                           "took": (int((q.get("end") or time.time()) - q["start"])
                                    if q.get("start") else None),
-                          "note": q.get("note", "")})
+                          "note": q.get("note", ""), "why": q.get("why"),
+                          "mins": round(self._q_limit(t) / 60), "own_mins": bool(t.get("mins"))})
         q = self._s["queue"]
-        return {"name": q.get("name") or "Morning routine", "end": q.get("end", "idle"),
+        return {"name": q.get("name") or DAY_NAME, "end": q.get("end", "idle"),
                 "ends": END_ACTIONS, "tasks": tasks, "running": self._q_running,
                 "started": now_hm(self._q_started) if self._q_started else None,
                 "messages": self._runner.messages(), "scripts": script_store.list_scripts(),
                 "reset": fmt_wait(box_farm.until_reset()), "leaves": leaf_settings(self._s),
-                "kinds": TASK_NAMES}
+                "kinds": TASK_NAMES, "chores": chores.all_chores(), "rec": self._rec_view(),
+                "report": self.report(),
+                "ask": self._ask}
 
     def queue_set(self, tid, field, value):
         for t in self.queue_tasks():
@@ -517,6 +565,10 @@ class Api(EditorMixin, DevMixin):
                     t["on"] = bool(value)
                 elif field == "runs":
                     t["runs"] = max(0, int(value or 0))
+                elif field == "mins":   # 2.5: the task's time limit; 0 = the default
+                    t["mins"] = max(0, min(24 * 60, int(value or 0)))
+                    if not t["mins"]:
+                        t.pop("mins")
                 elif field == "script" and value in script_store.list_scripts():
                     t["script"] = value
         self._s.save()
@@ -534,6 +586,13 @@ class Api(EditorMixin, DevMixin):
     def queue_add(self, kind, script=None, runs=0):
         if kind not in TASK_NAMES or self._q_running:
             return self.today()
+        if kind == "chore":   # script = the chore's id
+            if self._chore_info(script) and not any(t.get("chore") == script
+                                                    for t in self.queue_tasks()):
+                self._s["queue"]["tasks"].append({"id": uuid.uuid4().hex[:8], "kind": "chore",
+                                                  "chore": script, "on": True})
+                self._s.save()
+            return self.today()
         if kind != "script" and any(t["kind"] == kind for t in self.queue_tasks()):
             for t in self.queue_tasks():
                 if t["kind"] == kind:
@@ -549,7 +608,8 @@ class Api(EditorMixin, DevMixin):
     def queue_remove(self, tid):
         if not self._q_running:
             self._s["queue"]["tasks"] = [t for t in self._s["queue"]["tasks"]
-                                        if t.get("id") != tid or t.get("kind") != "script"]
+                                        if t.get("id") != tid
+                                        or t.get("kind") not in ("script", "chore")]
             for t in self.queue_tasks():
                 if t["id"] == tid:
                     t["on"] = False
@@ -568,44 +628,49 @@ class Api(EditorMixin, DevMixin):
             return False
         self._q_state = {t["id"]: {"st": "later"} for t in tasks}
         self._q_running, self._q_started = True, time.time()
-        name = self._s["queue"].get("name") or "Morning routine"
+        name = self._s["queue"].get("name") or DAY_NAME
 
         def work(r):
             done = out = 0
+            unattended.start()   # 2.5: farms give up on a task instead of waiting for you
             try:
                 for t in tasks:
+                    if r.stop.is_set():
+                        break
+                    self._q_reset_pause(r)
                     if r.stop.is_set():
                         break
                     st = self._q_state[t["id"]]
                     st.update(st="run", start=time.time())
                     r.put("task", id=t["id"], st="run")
                     r.log(f"=== Task: {self._task_title(t)} ===", "info")
-                    try:
-                        reason = self._task_work(t)(r)
-                        failed = (not r.stop.is_set() and
-                                  re.search(r"error|given up|couldn't|can't|needs", str(reason),
-                                            re.I))
-                    except Failed as e:
-                        reason, failed = str(e), True
-                    except Exception as e:
-                        if type(e).__name__ == "Stop":
-                            reason, failed = "Stopped.", False
-                        else:
-                            app_config.log_error(f"queue {t['kind']}")
-                            reason, failed = f"error: {e!r}", True
-                    st.update(end=time.time(), note=str(reason),
-                              st="out" if failed else "stopped" if r.stop.is_set() else "done")
+                    r.runs = 0   # each task's own runs, for the report (and _q_left)
+                    reason, why = self._q_run(r, t)
+                    if why == "reset" and not r.stop.is_set():
+                        # cut short by the daily reset: once the game is back, run it again
+                        self._q_reset_pause(r)
+                        if not r.stop.is_set():
+                            r.log(f"Carrying on with {self._task_title(t)} after the reset.",
+                                  "info")
+                            reason, why = self._q_run(r, self._q_left(r, t))
+                    st.update(end=time.time(), note=str(reason), why=why,
+                              runs=int(r.runs or 0) if t.get("kind") == "script" else 0,
+                              st="done" if why == "done" else
+                              "stopped" if why == "you" else "out")
                     done += st["st"] == "done"
                     out += st["st"] == "out"
-                    r.put("task", id=t["id"], st=st["st"], note=str(reason))
-                    if failed:
+                    r.put("task", id=t["id"], st=st["st"], note=str(reason), why=why)
+                    if st["st"] == "out":
                         r.log(f"{self._task_title(t)} stopped: {reason}. Going on with the "
                               "next task.", "bad")
+                        if t is not tasks[-1]:
+                            self._q_home(r)   # the next task starts from home, not mid-way
                 if not r.stop.is_set() and self._s["queue"].get("end") == "home":
-                    import gamewin
                     r.log("Going to the home screen...")
-                    gamewin.go_home(log=r.log, stop=r.stop)
+                    self._q_home(r)
             finally:
+                unattended.end()
+                self._q_end_report(r, name, tasks)
                 self._q_running = False
             if r.stop.is_set():
                 return f"Stopped by you after {done} tasks."
@@ -615,6 +680,116 @@ class Api(EditorMixin, DevMixin):
             self._q_running = False
             return False
         return True
+
+    def _q_end_report(self, r, name, tasks):
+        """The end report: every queued task, how it went; saved to the reports folder."""
+        try:
+            rows = []
+            for t in tasks:
+                st = dict(self._q_state.get(t["id"], {}))
+                if st.get("st") == "run":     # ended mid-task (Stop, or TACMonkey failed)
+                    st.update(st="stopped", end=time.time(), why=st.get("why") or "you")
+                rows.append({**st, "title": self._task_title(t)})
+            rep = day_report.build(name, self._q_started, time.time(), rows,
+                                   stopped=r.stop.is_set())
+            self._q_report = rep
+            day_report.save(rep)
+            r.log(f"Report: {rep['summary']} (in the reports folder)", "muted")
+            r.put("report")
+        except Exception:
+            app_config.log_error("end report")
+
+    def report(self):
+        """The last end report, or None."""
+        if self._q_report is None:
+            self._q_report = day_report.latest() or False
+        return self._q_report or None
+
+    def open_reports(self):
+        try:
+            day_report.FOLDER.mkdir(parents=True, exist_ok=True)
+            os.startfile(day_report.FOLDER)
+            return True
+        except OSError:
+            return False
+
+    # ----- 2.5: the routine runs on its own -----
+    Q_SCRIPT_MINS = 60    # a script task with no run count stops after this long
+    Q_TASK_MINS = 180     # any other task: a safety limit, so one stuck task can't hold the day
+    FAILED_WORDS = re.compile(r"\berror\b|given up|couldn't|can't|needs", re.I)
+
+    def _q_limit(self, t):
+        """A task's time limit in seconds: its own "mins", else the defaults above."""
+        try:
+            mins = float(t.get("mins") or 0)
+        except (TypeError, ValueError):
+            mins = 0
+        if mins <= 0:
+            mins = (self.Q_SCRIPT_MINS if t.get("kind") == "script" and not t.get("runs")
+                    else self.Q_TASK_MINS)
+        return mins * 60
+
+    def _q_run(self, r, t):
+        """One task with its own Stop and watch. Returns (reason, why): why is "done", "you"
+        (Stop pressed), "time", "reset", "popup" / "server" (needed you - unattended.GiveUp),
+        "failed" (it said it couldn't) or "error"."""
+        tr = unattended.TaskRun(r)
+        limit = self._q_limit(t)
+        watch = unattended.Watch(r.stop, tr, limit)
+        why = None
+        try:
+            reason = self._task_work(t)(tr)
+        except unattended.GiveUp as e:
+            reason, why = str(e), e.kind
+        except Failed as e:
+            reason, why = str(e), "failed"
+        except Exception as e:
+            if type(e).__name__ == "Stop":
+                reason = "Stopped."
+            else:
+                app_config.log_error(f"queue {t.get('kind')}")
+                reason, why = f"error: {e!r}", "error"
+        finally:
+            watch.done()
+        if why is None:
+            if watch.why == "you":
+                why = "you"
+            elif watch.why == "time":
+                why, reason = "time", f"its time limit ({round(limit / 60)} min) was up"
+            elif watch.why == "reset":
+                why, reason = "reset", "stopped for the daily reset"
+            elif self.FAILED_WORDS.search(str(reason)):
+                why = "failed"   # the farms end with a sentence; these words mean it didn't work
+            else:
+                why = "done"
+        return reason, why
+
+    def _q_left(self, r, t):
+        """The task again after the reset: a script with a run count does only the runs left."""
+        if t.get("kind") == "script" and t.get("runs"):
+            return dict(t, runs=max(1, int(t["runs"]) - int(r.runs or 0)))
+        return t
+
+    def _q_reset_pause(self, r):
+        """Near the daily reset: wait it out, then bring the game back to its home screen (it is
+        on the title by then)."""
+        if not unattended.reset_window():
+            return
+        r.log("The game's day changes at 00:00 GMT - waiting for the reset before going on.",
+              "info")
+        r.set_status("Waiting for the daily reset")
+        unattended.wait_reset(r.stop)
+        if not r.stop.is_set():
+            self._q_home(r)
+
+    def _q_home(self, r):
+        """Walk the game to its home screen (from the title too). False if it couldn't."""
+        import gamewin
+        try:
+            return gamewin.go_home(log=r.log, stop=r.stop)
+        except Exception as e:
+            r.log(f"Couldn't go to the home screen: {e}", "bad")
+            return False
 
     def queue_retry(self, tid):
         """A stopped task again, on its own (the queue has ended)."""
@@ -647,8 +822,194 @@ class Api(EditorMixin, DevMixin):
             return self._vcr_work
         if k == "shops":
             return self._shops_work
+        if k == "wishlist":
+            return self._wishlist_work
+        if k == "chore":
+            return lambda r: self._chore_work(r, t.get("chore"))
         script, runs = t.get("script"), t.get("runs") or None
         return lambda r: self._script_work(r, script, runs)
+
+    # ----- chores (2.5): recorded from the player's own presses, played by the step engine -----
+    @staticmethod
+    def _chore_info(cid):
+        return next((c for c in chores.all_chores() if c["id"] == cid), None)
+
+    def _rec_view(self):
+        if not self._rec:
+            return None
+        into = self._chore_info(self._rec_into) if self._rec_into else None
+        return {"live": self._rec_live, "steps": [chores.describe(s) for s in self._rec.steps()],
+                "skipped": self._rec.skipped_text(), "into": into["name"] if into else None}
+
+    def chore_record(self, into=None):
+        """Start recording: the game goes to the home screen, then every press the player makes
+        is noted (mod 1.3.3) until chore_record_stop. into: a chore's id - Record more, the new
+        steps go on its end (record from where its last step leaves the game: home first all
+        the same, so play the start again if it needs it)."""
+        if self._runner.busy():
+            return {"error": "something is running: stop it first"}
+        if into and not self._chore_info(into):
+            return {"error": "that chore is gone"}
+        self._rec, self._rec_live, self._rec_into = self._new_recording(), True, into or None
+
+        def work(r):
+            try:
+                self._rec.start()   # NoMod before going anywhere
+                r.set_status("going to the home screen")
+                self._go_home(r)
+                self._rec.start()   # presses made on the way home aren't part of it
+                r.log("Recording: do the chore in the game now, then press Stop recording.")
+                r.set_status("recording your presses")
+                r.put("rec")
+                seen = (0, 0)
+                while not r.stop.wait(0.4):
+                    steps = self._rec.poll()
+                    if steps is None:
+                        return "the game stopped answering: recording ended"
+                    if (len(steps), len(self._rec.skipped)) != seen:   # the page redraws on "rec"
+                        seen = (len(steps), len(self._rec.skipped))
+                        seen_n = seen[0]
+                        r.set_status(f"recording: {seen_n} step{'' if seen_n == 1 else 's'}")
+                        r.put("rec")
+                self._rec.poll()
+                return f"Recorded {len(self._rec.steps())} steps."
+            except chores.NoMod as e:
+                self._rec = None
+                raise Failed(str(e))
+            finally:
+                self._rec_live = False
+                r.put("rec")
+        if not self._runner.start("chore", "Recording a chore", work):
+            self._rec, self._rec_live = None, False
+            return {"error": "something is running: stop it first"}
+        return self.today()
+
+    @staticmethod
+    def _new_recording():
+        return chores.Recording()
+
+    def _go_home(self, r):
+        genesis_farm.GenesisFarm(**self._common(r)).navigator.go("home")
+
+    def _chore_play(self, d, r, ask):
+        chores.play(d, genesis_farm.GenesisFarm(**self._common(r)), ask=ask)
+
+    def chore_record_stop(self):
+        if self._rec_live and self._runner.kind == "chore":
+            self._runner.stop.set()
+        return self.today()
+
+    def chore_save(self, name=None):
+        """Save what was recorded; it goes on My Day (ticked), to be tried once. After Record
+        more, the steps go on the end of that chore instead (name unused)."""
+        if not self._rec or self._rec_live:
+            return {"error": "nothing recorded to save"}
+        steps = self._rec.steps()
+        if not steps:
+            return {"error": "no presses were recorded"}
+        if self._rec_into:
+            cid = self._rec_into
+            try:
+                chores.edit(cid, "append", value=steps)
+            except (OSError, ValueError) as e:
+                return {"error": str(e)}
+            self._rec = self._rec_into = None
+            return {**self.today(), "saved": cid, "chore": self.chore_steps(cid)}
+        cid = chores.save(name, steps)
+        self._rec = None
+        self.queue_add("chore", cid)
+        return {**self.today(), "saved": cid}
+
+    def chore_discard(self):
+        if not self._rec_live:
+            self._rec = self._rec_into = None
+        return self.today()
+
+    def chore_steps(self, cid):
+        try:
+            d = chores.load(cid)
+        except (OSError, ValueError):
+            return {"error": "that chore is gone"}
+        return {"id": cid, "name": d["name"], "tried": bool(d.get("tried")),
+                "steps": [{"text": chores.describe(s), "own": bool(s.get("name")),
+                           "answer": bool(s.get("answer")), "do": s.get("do")}
+                          for s in d["steps"]]}
+
+    def chore_edit(self, cid, op, i=None, value=None):
+        """Edit a saved chore (chores.edit): rename, label, remove, move. Returns the chore's
+        steps view and My Day."""
+        if op not in ("rename", "label", "remove", "move"):
+            return {"error": f"unknown edit {op!r}"}
+        if self._q_running or (self._runner.busy() and self._runner.kind == "chore"):
+            return {"error": "wait until it has finished running"}
+        try:
+            chores.edit(cid, op, i, value)
+        except FileNotFoundError:
+            return {"error": "that chore is gone"}
+        except (OSError, ValueError) as e:
+            return {"error": str(e)}
+        return {"chore": self.chore_steps(cid), "today": self.today()}
+
+    def chore_delete(self, cid):
+        if self._q_running:
+            return self.today()
+        chores.delete(cid)
+        self._s["queue"]["tasks"] = [t for t in self._s["queue"]["tasks"]
+                                    if not (t.get("kind") == "chore" and t.get("chore") == cid)]
+        self._s.save()
+        return self.today()
+
+    def chore_try(self, cid):
+        """Play a chore once, asking on the page before every press (chore_answer). Once it has
+        gone through with a yes each time, the routine may play it on its own."""
+        if not self._chore_info(cid):
+            return {"error": "that chore is gone"}
+        ok = self._runner.start("chore", "Trying a chore",
+                                lambda r: self._chore_work(r, cid, ask=self._ask_page(r)))
+        return self.today() if ok else {"error": "something is running: stop it first"}
+
+    def _ask_page(self, r):
+        def ask(what, step):
+            self._ask, self._ask_yes = what, False
+            self._ask_got.clear()
+            r.put("ask")
+            try:
+                while not self._ask_got.wait(0.3):
+                    if r.stop.is_set():
+                        return False
+                return self._ask_yes
+            finally:
+                self._ask = None
+                r.put("ask")
+        return ask
+
+    def chore_answer(self, yes):
+        self._ask_yes = bool(yes)
+        self._ask_got.set()
+        return True
+
+    def _chore_work(self, r, cid, ask=None):
+        """Play a chore from the home screen. Without ask (the routine), only a chore that has
+        been tried once."""
+        import flow
+        try:
+            d = chores.load(cid)
+        except (OSError, ValueError):
+            raise Failed("its recording is gone")
+        if ask is None and not d.get("tried"):
+            raise Failed(f"{d['name']} hasn't been tried yet: press Try on My Day first")
+        r.set_status("going to the home screen")
+        self._go_home(r)
+        r.set_status(d["name"])
+        try:
+            self._chore_play(d, r, ask)
+        except flow.FlowError as e:
+            raise Failed(f"{d['name']} gave up: {e}")
+        if ask is not None:
+            chores.mark_tried(cid)
+            r.put("rec")
+            return f"Done: {len(d['steps'])} steps, each one said yes to. My Day may now play it."
+        return f"Done: {len(d['steps'])} steps."
 
     # ----- the farms (each returns why it ended) -----
     def _common(self, r):
@@ -795,6 +1156,31 @@ class Api(EditorMixin, DevMixin):
         c = self._common(r)
         return shop_scan.ShopBuyer(log=c["log"], stop=r.stop, status=r.set_status,
                                    on_shop=got).buy(shop, plan["rows"])
+
+    def _wish_shops(self):
+        """The shops with something ticked to buy, in the Shops page's order."""
+        hidden = set(self._shops.get("hidden") or [])
+        return [s["key"] for s in self._shops["shops"]
+                if s["key"] not in hidden and (shop_model.buy_plan(self._shops, s["key"]) or {})
+                .get("rows")]
+
+    def _wishlist_work(self, r):
+        """2.5: the Shops wish list in the routine - every shop with ticked items, one after the
+        other, each through the shop buyer (shop_scan.ShopBuyer, its own checks before each
+        press). Only with Buy switched on on the Shops page: that's where you agreed to it."""
+        if not self._s.flag("shop_buy"):
+            raise Failed("buying is switched off on the Shops page")
+        keys = self._wish_shops()
+        if not keys:
+            return "Nothing ticked to buy."
+        said = []
+        for key in keys:
+            if r.stop.is_set():
+                break
+            name = shop_model.buy_plan(self._shops, key)["name"]
+            r.log(f"Wish list: {name}", "info")
+            said.append(f"{name}: {self._shop_buy_work(r, key)}")
+        return " · ".join(said) or "Stopped."
 
     def _got_parties(self, names):
         if names:

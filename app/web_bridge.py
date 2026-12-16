@@ -10,6 +10,7 @@ TACMONKEY_DATA=<folder> uses another data folder.
 """
 import json
 import sys
+import time
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -97,6 +98,41 @@ class FakeApi(api_mod.Api):
     def _task_work(self, t):
         return fake_work(self._task_title(t), 4 if t["kind"] != "box" else 6,
                          fail=t["kind"] == "shops")
+
+    def _q_home(self, r):   # 2.5: the routine goes home between tasks - pretend, never the game
+        r.log("(pretend) going to the home screen")
+        return True
+
+    # 2.5 chores: a pretend player pressing Gifts, Claim All, OK and Close, one every 2 s
+    @staticmethod
+    def _new_recording():
+        import chores
+        box = "ModalCanvas/Mailbox2(Clone)/CanvasBoundsPanel/window/"
+        plan = [("HomeBG/HomeBGUI/CanvasBoundsPanel/menu/gift", ""), (box + "btn_all", "Claim All"),
+                ("ModalCanvas/CommonDialog(Clone)/window/btn_ok", "OK"),
+                ("ModalCanvas/ShopBuyWindow(Clone)/window/btn_buy", ""), (box + "btn_close", "")]
+        t0 = [None]
+
+        def clicks(after=0):
+            if t0[0] is None:
+                t0[0] = time.time()
+            n = min(len(plan), int((time.time() - t0[0]) / 2))
+            return [{"n": i + 1, "kind": "down", "path": p, "text": tx, "x": 0.5, "y": 0.5}
+                    for i, (p, tx) in enumerate(plan[:n]) if i + 1 > after]
+        return chores.Recording(clicks)
+
+    def _go_home(self, r):
+        r.log("(pretend) going to the home screen")
+
+    def _chore_play(self, d, r, ask):
+        import chores
+        from mod_client import Stop
+        for st in d["steps"]:
+            if ask and not ask(chores.describe(st), st):
+                raise Stop()
+            r.log(f"  (pretend) {chores.describe(st)}")
+            if r.stop.wait(1.0):
+                raise Stop()
 
     def run(self, kind, script=None, runs=0):
         name = f"Script: {script}" if kind == "script" else api_mod.TASK_NAMES.get(kind, kind)

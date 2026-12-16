@@ -250,6 +250,33 @@ select.inp option{background:var(--p2);color:var(--fg)}
 .menu button.red{color:var(--red)}
 .row .tm .x{margin-right:8px}
 
+/* chores (2.5): the recording window, the first try's question, a chore's steps */
+.row .chb{display:flex;gap:6px;margin-right:8px}
+.pk.chd{width:min(560px,calc(100% - 48px));height:auto;max-height:calc(100% - 60px)}
+.chbody{padding:4px 16px 12px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);min-height:90px}
+.chl{margin:8px 0 0;padding-left:26px;display:flex;flex-direction:column;gap:6px;font-weight:600}
+.chl li::marker{color:var(--mut);font-weight:700}
+.che,.chs{color:var(--mut);font-size:13px;margin-top:10px}
+.chq{font-size:20px;font-weight:800;margin-top:4px}
+.chd .lbl{margin-top:12px}
+.chn{display:flex;align-items:center;gap:10px;margin-top:14px;font-weight:700}
+.chn .inp{flex:1}
+.chl.ed li{display:flex;align-items:center;gap:8px;min-height:28px}
+.chl.ed{padding-left:0;list-style:none}
+.rps{font-weight:800;margin-top:10px}
+.rpl{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
+.rpl li{display:flex;align-items:center;gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.rpl li i{width:4px;align-self:stretch;border-radius:2px;flex:none}
+.rpt{flex:1;min-width:0;display:flex;flex-direction:column}
+.rpt small{color:var(--sub);font-size:12.5px;overflow-wrap:anywhere}
+.rptm{color:var(--mut);font-size:12.5px;white-space:nowrap}
+.chl.ed .n{color:var(--mut);width:20px;text-align:right;flex:none}
+.chl.ed li > span:first-of-type{flex:1;min-width:0}
+.chl.ed li .own{color:var(--yel)}
+.chl.ed .mv{display:flex}
+.chl.ed .mv button:disabled{opacity:.35}
+.chd .pkh .btn.sm{flex:none;height:24px;padding:0 8px}
+
 /* "+ Add stages" picker */
 .ovl{position:absolute;inset:0;background:rgba(4,4,8,.62);display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);place-items:center;z-index:5}
 .pk{width:min(820px,calc(100% - 48px));height:min(540px,calc(100% - 60px));background:var(--p1);border:1.5px solid var(--edge);border-top:3px solid var(--acc);border-radius:4px;display:flex;flex-direction:column;box-shadow:0 18px 48px rgba(0,0,0,.6)}
