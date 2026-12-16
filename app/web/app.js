@@ -416,6 +416,7 @@ R.settings = d => `<main><section class="tower"><div class="th">About<span>versi
   `<div class="fr"><div><b>Skip the mercenary</b><small>scripts go straight to Go! without hiring</small></div>${tg("set", d.skip_merc, "", 'data-k="skip_merc"')}</div>` +
   `<div class="fr"><div><b>Finish the last run</b><small>with a run limit, let the last quest end, then go home</small></div>${tg("set", d.finish_home, "", 'data-k="finish_home"')}</div>` +
   `<div class="fr"><div><b>Check for updates</b><small>when TACMonkey starts</small></div><span style="display:flex;gap:10px;align-items:center;flex:none"><button class="btn sm" data-act="updcheck">Check now</button>${tg("set", d.check_updates, "", 'data-k="check_updates"')}</span></div>` +
+  `<div class="fr"><div><b>Step engine</b><small>finds its way around the game by looking at the screen first; off: the old way</small></div>${tg("set", d.engine, "", 'data-k="engine"')}</div>` +
   `<div class="fr"><div><b>The old window (1.9)</b><small>everything the old way; this window closes</small></div><button class="btn sm" data-act="classic">Open the old window</button></div>` +
   `<div class="fr"><div><b>Start in the old window</b><small>TACMonkey opens the 1.9 window until you turn this off</small></div>${tg("set", d.classic_window, "", 'data-k="classic_window"')}</div></div>` +
   `<div class="fr"><div><b>Pause key</b><small>pause or continue a farm, from any window</small></div>${keySel("key_pause", d.keys[0], d.key_names)}</div>` +

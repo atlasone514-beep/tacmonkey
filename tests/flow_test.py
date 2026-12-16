@@ -360,6 +360,18 @@ def t_settle_waits_for_a_sliding_list():
     assert pressed["x"] == 0.45, pressed
 
 
+def t_settle_takes_a_match_with_no_place():
+    """Live 2026-12-15 (to multiplay): the arrived check gave the marker element, then a plain
+    True once the marker wasn't on top - settle crashed on True["x"]. Now it takes the True."""
+    seen = iter([{"path": "M/marker", "x": 0.3, "y": 0.3}])
+
+    def check(s):
+        return next(seen, True)
+    game = FakeGame({"a": [el("M/marker")]}, "a", {})
+    steps = [Step("arrived", check, None, settle=0.3, end=True)]
+    assert Run(game, Flow("t", steps, entry=("arrived",))).run() == "arrived"
+
+
 def t_lag_stretches_timeouts():
     for lag, should in ((1.0, False), (3.0, True)):
         game = FakeGame(SCREENS, "home", MOVES, delay=40, lag=lag)   # ~20 s of loading
@@ -495,6 +507,74 @@ def t_unknown_popup_step_uses_the_farm():
         assert "no safe way out" in str(e), e
         return
     raise AssertionError("no FlowError")
+
+
+def t_errors_name_their_step_and_kind():
+    """2.4: callers tell failures apart by .step / .kind, never by the message's words."""
+    def err(steps, entry, start="home", moves=None, **kw):
+        game = FakeGame(SCREENS, start, MOVES if moves is None else moves)
+        try:
+            Run(game, Flow("t", steps, entry=entry, **kw)).run()
+        except FlowError as e:
+            return e.step, e.kind
+        raise AssertionError("no FlowError")
+    # nothing that may come next shows: about the step that came before
+    assert err([Step("home", button("HomeBG/shop"), next=("list",), timeout=2),
+                Step("list", on("EventList(Clone)"), None, end=True)], ("home",)) == \
+        ("home", "timeout")
+    # a step out of tries
+    assert err([Step("home", button("HomeBG/quest"), next=("home",), max_tries=2)], ("home",),
+               moves={}) == ("home", "exceeded")
+    # the gem guard
+    assert err([Step("item", button("btn_buy"), next=("x",)), Step("x", None, None, end=True)],
+               ("item",), start="shop") == ("item", "refused")
+    # the whole task's time
+    assert err([Step("home", button("HomeBG/quest"), next=("home",))], ("home",), moves={},
+               timeout=30) == ("", "total")
+    # an action that gives up is about its own step
+    def give_up(run, m):
+        run.fail("nothing to do here")
+    assert err([Step("home", button("HomeBG/quest"), give_up, next=("home",))], ("home",)) == \
+        ("home", "failed")
+
+
+def t_long_loading_waits_then_gives_up():
+    """Loading (nothing on top) may last over a minute - logging in again after the title screen
+    - and the task gives up on it after 90 s."""
+    steps = [Step("home", button("HomeBG/quest"), next=("list",), timeout=10),
+             Step("list", on("EventList(Clone)"), None, end=True)]
+    f = Flow("t", steps, entry=("home",), interrupts=[flow.LOADING_STEP])
+    game = FakeGame(SCREENS, "home", MOVES, delay=120)   # ~60 s of nothing on top
+    assert Run(game, f).run() == "list"
+    game = FakeGame(SCREENS, "home", MOVES, delay=10 ** 6)   # it never ends
+    try:
+        Run(game, f).run()
+    except FlowError as e:
+        assert (e.step, e.kind) == ("loading", "repeated"), (e.step, e.kind)
+        assert 85 < game.now() < 110, game.now()
+        return
+    raise AssertionError("no FlowError")
+
+
+def t_recorder_caps_screens_and_never_stops_a_farm():
+    with tempfile.TemporaryDirectory() as d:
+        path = pathlib.Path(d) / "cap.jsonl"
+        rec = flow.Recorder(path, limit=3000)
+        for i in range(200):   # 200 different screens
+            rec.round(i, [el(f"Screen{i}(Clone)/button{j}", "x" * 20) for j in range(5)])
+        rec.action(200, "press", "Screen1/button1", "s")
+        rec.error(201, [], "why", [])
+        lines = path.read_text(encoding="utf-8").splitlines()
+        screens = [ln for ln in lines if '"els"' in ln and '"error"' not in ln]
+        assert 1 <= len(screens) < 200, len(screens)
+        assert '"act"' in lines[-2] and '"error"' in lines[-1]
+        # a path that can't be written: recording stops, the run goes on
+        blocker = pathlib.Path(d) / "afile"
+        blocker.write_text("x")
+        bad = flow.Recorder(blocker / "sub" / "x.jsonl")
+        game = FakeGame(SCREENS, "home", MOVES)
+        r, result = run_scan(game, recorder=bad)
+        assert result == "all read" and bad.broken
 
 
 def main():

@@ -4,6 +4,10 @@ items by mistake (2.0; the step engine's press() goes through it - flow.py).
 Hard never: buying, summoning, exchanging, a shop's Update. No step can allow these.
 Soft: OK / Confirm / Decide - refused unless the step names that button in its `allow` (the
 open-slots Confirm, the Vision Clear Reward's OK ...), since the same words confirm a purchase.
+
+The one thing that buys on purpose - the Shops page's Buy ticked (2.3, shop_scan.ShopBuyer) -
+stays outside the engine with its own checks (the setting, the item's name, the amount, a
+probe before each press), so nothing here ever needs a way round the hard list.
 """
 import re
 
