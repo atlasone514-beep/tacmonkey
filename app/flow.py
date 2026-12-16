@@ -34,8 +34,9 @@ class FlowError(RuntimeError):
     """A task that couldn't go on. .trace: its last events (dicts), for the log / a report.
     .step: the step it was about ("" = the task as a whole); .kind: what went wrong - "timeout"
     (nothing that may come next showed), "exceeded" (a step ran its max_tries), "repeated" (an
-    interrupt kept coming), "total" (the whole task's time ran out), "refused" (the gem guard)
-    or "failed" (an action gave up). Callers go by these, never by the message's words."""
+    interrupt kept coming), "total" (the whole task's time ran out), "refused" (the gem guard),
+    "missing" (a button the task needs isn't in the game) or "failed" (an action gave up).
+    Callers go by these, never by the message's words."""
 
     def __init__(self, msg, trace=(), step="", kind="failed"):
         super().__init__(msg)
@@ -292,6 +293,8 @@ class Run:
             m2 = step.check(self.read())
             if not m2:
                 return None
+            if not isinstance(m2, dict) or "x" not in m2:
+                return m2   # still there, but with no place to hold still (a screen, not a button)
             s2 = (round(m2["x"], 3), round(m2["y"], 3))
             if s2 != spot:
                 spot, since = s2, self.now()

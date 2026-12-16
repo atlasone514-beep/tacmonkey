@@ -131,6 +131,30 @@ def t_banner_that_opens_another_screen():
     assert g.now() - t0 < 8, f"took {g.now() - t0:.1f} s of game time"
 
 
+def t_folder_banner_is_noted_and_left_at_once():
+    """Live 2026-12-15: 22 banners (the Seal quests, the day-of-week quests...) are folders - a
+    tap opens a list of more banners on the same screen. The scan waited 10 s for a stage list
+    and failed each one (33 s each, on every scan). Now: seen at once, one Back, noted."""
+    def inner(g):
+        out = [el(LIST + f"{b}(Clone)/bg", f"banner {b}") for b in ("b2_1", "b2_2")]
+        for i, e in enumerate(out):
+            e["y"] = 0.3 + 0.2 * i
+        return out + [el(SEL + "ChapterList/Bottom/back", "Back")]
+
+    moves = {**MOVES, ("events", "b2(Clone)/bg"): "folder",
+             ("folder", "ChapterList/Bottom/back"): "events"}
+    g = FakeGame({**SCREENS, "folder": inner}, "events", moves)
+    f = Farm(g)
+    t0 = g.now()
+    b = f.read_banner_steps("b2", "event", "banner b2", 1)
+    assert b["kind"] == "other", b
+    assert g.at == "events" and f.recovered == 0, (g.at, f.recovered)
+    assert [t.rsplit("/", 1)[-1] for t in g.taps] == ["bg", "back"], g.taps
+    assert g.now() - t0 < 6, f"took {g.now() - t0:.1f} s of game time"
+    b = f.read_banner_steps("b1", "event", "banner b1", 0)   # the list works after it
+    assert b["kind"] == "stages", b
+
+
 def t_slow_stage_list_is_not_another_screen():
     f, g = farm(delay=12)   # 12 reads of nothing on top after each tap
     b = f.read_banner_steps("b3", "daily", "", 2)

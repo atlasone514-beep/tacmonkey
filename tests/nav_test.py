@@ -170,6 +170,38 @@ def t_never_presses_a_buy_button():
     assert not any("btn_buy" in t for t in g.taps), g.taps
 
 
+def t_missing_button_gives_up_after_one_more_look():
+    """Live 2026-12-15: Quest > Event had no Boss Battle Quest button (no such event on), and
+    the walk went back and forth 16 times (165 s). Now: one more look, then it says so."""
+    g = game("home")   # the fake's Quest > Event has button2 / button3, not button1
+    try:
+        go(g, "boss battle list")
+    except RuntimeError as e:
+        assert "has no button for it" in str(e) and "quests: event" in str(e), e
+        backs = sum(t.endswith("event/back") for t in g.taps)
+        assert backs == 1, g.taps
+        assert g.now() < 45, g.now()
+        return
+    raise AssertionError("no RuntimeError")
+
+
+def t_dead_back_goes_by_home():
+    """Live 2026-12-15: the coin shops' Back stopped working (the game ignored 48 presses, both
+    ways), while the header's Home button still worked. Now: after 3 dead Backs, Home."""
+    shop = [el("EVENT_SRPG_SHOP/UI/CanvasBoundsPanel/EventShopWindow/window/Bottom/back", "Back"),
+            el("SRPG_MAINMENU/CanvasBoundsPanel/PlayerStatus/option_back/back")]
+    g = FakeGame({**SCREENS, "coin shops": shop}, "coin shops",
+                 {**MOVES, ("coin shops", "option_back/back"): "home"})
+    g._flow_rec = False
+    g.unknown_popup = lambda els: False
+    go(g, "event list")
+    assert g.at == "event list", g.at
+    dead = [t for t in g.taps if "EventShopWindow" in t]
+    assert len(dead) == navigator.DEAD_BACKS, g.taps
+    assert g.taps[len(dead)].endswith("option_back/back"), g.taps
+    assert any("did nothing" in m for m in g.logs), g.logs
+
+
 def t_long_battle_says_so():
     g = game("battle")   # a battle that never ends
     try:

@@ -86,6 +86,10 @@ RESULT_LEAVE = ("/CloseMissionDetail", "/expskip", "/btn_owaru")
 BATTLE_WAIT = 15 * 60
 LOADING_WAIT = 30
 UNKNOWN_TRIES = 6
+# the header's round button: Home on most screens - for a screen whose Back stopped working
+# (the coin shops ignored 48 Backs in a row on 2026-12-15; Home took the game home at once)
+HOME_ICON = "PlayerStatus/option_back/back"
+DEAD_BACKS = 3
 
 # dialogs on top of the map's: (marker, the button that closes it without doing anything)
 DIALOGS = {
@@ -403,37 +407,64 @@ class Navigator:
             here = where(s)
             if here is None or here == target:
                 return None
+            missing = None
             if on_route(here):
                 # on the way, the next button not up yet: wait a while before giving up on it
                 first = seen.setdefault(("since", here), now())
                 if now() - first < 8 * lag():
                     return None
+                pos = 0 if here == "home" else len(self.route(here) or [])
+                if pos < len(want) and not want[pos].startswith("<"):
+                    missing = want[pos]   # leaving because the route's next button never came
             last = seen.get("back")
             if last and last[0] == here and now() - last[1] < 1.5 * lag():
                 return None   # Back was just pressed here: the screen is on its way out
+            backs = seen.get("backs")
+            if backs and backs[0] == here and backs[1] >= DEAD_BACKS and here != "title":
+                # its Back did nothing, again and again: the header's Home button (every route
+                # starts from home)
+                icon = next((e for e in s.usable() if e["path"].endswith(HOME_ICON)), None)
+                if icon:
+                    return {**icon, "here": here, "home": True, "missing": missing}
             scr = self.screens.get(here) or {}
             if here == "title":
                 end = scr.get("forward")
             else:
                 end = scr.get("back")
             if end and end.startswith("@"):
-                return {"spot": end, "here": here}
+                return {"spot": end, "here": here, "missing": missing}
             if end:
                 btn = self.find_step(end, s.els)
                 if btn:
-                    return {**btn, "here": here}
+                    return {**btn, "here": here, "missing": missing}
             for end in ("/back", "/Back", "Btn_Close", "/close", "/btn_close"):
                 btn = next((e for e in s.usable() if e["path"].endswith(end)), None)
                 if btn:
-                    return {**btn, "here": here}
+                    return {**btn, "here": here, "missing": missing}
             return None
 
         def back_act(run, m):
-            if "spot" in m:
+            if m.get("missing"):
+                # the route's next button didn't come: back out and look once more (a menu that
+                # hadn't refreshed), then say so - not back and forth until the tries run out
+                k = ("missing", m["here"])
+                seen[k] = seen.get(k, 0) + 1
+                if seen[k] >= 2:
+                    seen["missing_at"] = m["here"]
+                    run.fail(f"{m['missing'].split('|')[0]} didn't show on {m['here']} (twice)",
+                             BACK, "missing")
+            backs = seen.get("backs")
+            n = backs[1] if backs and backs[0] == m["here"] else 0
+            if m.get("home"):
+                self.log(f"  The {m['here']} screen's Back did nothing - going by Home")
+                run.press(m, BACK, "Home")
+                n = -1
+            elif "spot" in m:
                 x, y = (float(v) for v in m["spot"][1:].split(","))
                 run.tap_at((x, y), BACK, "Back")
             else:
                 run.press(m, BACK, "Play" if m["here"] == "title" else "Back")
+            seen["backs"] = (m["here"], n + 1)   # Backs in a row on this screen
             seen["back"] = (m["here"], now())
             seen.pop("pos", None)
 
@@ -498,6 +529,10 @@ class Navigator:
         try:
             engine.run(self.f, flow)
         except F.FlowError as e:   # by the step it was about, not the message's words
+            if e.kind == "missing":
+                raise RuntimeError(f"couldn't get to {target}: the {seen.get('missing_at')} "
+                                   "screen has no button for it (is it on in the game right "
+                                   "now?)") from e
             if e.step == "unknown" and e.kind != "refused":
                 raise RuntimeError("the game is on a screen the farm doesn't know - "
                                    "go to the home screen and press Start again") from e

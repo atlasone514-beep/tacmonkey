@@ -360,6 +360,18 @@ def t_settle_waits_for_a_sliding_list():
     assert pressed["x"] == 0.45, pressed
 
 
+def t_settle_takes_a_match_with_no_place():
+    """Live 2026-12-15 (to multiplay): the arrived check gave the marker element, then a plain
+    True once the marker wasn't on top - settle crashed on True["x"]. Now it takes the True."""
+    seen = iter([{"path": "M/marker", "x": 0.3, "y": 0.3}])
+
+    def check(s):
+        return next(seen, True)
+    game = FakeGame({"a": [el("M/marker")]}, "a", {})
+    steps = [Step("arrived", check, None, settle=0.3, end=True)]
+    assert Run(game, Flow("t", steps, entry=("arrived",))).run() == "arrived"
+
+
 def t_lag_stretches_timeouts():
     for lag, should in ((1.0, False), (3.0, True)):
         game = FakeGame(SCREENS, "home", MOVES, delay=40, lag=lag)   # ~20 s of loading

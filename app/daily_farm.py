@@ -308,8 +308,9 @@ class DailyFarm(VcrFarm):
     # ----- 2.1: one banner as steps on the engine -----
     def read_banner_steps(self, cid, kind, text, order):
         """read_banner on the step engine: tap the banner, then whichever comes - its stage list
-        (read it, Back) or some other screen (noticed as soon as it has held for a moment, left
-        with one Back) - instead of waiting 8 s and walking back from home."""
+        (read it, Back), a list of more banners (a folder: one Back) or some other screen
+        (noticed as soon as it has held for a moment, left with one Back) - instead of waiting
+        8 s and walking back from home. Folders and other screens are noted as can't be added."""
         sc = self.scanner
         if not sc.on_event_list():
             sc.back_to_event_list()
@@ -335,12 +336,36 @@ class DailyFarm(VcrFarm):
             return next((e for e in s.usable() if (event_scan.EVENT_SCREEN + "QuestList/Bottom/back")
                          in e["path"]), None)
 
+        def entries(s):
+            """The banner ids on the list, as far as they're on screen."""
+            out = []
+            for e in s.usable():
+                m = event_scan.LIST_ENTRY.search(e["path"])
+                if m and 0.2 < e["y"] < 0.92 and m.group(1) not in out:
+                    out.append(m.group(1))
+            return out
+
         def banner(s):
             for e in s.usable():
                 m = event_scan.LIST_ENTRY.search(e["path"])
                 if m and m.group(1) == cid and 0.2 < e["y"] < 0.92:
+                    held["before"] = set(entries(s))   # the list the tap is made on
                     return e
             return None
+
+        def folder(s):
+            """The tap opened a list of more banners in the banner's place (a folder: the Seal
+            quests, the day-of-week quests): the list is up, with none of its banners left."""
+            b = chapters(s)
+            ids = entries(s)
+            return b if b and ids and not set(ids) & held.get("before", set()) else None
+
+        def unfold(run, m):
+            got["other"] = True   # can't be added (yet): its stages are a level further down
+            run.press(m, FOLDER, "Back")
+
+        def unfolded(s):
+            return chapters(s) if set(entries(s)) & held.get("before", set()) else None
 
         def other(s):
             if chapters(s) or stages(s) or not s.usable():
@@ -371,14 +396,17 @@ class DailyFarm(VcrFarm):
                 run.fail("the banner opened a screen with no Back")
             run.press(btn, OTHER, "Back")
 
-        TAP = F.Step("banner", banner, "press", next=("stages", "other"), settle=0.5,
+        TAP = F.Step("banner", banner, "press", next=("stages", "folder", "other"), settle=0.5,
                      timeout=10, max_tries=3, on_error=("banner",))   # a tap the list ignored
         STAGES = F.Step("stages", stages, read, next=("listed",), timeout=12)
+        FOLDER = F.Step("folder", folder, unfold, next=("unfolded",), timeout=8, max_tries=3,
+                        on_error=("folder",))   # a Back the list ignored
         OTHER = F.Step("other", other, leave, next=("listed",), fallback=True, timeout=12,
                        max_tries=2)
         LISTED = F.Step("listed", chapters, None, settle=0.3, end=True)
-        flow = F.Flow(f"banner {cid}", [TAP, STAGES, OTHER, LISTED], entry=("banner",),
-                      interrupts=F.standard_interrupts(), timeout=180)
+        UNFOLDED = F.Step("unfolded", unfolded, None, settle=0.3, end=True)
+        flow = F.Flow(f"banner {cid}", [TAP, STAGES, FOLDER, OTHER, LISTED, UNFOLDED],
+                      entry=("banner",), interrupts=F.standard_interrupts(), timeout=180)
         try:
             engine.run(self, flow)
         except F.FlowError:
