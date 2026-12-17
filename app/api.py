@@ -155,6 +155,8 @@ class Runner:
             except Exception as e:
                 if type(e).__name__ == "Stop":
                     reason = "Stopped."
+                elif isinstance(e, Failed):   # it said why it couldn't: not a crash for errors.log
+                    reason = str(e)
                 else:
                     saved = app_config.log_error(name)
                     reason = f"{name} error: {e!r}"
@@ -1095,7 +1097,7 @@ class Api(EditorMixin, DevMixin):
         try:
             self._chore_play(d, r, ask)
         except flow.FlowError as e:
-            raise Failed(f"{d['name']} gave up: {e}")
+            raise Failed(str(e))   # "<chore>: didn't ... because ..."
         if ask is not None:
             chores.mark_tried(cid)
             r.put("rec")

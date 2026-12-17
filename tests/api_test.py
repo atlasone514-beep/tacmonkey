@@ -947,6 +947,22 @@ def t_chore_export_and_import():
     assert "window" in a.chore_export(cid)["error"]
 
 
+def t_a_refusal_is_not_a_crash():
+    """api.Failed says why a job couldn't go on: the log says it, errors.log doesn't get it."""
+    a = fresh()
+    log = api.app_config.APP_DIR / "errors.log"
+    before = log.read_text(encoding="utf-8") if log.exists() else ""
+
+    def no(r):
+        raise api.Failed("soul port: didn't answer Replenish: the popup mentions 'Gems'")
+    assert a._runner.start("chore", "Trying a chore", no)
+    wait_idle(a)
+    after = log.read_text(encoding="utf-8") if log.exists() else ""
+    assert after == before, "a refusal went into errors.log"
+    assert any("mentions 'Gems'" in m["text"] for m in a._runner.messages()), a._runner.messages()[-3:]
+
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0
