@@ -134,6 +134,22 @@ class FakeApi(api_mod.Api):
             if r.stop.wait(1.0):
                 raise Stop()
 
+    # 2.5.1: a browser has no file dialog - a chore is exported to a scratch folder, and the
+    # import "picks" the last one exported
+    _shared = None
+
+    def _cz_dialog(self, kind, **kw):
+        import os
+        import tempfile
+        if "chore" not in " ".join(kw.get("file_types") or ()):
+            return super()._cz_dialog(kind, **kw)
+        if kind == "save":
+            folder = os.path.join(tempfile.gettempdir(), "tacmonkey_fake_files")
+            os.makedirs(folder, exist_ok=True)
+            FakeApi._shared = os.path.join(folder, kw.get("save_filename") or "chore.tacchore")
+            return [FakeApi._shared]
+        return [FakeApi._shared] if FakeApi._shared else []
+
     def run(self, kind, script=None, runs=0):
         name = f"Script: {script}" if kind == "script" else api_mod.TASK_NAMES.get(kind, kind)
         return self._runner.start(kind, name, fake_work(name, int(runs or 0) or 5), keys=False)

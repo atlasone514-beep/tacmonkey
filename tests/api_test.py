@@ -871,6 +871,82 @@ def t_end_report_when_stopped():
         day_report.KEEP = old
 
 
+
+# ---------- 2.5.1: Daily in My Day, a task on its own, My Day's name, chore files ----------
+def t_run_one_task_on_its_own():
+    a = fresh()
+    a.queue_set("daily", "on", False)          # not ticked: ▶ still runs it
+    assert a.queue_run_one("daily")
+    assert not a.queue_run_one("box"), "one job at a time"
+    wait_idle(a)
+    st = {t["id"]: t["st"] for t in a.today()["tasks"]}
+    assert st["daily"] == "done" and st["box"] == "off", st
+    assert a.today()["started"] is None, "a task on its own isn't a day"
+    assert a.queue_run_one("shops")            # its farm says it couldn't
+    wait_idle(a)
+    t = next(t for t in a.today()["tasks"] if t["id"] == "shops")
+    assert t["st"] == "out" and t["why"] == "failed", t
+
+    def boom(r):
+        raise api.Failed("press Try first")
+    a._task_work = lambda t: boom
+    assert a.queue_run_one("vcr")
+    wait_idle(a)
+    t = next(t for t in a.today()["tasks"] if t["id"] == "vcr")
+    assert t["st"] == "out" and "Try" in t["note"], t
+    assert not a.queue_run_one("nope")
+
+
+def t_rename_my_day():
+    a = fresh()
+    assert a.queue_rename("  Grind  ")["name"] == "Grind"
+    assert a.info()["day"] == "Grind"
+    assert a.queue_rename("x" * 50)["name"] == "x" * 30
+    assert a.queue_rename("")["name"] == "My day" and a.info()["day"] == "My day"
+
+
+def t_daily_task_always_there():
+    p = DATA / "ui_settings.json"
+    old = {"queue": {"v": 2, "name": "Mine", "end": "home", "tasks": [
+        {"id": "box", "kind": "box", "on": True}, {"id": "vcr", "kind": "vcr", "on": False}]}}
+    p.write_text(json.dumps(old), encoding="utf-8")
+    a = Fake(web_models.Settings(p))
+    assert [t["kind"] for t in a.queue_tasks()] == ["daily", "box", "vcr"]
+    assert a.today()["name"] == "Mine"
+    assert next(t for t in a.queue_tasks() if t["kind"] == "daily")["on"] is False
+    a.queue_remove("daily")                    # unticks it, never removes it
+    a2 = Fake(web_models.Settings(p))
+    assert [t["kind"] for t in a2.queue_tasks()] == ["daily", "box", "vcr"]
+
+
+def t_chore_export_and_import():
+    import chores
+    for c in chores.all_chores():
+        chores.delete(c["id"])
+    a = fresh(ChoreFake)
+    cid = chores.save("Claim gifts", [{"do": "press", "path": "menu/gift", "text": ""}], tried=True)
+    out = DATA / "shared" / "Claim gifts.tacchore"
+    out.parent.mkdir(exist_ok=True)
+    a._cz_dialog = lambda kind, **kw: [str(out)[:-len(".tacchore")]]   # the extension is added
+    r = a.chore_export(cid)
+    assert r["ok"] and r["file"] == "Claim gifts.tacchore" and out.exists(), r
+    data = json.loads(out.read_text(encoding="utf-8"))
+    assert data["tacmonkey_chore"] == 1 and "tried" not in data
+    a._cz_dialog = lambda kind, **kw: [str(out)]
+    v = a.chore_import()
+    assert v["imported"]["name"] == "Claim gifts (2)", v["imported"]
+    nid = v["imported"]["id"]
+    assert not chores.load(nid)["tried"], "a friend's chore is tried here first"
+    assert any(t.get("chore") == nid and t["on"] for t in a.queue_tasks())
+    a._cz_dialog = lambda kind, **kw: []
+    assert a.chore_import() == {"cancel": True}
+    bad = DATA / "shared" / "bad.tacchore"
+    bad.write_text("{not json", encoding="utf-8")
+    assert "isn't a chore file" in a._chore_import_file(str(bad))["error"]
+    a._cz_dialog = lambda kind, **kw: None     # no window (a plain browser)
+    assert "window" in a.chore_export(cid)["error"]
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

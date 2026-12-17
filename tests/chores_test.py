@@ -326,6 +326,44 @@ def t_guard_unlock_recover_use():
     assert guard.costs_something("Receive the rewards?") == ""
 
 
+def t_chore_file_is_checked_on_import():
+    """A friend's file is checked as if just recorded: no Buy press, "answer" worked out again,
+    unknown steps and fields dropped, saved untried."""
+    import json
+    import tempfile
+    steps = [{"do": "press", "path": "menu/gift", "text": "", "answer": True, "evil": 1},
+             {"do": "press", "path": "ModalCanvas/CommonDialog(Clone)/window/btn_ok", "text": "OK",
+              "answer": False, "name": "Yes please"},
+             {"do": "press", "path": "ModalCanvas/ShopBuyWindow(Clone)/window/btn_buy", "text": "Buy"},
+             {"do": "run", "cmd": "anything"}, "junk",
+             {"do": "scroll", "list": "Mailbox2/window/list", "to": 0, "x": "a"}]
+    f = pathlib.Path(tempfile.mkdtemp()) / "x.tacchore"
+    f.write_text(json.dumps({"tacmonkey_chore": 1, "name": "Gifts", "steps": steps}), encoding="utf-8")
+    cid, name, left = chores.import_file(f)
+    d = chores.load(cid)
+    assert name == "Gifts" and not d["tried"] and left == ["Buy"], (name, left)
+    got = d["steps"]
+    assert [s["do"] for s in got] == ["press", "press", "scroll"], got
+    assert got[0]["answer"] is False and "evil" not in got[0]
+    assert got[1]["answer"] is True and got[1]["name"] == "Yes please"
+    assert got[2]["to"] == 0.0 and got[2]["x"] is None
+    for text in ("", "[]", json.dumps({"name": "x", "steps": []}),
+                 json.dumps({"tacmonkey_chore": 1, "steps": [{"do": "press", "path": "a/btn_buy", "text": "Buy"}]})):
+        f.write_text(text, encoding="utf-8")
+        try:
+            chores.import_file(f)
+            raise AssertionError(f"imported {text!r}")
+        except chores.ChoreFileError:
+            pass
+    f.write_bytes(b"{" + b" " * (chores.MAX_FILE + 10))
+    try:
+        chores.import_file(f)
+        raise AssertionError("imported a huge file")
+    except chores.ChoreFileError as e:
+        assert "too big" in str(e)
+    assert chores.file_name('a/b:c?') == "a b c.tacchore"
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0
