@@ -6,7 +6,8 @@ Soft: OK / Confirm / Decide - refused unless the step names that button in its `
 open-slots Confirm, the Vision Clear Reward's OK ...), since the same words confirm a purchase.
 Unlock / Recover / Use are soft too (2.5): they spend an unlock, gems on stamina, or an item.
 A recorded chore (chores.py) allows only the exact buttons it was recorded pressing, and reads
-the popup first: one that mentions gems or a price is refused even then.
+the popup first: one that mentions gems is refused even then (2.5.2: Zeni, coins, items and
+stamina may be spent by a chore - the player said so; gems never).
 
 The one thing that buys on purpose - the Shops page's Buy ticked (2.3, shop_scan.ShopBuyer) -
 stays outside the engine with its own checks (the setting, the item's name, the amount, a
@@ -46,6 +47,15 @@ def refuse(e, allow=()):
 # what a popup says when pressing its OK costs something (chores.py reads it with "texts")
 PRICE_WORDS = re.compile(r"\bgems?\b|\bprice\b|\bcost|\bspend|\bconsume|\bpurchase|\bbuy\b|"
                          r"\bzeni\b|\bcoins?\b|ジェム|幻晶石|消費|購入|価格|ゼニー", re.I)
+
+
+GEM_WORDS = re.compile(r"\bgems?\b|ジェム|幻晶石", re.I)
+
+
+def spends_gems(texts):
+    """The word in a popup's text that says it's about gems, or "" (what a chore refuses)."""
+    m = GEM_WORDS.search(clean(texts))
+    return m.group(0) if m else ""
 
 
 def costs_something(texts):

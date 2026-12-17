@@ -272,6 +272,25 @@ def t_refuses_an_ok_that_costs_gems():
     assert OK not in g.taps
 
 
+
+def t_spends_zeni_but_never_gems():
+    """2.5.2: a chore may spend anything but gems (the Soul Port's 60,000 Zeni replenish)."""
+    for says in ("Replenish Alchemic Materia? | 60000 | Zeni | Max",
+                 "Use 3 coins? | Spend items | Price 500"):
+        g = Game(says=says)
+        chores.play(CLAIM_ALL, g, interrupts=[])
+        assert OK in g.taps, (says, g.taps)
+    for says in ("Use 50 Gems to recover AP?", "ジェムを消費します", "幻晶石 x50"):
+        g = Game(says=says)
+        try:
+            chores.play(CLAIM_ALL, g, interrupts=[])
+            raise AssertionError(f"pressed OK on {says!r}")
+        except FlowError as e:
+            assert e.kind == "refused", e
+        assert OK not in g.taps
+    assert guard.spends_gems("Free Gem x1") == "Gem" and guard.spends_gems("Gemstone") == ""
+
+
 def t_an_ok_recorded_elsewhere_is_still_refused():
     chore = {"name": "x", "steps": [press(GIFT), press(ALL, "Claim All"),
                                     press(OK, "OK", answer=False)]}    # not recorded as an answer

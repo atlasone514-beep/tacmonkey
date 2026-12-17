@@ -14,7 +14,8 @@ The guard (guard.py) runs on every press, as for the farms. On top of it:
 - a button the guard never allows (Buy, Summon, Exchange, Update ...) isn't recorded at all;
 - an OK / Confirm / Yes / Use / Unlock / Recover the player pressed is recorded as an "answer":
   played back only on that exact button (its path), and only after reading the popup - one
-  that mentions gems, coins or a price is refused, even though it was recorded.
+  that mentions gems is refused, even though it was recorded (Zeni, coins and items may be
+  spent: 2.5.2).
 
 Played from the home screen (recording starts there too), with the standard interrupts (known
 popups, menu dialogs, loading), so a Login Bonus in the way is closed and the chore goes on.
@@ -447,7 +448,7 @@ def _action(st, ask):
                 run.emit("refused", run.current, "couldn't read the popup")
                 run.fail(f"didn't {describe(st)}: couldn't read what the popup says",
                          run.current, "refused")
-            word = guard.costs_something(says)
+            word = guard.spends_gems(says)   # 2.5.2: anything but gems (Zeni, coins, items ...)
             if word:
                 run.emit("refused", run.current, f"the popup says '{word}'")
                 run.fail(f"didn't {describe(st)}: the popup mentions '{word}' ({says[:80]})",
