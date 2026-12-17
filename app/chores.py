@@ -275,6 +275,90 @@ def all_chores():
     return sorted(out, key=lambda c: c["name"].lower())
 
 
+# ---------- sharing (2.5.1): a chore as a file, for friends ----------
+EXT = ".tacchore"
+MAX_FILE = 512 * 1024     # a chore file is a few KB; anything this big isn't one
+MAX_STEPS = 200
+
+
+class ChoreFileError(ValueError):
+    """A file that isn't a chore TACMonkey can use."""
+
+
+def export(cid, path):
+    """Write the chore to path (a .tacchore file). Who tried it doesn't go with it: the friend
+    who imports it presses Try first, like for one they recorded."""
+    d = load(cid)
+    data = {"tacmonkey_chore": 1, "name": d["name"], "steps": d["steps"]}
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=1)
+
+
+def _num(v):
+    return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def clean_steps(steps):
+    """Steps from a file, checked as if they had just been recorded: only presses and scrolls,
+    only known fields, a press the guard never allows is left out, and "answer" is worked out
+    again here (never taken from the file). Returns (steps, left out)."""
+    out, left = [], []
+    for st in steps if isinstance(steps, list) else []:
+        if not isinstance(st, dict):
+            continue
+        s = lambda k: str(st.get(k) or "")[:300]   # noqa: E731
+        if st.get("do") == "scroll" and s("list"):
+            out.append({"do": "scroll", "list": s("list"), "x": _num(st.get("x")),
+                        "y": _num(st.get("y")), "to": 0.0 if st.get("to") == 0 else 1.0})
+        elif st.get("do") == "press" and s("path"):
+            e = {"path": s("path"), "text": s("text")}
+            why = guard.refuse(e)
+            if why and guard.refuse(e, (e["path"],)):
+                left.append(s("text") or button_name(e["path"]))
+                continue
+            p = {"do": "press", "path": e["path"], "full": s("full") or e["path"], "text": e["text"],
+                 "pic": s("pic"), "list": s("list"), "row": s("row"), "x": _num(st.get("x")),
+                 "y": _num(st.get("y")), "answer": bool(why)}
+            name = guard.clean(st.get("name"))[:40]
+            if name:
+                p["name"] = name
+            out.append(p)
+        if len(out) >= MAX_STEPS:
+            break
+    return out, left
+
+
+def import_file(path):
+    """A chore from a .tacchore file, saved untried. Returns (id, name, left out)."""
+    try:
+        with open(path, "rb") as f:
+            raw = f.read(MAX_FILE + 1)
+    except OSError as e:
+        raise ChoreFileError(f"couldn't read the file ({e.strerror or e})")
+    if len(raw) > MAX_FILE:
+        raise ChoreFileError("that file is too big to be a chore")
+    try:
+        d = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError):
+        raise ChoreFileError("that isn't a chore file")
+    if not isinstance(d, dict) or "tacmonkey_chore" not in d:
+        raise ChoreFileError("that isn't a chore file")
+    steps, left = clean_steps(d.get("steps"))
+    if not steps:
+        raise ChoreFileError("the chore in that file has no steps TACMonkey can press")
+    name = guard.clean(d.get("name"))[:40] or "Chore"
+    have = {c["name"].lower() for c in all_chores()}
+    base, n = name, 2
+    while name.lower() in have:
+        name, n = f"{base[:35]} ({n})", n + 1
+    return save(name, steps, tried=False), name, left
+
+
+def file_name(name):
+    """A file name for the chore: its name without the characters Windows won't take."""
+    return (re.sub(r'[\\/:*?"<>|]+', " ", name).strip() or "chore") + EXT
+
+
 # ---------- playing ----------
 def popup_of(path):
     """The object to read a popup's words from: the last "(Clone)" part of the button's path (the

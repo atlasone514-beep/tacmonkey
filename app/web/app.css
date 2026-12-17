@@ -450,3 +450,18 @@ button.chip.all.on{background:#174d31;color:#bff5d6}
 .tbl td .chip{vertical-align:1px}
 .tbl .inp.amt{width:72px;height:24px;font-size:13px;text-align:right;padding:0 6px}
 .tower .fold{display:block;width:100%;padding:8px 12px}
+
+/* 2.5.1: a task's own ▶, My Day's name, the Daily window (was its own page) */
+.row .one{display:flex;margin-right:6px}
+.row .one button{background:var(--p3);border:0;border-radius:3px;width:24px;height:24px;color:var(--grn);font-size:11px}
+.row .one button:hover:not(:disabled){background:var(--off)}
+.row .one button:disabled{opacity:.35}
+.th .dn{display:flex;align-items:center;gap:6px;color:var(--fg);font-size:14px;font-weight:700;min-width:0}
+.th .dn .lnk{color:var(--mut);font-size:13px}.th .dn .lnk:hover{color:var(--yel)}
+.pk.dly{width:min(980px,calc(100% - 48px));height:min(620px,calc(100% - 60px))}
+.pk.dly .pkbody{grid-template-columns:minmax(300px,1fr) minmax(0,1.15fr)}
+.pk.dly .pkh .opt{flex:none}
+.dlr{display:flex;flex-direction:column;padding:0;min-height:0}
+.dlr .grow{flex:1;min-height:0}
+.dlr .pkhint{padding:24px 16px}
+.dlo{display:flex;gap:18px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);flex:none}

@@ -26,6 +26,7 @@ import box_farm
 import chores
 import day_report
 import genesis_farm
+import guard
 import item_goal
 import live_data
 import script_store
@@ -451,7 +452,8 @@ class Api(EditorMixin, DevMixin):
         return {"version": app_config.VERSION, "mod": app_config.MOD_VERSION,
                 "dev": live_data.DEV_FILE.exists(),
                 "icon": file_url(app_config.RES_DIR / "icon.png"),
-                "queue": QUEUE, "page": self._s.get("web_page") or ("today" if QUEUE else "scripts")}
+                "queue": QUEUE, "page": self._s.get("web_page") or ("today" if QUEUE else "scripts"),
+                "day": self._day_name()}
 
     def set_page(self, page):
         self._s["web_page"] = page
@@ -481,6 +483,11 @@ class Api(EditorMixin, DevMixin):
                                if isinstance(t, dict) and t.get("kind") == "shops"), len(ts))
                     ts.insert(at, {"id": "wishlist", "kind": "wishlist", "on": False})
                 q["v"] = 2
+            if q.get("v", 1) < 3:
+                # 2.5.1: Daily lives in My Day (its own page is gone): the task is always there
+                if not any(isinstance(t, dict) and t.get("kind") == "daily" for t in q["tasks"]):
+                    q["tasks"].insert(0, {"id": "daily", "kind": "daily", "on": False})
+                q["v"] = 3
                 self._s.save()
             return
         tasks = [{"id": "daily", "kind": "daily", "on": bool(self._daily.rows())},
@@ -490,7 +497,7 @@ class Api(EditorMixin, DevMixin):
                  {"id": "shops", "kind": "shops", "on": False},
                  {"id": "wishlist", "kind": "wishlist", "on": False},
                  {"id": "vcr", "kind": "vcr", "on": False}]
-        self._s["queue"] = {"v": 2, "name": DAY_NAME, "end": "home", "tasks": tasks}
+        self._s["queue"] = {"v": 3, "name": DAY_NAME, "end": "home", "tasks": tasks}
         self._s.save()
 
     def queue_tasks(self):
@@ -614,6 +621,16 @@ class Api(EditorMixin, DevMixin):
                 if t["id"] == tid:
                     t["on"] = False
             self._s.save()
+        return self.today()
+
+    def _day_name(self):
+        q = self._s.get("queue")
+        return (q.get("name") if isinstance(q, dict) else None) or DAY_NAME
+
+    def queue_rename(self, name):
+        """2.5.1: My Day under the player's own name (blank: back to My day)."""
+        self._s["queue"]["name"] = guard.clean(name)[:30] or DAY_NAME
+        self._s.save()
         return self.today()
 
     def queue_end(self, action):
@@ -791,24 +808,45 @@ class Api(EditorMixin, DevMixin):
             r.log(f"Couldn't go to the home screen: {e}", "bad")
             return False
 
-    def queue_retry(self, tid):
-        """A stopped task again, on its own (the queue has ended)."""
+    def queue_run_one(self, tid):
+        """One task on its own (its ▶, or Retry after the day): as if started from its own
+        page - you're there, so it isn't unattended and has no time limit."""
         t = next((t for t in self.queue_tasks() if t["id"] == tid), None)
-        if not QUEUE or t is None or self._runner.busy():
+        if not QUEUE or t is None or self._runner.busy() or self._q_running:
             return False
         st = self._q_state.setdefault(tid, {})
-        st.update(st="run", start=time.time(), end=None, note="")
+        st.update(st="run", start=time.time(), end=None, note="", why=None)
         work = self._task_work(t)
 
-        def again(r):
-            reason = work(r)
-            st.update(end=time.time(), note=str(reason),
-                      st="stopped" if r.stop.is_set() else "done")
+        def one(r):
+            r.runs = 0
+            why = "done"
+            try:
+                reason = work(r)
+            except Failed as e:
+                reason, why = str(e), "failed"
+            except Exception as e:
+                stop = type(e).__name__ == "Stop"
+                st.update(end=time.time(), note="Stopped." if stop else f"error: {e!r}",
+                          why="you" if stop else "error", st="stopped" if stop else "out")
+                r.put("task", id=tid, st=st["st"])
+                raise
+            if r.stop.is_set():
+                why = "you"
+            elif why == "done" and self.FAILED_WORDS.search(str(reason)):
+                why = "failed"
+            st.update(end=time.time(), note=str(reason), why=why,
+                      st="done" if why == "done" else "stopped" if why == "you" else "out")
             r.put("task", id=tid, st=st["st"])
             return reason
 
-        return self._runner.start(t["kind"], self._task_title(t), again,
-                                 keys=t["kind"] != "script")
+        if not self._runner.start(t["kind"], self._task_title(t), one,
+                                  keys=t["kind"] != "script"):
+            st.update(st="later" if t.get("on") else "off")
+            return False
+        return True
+
+    queue_retry = queue_run_one   # 2.0-2.5 name (the Retry button)
 
     def _task_work(self, t):
         k = t["kind"]
@@ -958,6 +996,59 @@ class Api(EditorMixin, DevMixin):
                                     if not (t.get("kind") == "chore" and t.get("chore") == cid)]
         self._s.save()
         return self.today()
+
+    def chore_export(self, cid):
+        """2.5.1: the chore as a .tacchore file, to send to a friend. {ok, path} / {cancel} /
+        {error}."""
+        c = self._chore_info(cid)
+        if not c:
+            return {"error": "that chore is gone"}
+        try:
+            paths = self._cz_dialog("save", save_filename=chores.file_name(c["name"]),
+                                    file_types=(f"TACMonkey chore (*{chores.EXT})",))
+        except Exception as e:
+            return {"error": f"couldn't open the file dialog ({e})"}
+        if paths is None:
+            return {"error": "Saving a file needs the TACMonkey window"}
+        if not paths:
+            return {"cancel": True}
+        path = str(paths[0])
+        if not path.lower().endswith(chores.EXT):
+            path += chores.EXT
+        try:
+            chores.export(cid, path)
+        except (OSError, ValueError) as e:
+            return {"error": f"couldn't save it ({e})"}
+        self._runner.log(f"Exported the chore '{c['name']}' to {path}", "good")
+        return {"ok": True, "path": path, "file": os.path.basename(path)}
+
+    def chore_import(self):
+        """2.5.1: a chore from a .tacchore file a friend sent. It joins My Day untried: Try it
+        once before My Day plays it."""
+        if self._q_running:
+            return {"error": "wait for My Day to end"}
+        try:
+            paths = self._cz_dialog("open", file_types=(f"TACMonkey chore (*{chores.EXT})",
+                                                        "All files (*.*)"))
+        except Exception as e:
+            return {"error": f"couldn't open the file dialog ({e})"}
+        if paths is None:
+            return {"error": "Picking a file needs the TACMonkey window"}
+        if not paths:
+            return {"cancel": True}
+        return self._chore_import_file(str(paths[0]))
+
+    def _chore_import_file(self, path):
+        try:
+            cid, name, left = chores.import_file(path)
+        except chores.ChoreFileError as e:
+            return {"error": str(e)}
+        self.queue_add("chore", cid)
+        self._runner.log(f"Imported the chore '{name}' from {os.path.basename(path)}"
+                         + (f" (left out: {', '.join(left)})" if left else ""), "good")
+        v = self.today()
+        v["imported"] = {"id": cid, "name": name, "left": left}
+        return v
 
     def chore_try(self, cid):
         """Play a chore once, asking on the page before every press (chore_answer). Once it has

@@ -23,7 +23,7 @@ UNLIMITED = 9_999        # a stock this big is "unlimited" (Summon / Friendship 
 NOT_FOR_SALE = 9_999_999  # the price the game puts on items you can't buy here (Summon Coin shop)
 SHOWS = ("not_bought", "sold_out", "daily", "all")
 # the shop list's orders (1.9.2): key, label, its natural direction (True: biggest first)
-SORTS = (("left", "Coins for all left", True), ("to_farm", "Coins still to farm", True),
+SORTS = (("left", "Coins for all left", True), ("to_farm", "Goal coins", True),
          ("coins", "Coins owned", True), ("share", "Share you can buy", True),
          ("not_bought", "Items not bought", True), ("sold_out", "Items sold out", True),
          ("name", "Name", False), ("read", "Last read", True),
