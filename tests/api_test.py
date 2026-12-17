@@ -21,7 +21,8 @@ os.environ["TACMONKEY_DATA"] = str(DATA)   # before app_config is imported
 sys.path.insert(0, str(APP))
 
 import api  # noqa: E402
-api.QUEUE = True   # the queue is held out of the 2.0 window, but its code is still tested
+import unattended  # noqa: E402
+assert api.QUEUE is True, "2.5: the routine (My Day) is on"
 import web_models  # noqa: E402
 
 
@@ -43,9 +44,15 @@ class Fake(api.Api):
     """Daily finishes, the shop scan fails, everything else finishes; steps can be slowed."""
     slow = 0.02
 
+    homes = 0
+
     def _task_work(self, t):
         return fake(3, "error: coin shop list not found" if t["kind"] == "shops" else "Finished.",
                     self.slow)
+
+    def _q_home(self, r):   # never the real game (go_home talks to the mod if the game is open)
+        self.homes += 1
+        return True
 
 
 def fresh(cls=Fake):
@@ -65,8 +72,8 @@ def wait_idle(a, limit=10):
 def t_queue_defaults():
     a = fresh()
     kinds = [t["kind"] for t in a.queue_tasks()]
-    assert kinds == ["daily", "box", "ex", "shops", "vcr"], kinds
-    assert a.today()["name"] == "Morning routine"
+    assert kinds == ["daily", "box", "ex", "shops", "wishlist", "vcr"], kinds
+    assert a.today()["name"] == "My day" and a.today()["end"] == "home"
 
 
 def t_queue_failure_goes_on():
@@ -489,6 +496,379 @@ def t_dev_category():
     assert v["event"]["state"] == "changed" and v["event"]["draft"], v["event"]["state"]
     assert a.dev_list(eid, "nowhere")["error"]
     a.dev_clear(eid)
+
+
+
+# ----- 2.5: the routine runs on its own -----
+class GiveUpFake(Fake):
+    """Daily needs the player (a popup it doesn't know); everything else finishes."""
+
+    def _task_work(self, t):
+        if t["kind"] != "daily":
+            return super()._task_work(t)
+
+        def work(r):
+            raise unattended.GiveUp("a popup the farm doesn't know is up", "popup")
+        return work
+
+
+def t_queue_give_up_goes_home_and_on():
+    a = fresh(GiveUpFake)
+    a.queue_end("idle")                   # (only the trip home between tasks is counted)
+    for tid in ("daily", "vcr"):
+        a.queue_set(tid, "on", True)
+    assert a.queue_start()
+    wait_idle(a)
+    tasks = {t["id"]: t for t in a.today()["tasks"]}
+    assert tasks["daily"]["st"] == "out" and tasks["vcr"]["st"] == "done", tasks
+    assert a._q_state["daily"]["why"] == "popup", a._q_state["daily"]
+    assert a.homes == 1, a.homes          # home after the failed task, before the next one
+    assert not unattended.on(), "unattended left on after the routine"
+
+
+def t_queue_words_and_kinds():
+    a = fresh()
+    r = api.Runner()
+    for reason, why in (("Finished.", "done"), ("error: coin shop list not found", "failed"),
+                        ("Couldn't get to the event list", "failed"),
+                        ("All 3 runs done, no errors", "done")):
+        a._task_work = lambda t, reason=reason: (lambda r: reason)
+        assert a._q_run(r, {"kind": "daily"}) == (reason, why), (reason, why)
+
+    def fails(r):
+        raise api.Failed("the shop scan needs TAC Auto Tap 1.3.2")
+    a._task_work = lambda t: fails
+    assert a._q_run(r, {"kind": "shops"})[1] == "failed"
+
+
+def t_queue_time_limit():
+    a = fresh()
+    a._task_work = lambda t: fake(200, "Finished.", 0.01)
+    reason, why = a._q_run(api.Runner(), {"kind": "script", "mins": 0.002})   # 0.12 s
+    assert why == "time" and "time limit" in reason, (reason, why)
+    assert a._q_limit({"kind": "script"}) == 60 * 60          # no run count: an hour
+    assert a._q_limit({"kind": "script", "runs": 5}) == 180 * 60
+    assert a._q_limit({"kind": "daily", "mins": "30"}) == 30 * 60
+
+
+class ResetFake(Fake):
+    """A script task the daily reset cuts short after 2 runs; the second go records its task."""
+    seen = None
+
+    def _task_work(self, t):
+        if t["kind"] != "script":
+            return super()._task_work(t)
+
+        def work(r):
+            if ResetFake.seen is None:
+                ResetFake.seen = []
+                r.runs = 2
+                CLOCK["near"] = True        # the reset comes while it runs
+                while not r.stop.is_set():
+                    time.sleep(0.01)
+                return "Stopped."
+            ResetFake.seen.append(dict(t))
+            return "Finished."
+        return work
+
+
+CLOCK = {"near": False, "waited": 0}
+
+
+def t_queue_survives_the_reset():
+    keep = (unattended.until_reset, unattended.reset_window, unattended.wait_reset)
+    unattended.until_reset = lambda now=None: 60 if CLOCK["near"] else 50000
+    unattended.reset_window = lambda now=None: CLOCK["near"]
+
+    def wait(stop, now=None, sleep=None):
+        CLOCK["waited"] += 1
+        CLOCK["near"] = False
+        return True
+    unattended.wait_reset = wait
+    try:
+        a = fresh(ResetFake)
+        a.queue_end("idle")
+        for tid in ("daily", "box", "ex", "shops", "vcr"):
+            a.queue_set(tid, "on", False)
+        a.queue_add("script", "Default", 5)
+        assert a.queue_start()
+        wait_idle(a)
+        st = [t for t in a.today()["tasks"] if t["on"]]
+        assert [t["st"] for t in st] == ["done"], st
+        assert ResetFake.seen and ResetFake.seen[0]["runs"] == 3, ResetFake.seen   # 5 - 2 done
+        assert CLOCK["waited"] == 1 and a.homes == 1, (CLOCK, a.homes)   # waited, then home
+    finally:
+        unattended.until_reset, unattended.reset_window, unattended.wait_reset = keep
+
+
+
+# ----- 2.5: the Shops wish list and time limits on My Day -----
+class WishFake(api.Api):
+    """The real wish-list task, with pretend shops and a pretend buyer."""
+    bought = None
+
+    def _shop_buy_work(self, r, key):
+        WishFake.bought.append(key)
+        return "Bought 1 item."
+
+
+def wish_shops(a, ticked):
+    item = {"iname": "IT_A", "name": "Soul A", "price": 10, "num": 1, "bought": 0, "max": 5,
+            "sold_out": False, "unlimited": False, "left": 5}
+    a._shops = {"v": 1, "scanned": None, "ticks": {k: ["IT_A"] for k in ticked}, "hidden": [],
+                "shops": [{"key": k, "title": k, "coin_name": "Coin", "coins": 100,
+                           "items": [dict(item)]} for k in ("s1", "s2", "s3")]}
+
+
+def t_wishlist_task():
+    a = fresh(WishFake)
+    r = api.Runner()
+    wish_shops(a, ["s1", "s3"])
+    try:
+        a._wishlist_work(r)
+        raise AssertionError("bought with Buy switched off")
+    except api.Failed as e:
+        assert "switched off" in str(e)
+    a._s["shop_buy"] = True
+    WishFake.bought = []
+    reason = a._wishlist_work(r)
+    assert WishFake.bought == ["s1", "s3"], WishFake.bought   # only shops with ticks, in order
+    assert reason.count("Bought 1 item.") == 2, reason
+    a._shops["hidden"] = ["s3"]
+    WishFake.bought = []
+    a._wishlist_work(r)
+    assert WishFake.bought == ["s1"], WishFake.bought          # a hidden shop is left alone
+    wish_shops(a, [])
+    assert a._wishlist_work(r) == "Nothing ticked to buy."
+    t = next(t for t in a.today()["tasks"] if t["kind"] == "wishlist")
+    assert t["detail"] == "nothing ticked to buy", t
+
+
+def t_queue_time_limit_setting():
+    a = fresh()
+    a.queue_add("script", "Default", 0)
+    sid = a.queue_tasks()[-1]["id"]
+    t = next(t for t in a.today()["tasks"] if t["id"] == sid)
+    assert t["mins"] == 60 and not t["own_mins"] and t["detail"] == "up to 60 min", t
+    a.queue_set(sid, "mins", 30)
+    t = next(t for t in a.today()["tasks"] if t["id"] == sid)
+    assert t["mins"] == 30 and t["own_mins"] and t["detail"] == "up to 30 min", t
+    a.queue_set(sid, "mins", 0)                                   # back to the default
+    assert "mins" not in a.queue_tasks()[-1]
+    a.queue_set("daily", "mins", 99999)
+    assert next(t for t in a.queue_tasks() if t["id"] == "daily")["mins"] == 24 * 60
+
+
+
+def t_old_queue_upgraded_once():
+    p = DATA / "ui_settings.json"
+    old = {"queue": {"name": "Morning routine", "end": "idle", "tasks": [
+        {"id": "daily", "kind": "daily", "on": True}, {"id": "shops", "kind": "shops", "on": False},
+        {"id": "vcr", "kind": "vcr", "on": False}]}}
+    p.write_text(json.dumps(old), encoding="utf-8")
+    a = Fake(web_models.Settings(p))
+    d = a.today()
+    assert d["name"] == "My day" and d["end"] == "home", d
+    assert [t["kind"] for t in a.queue_tasks()] == ["daily", "shops", "wishlist", "vcr"]
+    a.queue_end("idle")                    # the player's own choice afterwards stays
+    a2 = Fake(web_models.Settings(p))
+    assert a2.today()["end"] == "idle"
+
+
+# ---------- chores (2.5) ----------
+class ChoreFake(api.Api):
+    """Real queue and chore code; the game is a list of pretend click notes, never the mod."""
+    notes = []
+
+    def _q_home(self, r):
+        return True
+
+    def _new_recording(self):
+        import chores
+        return chores.Recording(lambda after=0: [n for n in self.notes if n["n"] > after])
+
+    def _go_home(self, r):
+        r.log("home")
+
+    def _chore_play(self, d, r, ask):
+        import chores
+        from mod_client import Stop
+        self.played = getattr(self, "played", [])
+        for st in d["steps"]:
+            if ask and not ask(chores.describe(st), st):
+                raise Stop()
+            self.played.append(chores.describe(st))
+
+
+def t_chore_record_try_and_play():
+    import chores
+    import shutil
+    shutil.rmtree(chores.FOLDER, ignore_errors=True)
+    a = fresh(ChoreFake)
+    a.notes = [{"n": 1, "kind": "down", "path": "Title/UI/Play"}]       # before: not recorded
+    assert a.chore_record()["rec"]["live"] is True
+    for _ in range(100):
+        if a._runner.status.startswith("recording"):
+            break
+        time.sleep(0.02)
+    a.notes = a.notes + [
+        {"n": 2, "kind": "down", "path": "HomeBG/menu/gift", "text": ""},
+        {"n": 3, "kind": "down", "path": "Mailbox2(Clone)/window/btn_all", "text": "Claim All"},
+        {"n": 4, "kind": "down", "path": "CommonDialog(Clone)/window/btn_ok", "text": "OK"}]
+    for _ in range(100):
+        if len(a._rec.steps()) == 3:
+            break
+        time.sleep(0.02)
+    assert a.chore_save("x").get("error"), "saved while still recording"
+    a.chore_record_stop()
+    wait_idle(a)
+    v = a.today()["rec"]
+    assert v["live"] is False and v["steps"] == ["press gift", "press Claim All", "answer OK"], v
+    assert a.chore_save("Claim gifts")["saved"]
+    d = a.today()
+    assert d["rec"] is None
+    t = next(t for t in d["tasks"] if t["kind"] == "chore")
+    assert t["title"] == "Claim gifts" and t["on"] and "try it once first" in t["detail"], t
+    cid = t["chore"]
+
+    # My Day leaves an untried chore alone (it can't ask anyone)
+    for x in d["tasks"]:
+        if x["kind"] != "chore":
+            a.queue_set(x["id"], "on", False)
+    assert a.queue_start()
+    wait_idle(a)
+    t = next(t for t in a.today()["tasks"] if t["kind"] == "chore")
+    assert t["st"] == "out" and "Try" in t["note"], t
+
+    # the first try asks before each press: a no stops it, still untried
+    a.chore_try(cid)
+    for _ in range(100):
+        if a._ask:
+            break
+        time.sleep(0.02)
+    assert a.today()["ask"] == "press gift"
+    a.chore_answer(False)
+    wait_idle(a)
+    assert not chores.load(cid)["tried"]
+
+    # yes to each press: tried, and My Day plays it from then on
+    a.chore_try(cid)
+    seen = []
+    for _ in range(300):
+        if a._ask and a._ask not in seen[-1:]:
+            seen.append(a._ask)
+            a.chore_answer(True)
+        if not a._runner.busy():
+            break
+        time.sleep(0.01)
+    wait_idle(a)
+    assert seen == ["press gift", "press Claim All", "answer OK"], seen
+    assert chores.load(cid)["tried"] is True
+    a.played = []
+    assert a.queue_start()
+    wait_idle(a)
+    t = next(t for t in a.today()["tasks"] if t["kind"] == "chore")
+    assert t["st"] == "done" and a.played == seen, (t, a.played)
+
+    # deleting it takes it off My Day too
+    a.chore_delete(cid)
+    assert not any(t["kind"] == "chore" for t in a.today()["tasks"])
+    assert chores.all_chores() == []
+
+
+def t_chore_record_needs_the_new_mod():
+    a = fresh(ChoreFake)
+    a._new_recording = lambda: __import__("chores").Recording(lambda after=0: None)
+    a.chore_record()
+    wait_idle(a)
+    assert a.today()["rec"] is None
+    assert any("1.3.3" in m["text"] for m in a._runner.messages()), a._runner.messages()
+
+
+def t_chore_edit_and_record_more():
+    import chores
+    a = fresh(ChoreFake)
+    cid = chores.save("Quests", [{"do": "press", "path": "HomeBG/quest/event", "text": ""},
+                                 {"do": "press", "path": "Town/back", "text": "Back"}], tried=True)
+    r = a.chore_edit(cid, "label", 0, "Quests")
+    assert r["chore"]["steps"][0] == {"text": "press Quests", "own": True, "answer": False,
+                                      "do": "press"}, r["chore"]
+    assert a.chore_edit(cid, "append", None, [{"do": "press"}])["error"]   # not from the page
+    assert a.chore_edit(cid, "move", 1, 1)["error"]                       # already last
+    assert a.chore_edit("deadbeef", "rename", None, "x")["error"]
+    # Record more: the new steps go on its end, and it needs a Try again
+    a.notes = [{"n": 1, "kind": "down", "path": "Title/UI/Play"}]
+    assert a.chore_record("deadbeef")["error"]
+    a.chore_record(cid)
+    for _ in range(100):
+        if a._runner.status.startswith("recording"):
+            break
+        time.sleep(0.02)
+    a.notes = a.notes + [{"n": 2, "kind": "down", "path": "HomeBG/menu/gift", "text": ""}]
+    for _ in range(100):
+        if a._rec.steps():
+            break
+        time.sleep(0.02)
+    assert a.today()["rec"]["into"] == "Quests"
+    a.chore_record_stop()
+    wait_idle(a)
+    r = a.chore_save()
+    assert r["saved"] == cid and [s["text"] for s in r["chore"]["steps"]] == \
+        ["press Quests", "press Back", "press gift"], r["chore"]
+    assert r["chore"]["tried"] is False and a.today()["rec"] is None
+    assert sum(1 for c in chores.all_chores() if c["name"] == "Quests") == 1     # no new chore
+    chores.delete(cid)
+
+
+def t_end_report():
+    import day_report
+    import shutil
+    shutil.rmtree(day_report.FOLDER, ignore_errors=True)
+    a = fresh()                                     # daily finishes, the shop scan fails
+    for tid in ("daily", "shops", "vcr"):
+        a.queue_set(tid, "on", True)
+    for tid in ("box", "ex", "wishlist"):
+        a.queue_set(tid, "on", False)
+    assert a.report() is None
+    assert a.queue_start()
+    wait_idle(a)
+    rep = a.today()["report"]
+    assert [(r["title"], r["st"]) for r in rep["tasks"]] == \
+        [("Daily stages", "done"), ("Shop scan", "out"), ("VCR memento", "done")], rep["tasks"]
+    assert rep["counts"] == {"done": 2, "stopped": 0, "out": 1, "later": 0}, rep["counts"]
+    assert rep["summary"] == "Finished: 2 done, 1 left early", rep["summary"]
+    assert rep["tasks"][1]["why_text"] == "couldn't do it" and "coin shop" in rep["tasks"][1]["note"]
+    files = sorted(day_report.FOLDER.glob("*"))
+    assert [f.suffix for f in files] == [".json", ".txt"], files
+    txt = files[1].read_text(encoding="utf-8")
+    assert "[!!] Shop scan" in txt and "[OK] Daily stages" in txt, txt
+    b = fresh()                                     # a new start reads it back from disk
+    assert b.report()["summary"] == rep["summary"]
+
+
+def t_end_report_when_stopped():
+    import day_report
+    a = fresh()
+    a.slow = 0.3
+    for tid in ("daily", "vcr"):
+        a.queue_set(tid, "on", True)
+    assert a.queue_start()
+    time.sleep(0.3)
+    a.stop()
+    wait_idle(a)
+    rep = a.report()
+    sts = {r["title"]: r["st"] for r in rep["tasks"]}
+    assert sts["Daily stages"] == "stopped" and sts["VCR memento"] == "later", sts
+    assert rep["how"] == "stopped by you" and "not reached" in rep["summary"], rep
+    assert "not reached" in day_report.text(rep)
+    old = day_report.KEEP
+    try:                                            # only the last KEEP reports are kept
+        day_report.KEEP = 1
+        rep2 = dict(rep, started="23:59")
+        day_report.save(rep2)
+        assert len(list(day_report.FOLDER.glob("*.json"))) == 1
+    finally:
+        day_report.KEEP = old
 
 
 def main():

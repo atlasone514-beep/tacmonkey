@@ -24,7 +24,7 @@ async function call(name, ...args) {
   } catch (e) { toast("Something went wrong: " + e.message); console.error(name, e); return null; }
 }
 
-const PAGES = [["today", "Today"], ["scripts", "Scripts"], ["box", "Box events"], ["ex", "Ex Genesis"], ["daily", "Daily"],
+const PAGES = [["today", "My Day"], ["scripts", "Scripts"], ["box", "Box events"], ["ex", "Ex Genesis"], ["daily", "Daily"],
   ["shops", "Shops"], ["vcr", "VCR"], ["leaves", "Leaves"], ["buttons", "Buttons"], ["dev", "Dev"], ["settings", "Settings"]];
 const S = {page: "scripts", seq: 0, poll: {state: "idle"}, data: {}, pics: null, search: "", shopSearch: "", shopShow: "all",
   info: {}, fresh: new Set(), stale: false, busyLoad: false, boxOpen: new Set(), go: null};
@@ -127,7 +127,26 @@ function paintTop() {
 
 const R = {};
 
-/* Today: the queue as the tower */
+/* 2.5: a task's time limit (the routine leaves a task after it): a clock beside ↑ ↓, a menu */
+const LIMITS = [15, 30, 60, 90, 120, 180, 240];
+const mins = m => m < 60 ? m + " min" : (m / 60) + " h";
+function limBtn(t) {
+  return `<button data-act="qlim" data-k="${esc(t.id)}" aria-label="Time limit for ${esc(t.title)}" title="Time limit: ${mins(t.mins)}${t.own_mins ? "" : " (default)"}">⏱</button>`;
+}
+function limMenu(btn, id) {
+  const t = S.data.today.tasks.find(t => t.id === id);
+  const r = btn.getBoundingClientRect(), app = $("#app").getBoundingClientRect();
+  const mark = on => on ? " ✓" : "";
+  const items = [`<button data-lim="${esc(id)}|0">Default (${mins(t.own_mins ? (t.kind === "script" && !t.runs ? 60 : 180) : t.mins)})${mark(!t.own_mins)}</button>`]
+    .concat(LIMITS.map(m => `<button data-lim="${esc(id)}|${m}">Stop after ${mins(m)}${mark(t.own_mins && t.mins === m)}</button>`));
+  $(".menu")?.remove();
+  const m = document.createElement("div");
+  m.className = "menu"; m.innerHTML = items.join("");
+  m.style.left = (r.left - app.left) + "px"; m.style.top = (r.bottom - app.top + 4) + "px";
+  $("#app").appendChild(m);
+}
+
+/* My Day (2.5): the day's routine as the tower */
 R.today = d => {
   const tasks = d.tasks, on = tasks.filter(t => t.on);
   const run = tasks.find(t => t.st === "run");
@@ -139,9 +158,9 @@ R.today = d => {
     const tm = t.st === "out" ? null : t.took != null ? clock(t.took) : t.st === "later" ? "" : "";
     const sm = t.st === "out" ? "" : t.start || (t.on ? "queued" : "off");
     const extra = t.st === "out" ? `<button class="btn sm red" data-act="retry" data-k="${t.id}" ${busy() ? "disabled" : ""}>Retry</button>`
-      : d.running ? "" : `<span class="mv"><button data-act="up" data-k="${t.id}" aria-label="Move up">↑</button><button data-act="down" data-k="${t.id}" aria-label="Move down">↓</button>${t.kind === "script" ? `<button data-act="rm" data-k="${t.id}" aria-label="Remove">×</button>` : ""}</span>`;
+      : d.running ? "" : `${t.kind === "chore" ? choreBtns(t) : ""}<span class="mv">${t.kind === "chore" ? `<button data-act="chsteps" data-k="${esc(t.chore)}" aria-label="Steps of ${esc(t.title)}" title="Its steps">≡</button>` : ""}${limBtn(t)}<button data-act="up" data-k="${t.id}" aria-label="Move up">↑</button><button data-act="down" data-k="${t.id}" aria-label="Move down">↓</button>${t.kind === "script" || t.kind === "chore" ? `<button data-act="rm" data-k="${t.id}" aria-label="Remove from My Day">×</button>` : ""}</span>`;
     return row({act: d.running ? null : "qtick", k: t.id, pos, t: esc(t.title),
-      d: esc(t.st === "out" || t.st === "stopped" ? t.note || t.detail : t.detail),
+      d: esc(t.st === "out" || t.st === "stopped" ? t.note || t.detail : t.detail + (t.own_mins && !(t.kind === "script" && !t.runs) ? ` · stops after ${t.mins} min` : "")),
       tm, sm, c, extra, cls: (t.st === "run" ? "run " : "") + (t.st === "out" ? "out " : "") + (!ticked ? "skip" : "")});
   }).join("");
   const i = run ? on.indexOf(run) : -1;
@@ -154,8 +173,8 @@ R.today = d => {
   else {
     const fin = tasks.some(t => t.st === "done" || t.st === "out");
     hero = `<div class="hero"><div class="lbl">${badge()}${fin ? "Finished today's run" : "Set the day up once, then one button"}</div>` +
-      `<div class="acts">${goBtn("qstart", "Start " + esc(d.name), on.length ? "" : "disabled")}</div><h1>${esc(d.name)}</h1>` +
-      `<div class="clock"><b>${on.length}</b><span>task${on.length === 1 ? "" : "s"} ticked, run top to bottom<br>click a row to tick it · a stopped task never stops the rest</span></div></div>`;
+      `<div class="acts">${goBtn("qstart", "Run my day", on.length ? "" : "disabled")}${d.report ? `<button class="btn sm" data-act="qreport" title="${esc(d.report.summary)}">Last report · ${esc(d.report.day)}</button>` : ""}</div><h1>${esc(d.name)}</h1>` +
+      `<div class="clock"><b>${on.length}</b><span>task${on.length === 1 ? "" : "s"} ticked, run top to bottom<br>click a row to tick it · a stuck task is left and the rest go on</span></div></div>`;
   }
   const lv = d.leaves || {};
   const gauges = `<div class="gauges"><div class="g"><b>${esc(d.reset)}</b><span>Until daily reset (00:00 GMT)</span></div>` +
@@ -166,8 +185,97 @@ R.today = d => {
   const nx = later.length ? `<div class="nx">${later.map((t, k) => `<div class="lbl" ${k ? 'style="margin-top:10px"' : ""}>${k ? "Then" : run ? "Next" : "First"} · task ${on.indexOf(t) + 1}</div><b>${esc(t.title)}</b><span>${esc(t.detail)}</span>`).join("")}</div>` : "";
   return `<main><section class="tower"><div class="th">${esc(d.name)}<span>${d.started ? "started " + d.started : "not started today"}</span></div><div class="scroll">${tower}</div>` +
     `<div class="flag"><span>Then: ${esc(d.ends[d.end])}</span>${d.running ? "" : '<button class="btn sm" data-act="addtask">Add a task</button>'}</div></section>` +
-    `<section class="col">${hero}${gauges}${nx}</section>${msgs(d.messages)}</main>`;
+    `<section class="col">${hero}${gauges}${nx}</section>${msgs(d.messages)}</main>` + choreOv(d) + (S.rep && d.report ? reportOv(d.report) : "");
 };
+
+/* The end report (2.5): what My Day did, task by task */
+function reportOv(rp) {
+  const c = {done: "grn", out: "red", stopped: "red", later: "off"};
+  const rows = rp.tasks.map(t => `<li><i style="background:var(--${c[t.st] || "off"})"></i><div class="rpt"><b>${esc(t.title)}</b>` +
+    `<small>${esc(t.st === "later" ? "not reached" : cap(t.why_text) + (t.note && !/^(done|finished)\.?$/i.test(t.note) ? ": " + t.note : ""))}</small></div>` +
+    `<span class="rptm">${esc(t.start)}${t.took ? ` · ${esc(t.took)}` : ""}${t.runs ? ` · ${t.runs} runs` : ""}</span></li>`).join("");
+  return `<div class="ovl" data-act="rpbg"><div class="pk chd" role="dialog" aria-modal="true" aria-label="${esc(rp.name)} report">` +
+    `<div class="pkh"><h2>${esc(rp.name)}</h2><span>${esc(rp.day)} · ${esc(rp.started)} to ${esc(rp.ended)} · ${esc(rp.took)}</span></div>` +
+    `<div class="chbody scroll"><div class="rps">${esc(rp.summary)}</div><ul class="rpl">${rows}</ul></div>` +
+    `<div class="pkf"><button class="btn" data-act="rpfolder">Reports folder</button><span class="sp"></span><button class="btn" data-act="rpclose">Close</button></div></div></div>`;
+}
+ACT.qreport = () => { S.rep = true; draw(); };
+ACT.rpclose = () => { S.rep = false; draw(); };
+ACT.rpbg = (a, k, d, e) => { if (e.target === a) { S.rep = false; draw(); } };
+ACT.rpfolder = () => call("open_reports");
+
+/* Chores (2.5): recorded from your own presses in the game, played by My Day */
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+function choreBtns(t) {
+  const c = S.data.today.chores.find(c => c.id === t.chore);
+  if (!c) return "";
+  return c.tried ? "" : `<span class="chb"><button class="btn sm go" data-act="chtry" data-k="${esc(c.id)}" ${busy() ? "disabled" : ""}>Try</button></span>`;
+}
+function choreOv(d) {
+  const wrap = (label, head, sub, body, foot, tool = "") => `<div class="ovl"><div class="pk chd" role="dialog" aria-modal="true" aria-label="${label}">` +
+    `<div class="pkh"><h2>${head}</h2>${tool}<span>${sub}</span></div><div class="chbody scroll">${body}</div><div class="pkf">${foot}</div></div></div>`;
+  const list = steps => steps.length ? `<ol class="chl">${steps.map(s => `<li>${esc(cap(s))}</li>`).join("")}</ol>` : "";
+  if (d.ask) return wrap("Trying a chore", "Trying a chore", "it asks before every press, this one time",
+    `<div class="lbl">Next press</div><div class="chq">${esc(cap(d.ask))}</div>`,
+    `<button class="btn" data-act="chno">Stop</button><button class="btn go" data-act="chyes">Press it</button>`);
+  const r = d.rec;
+  if (r) {
+    const left = r.skipped.length ? `<div class="chs">Left out: ${r.skipped.map(esc).join(" · ")}</div>` : "";
+    if (r.live) return wrap("Recording a chore", r.into ? "Recording more" : "Recording a chore", r.into ? `play the new steps in the game: they go on the end of ${esc(r.into)}` : "play it in the game now: each press shows up here",
+      (list(r.steps) || `<div class="che">${/^going/.test(S.poll.status || "") ? "Taking the game to the home screen first: wait for it." : "No presses yet. The game is on the home screen: start the chore there."}</div>`) + left,
+      `<button class="btn stop" data-act="chstop">Stop recording</button>`);
+    const n = r.steps.length, got = n ? `${n} step${n === 1 ? "" : "s"} recorded` : "nothing was recorded";
+    if (r.into) return wrap("Add the new steps", "Add the new steps", got + ` · they go on the end of ${esc(r.into)}`,
+      list(r.steps) + left, `<button class="btn" data-act="chdiscard">Discard</button><button class="btn go" data-act="chsave" ${n ? "" : "disabled"}>Add to ${esc(r.into)}</button>`);
+    return wrap("Save the chore", "Save the chore", got,
+      list(r.steps) + left + (n ? `<label class="chn">Name<input class="inp" id="chname" maxlength="40" placeholder="e.g. Claim gifts" value="${esc(S.chname || "")}"></label>` : ""),
+      `<button class="btn" data-act="chdiscard">Discard</button><button class="btn go" data-act="chsave" ${n ? "" : "disabled"}>Save to My Day</button>`);
+  }
+  const s = S.chst;
+  if (s) {
+    const n = s.steps.length, lock = busy() ? "disabled" : "";
+    const rows = s.steps.map((st, i) => `<li><b class="n">${i + 1}.</b><span class="${st.own ? "own" : ""}">${esc(cap(st.text))}</span><span class="mv">` +
+      `<button data-act="chlab" data-i="${i}" aria-label="Rename step ${i + 1}" title="Rename" ${lock}>✎</button>` +
+      `<button data-act="chmv" data-i="${i}" data-d="-1" aria-label="Move step ${i + 1} up" ${i && !busy() ? "" : "disabled"}>↑</button>` +
+      `<button data-act="chmv" data-i="${i}" data-d="1" aria-label="Move step ${i + 1} down" ${i < n - 1 && !busy() ? "" : "disabled"}>↓</button>` +
+      `<button data-act="chrm" data-i="${i}" aria-label="Remove step ${i + 1}" ${n > 1 && !busy() ? "" : "disabled"}>×</button></span></li>`).join("");
+    return wrap(esc(s.name), esc(s.name), s.tried ? "My Day plays it · moving, removing or adding a step means trying it again" : "not tried yet: My Day skips it until you press Try",
+      `<ol class="chl ed">${rows}</ol>`,
+      `<button class="btn red" data-act="chdel" data-k="${esc(s.id)}">Delete</button><span class="sp"></span>` +
+      `<button class="btn" data-act="chmore" ${lock}>Record more</button>` + (s.tried ? "" : `<button class="btn go" data-act="chtry" data-k="${esc(s.id)}" ${lock}>Try</button>`) +
+      `<button class="btn" data-act="chclose">Close</button>`,
+      `<button class="btn sm" data-act="chren" aria-label="Rename ${esc(s.name)}" title="Rename" ${lock}>✎</button>`);
+  }
+  return "";
+}
+ACT.chrec = async () => { S.chname = ""; S.chst = null; const r = await call("chore_record"); if (r && r.error) return toast(r.error); if (r) { S.data.today = r; draw(); } poll(); };
+ACT.chstop = async () => { S.data.today = await call("chore_record_stop"); draw(); poll(); };
+ACT.chsave = async () => { const n = ($("#chname")?.value || "").trim();
+  if (!n && !S.data.today.rec.into) { $("#chname")?.focus(); return toast("Give it a name first"); }
+  const r = await call("chore_save", n); if (!r) return; if (r.error) return toast(r.error);
+  S.data.today = r; S.chname = ""; if (r.chore) S.chst = r.chore; draw(); toast(r.chore ? `Added to ${r.chore.name}: press Try once to check it` : `Saved ${n}: press Try once to check it`); };
+ACT.chdiscard = async () => { S.data.today = await call("chore_discard"); S.chname = ""; draw(); };
+ACT.chtry = async (a, k) => { S.chst = null; const r = await call("chore_try", k); if (r && r.error) return toast(r.error); if (r) S.data.today = r; poll(); };
+ACT.chyes = async () => { await call("chore_answer", true); };
+ACT.chno = async () => { await call("chore_answer", false); };
+ACT.chsteps = async (a, k, d, e) => { e.stopPropagation(); const r = await call("chore_steps", k); if (!r) return; if (r.error) return toast(r.error); S.chst = r; draw(); };
+ACT.chclose = () => { S.chst = null; draw(); };
+async function chEdit(op, i, v) {
+  const r = await call("chore_edit", S.chst.id, op, i, v); if (!r) return;
+  if (r.error) return toast(r.error);
+  S.chst = r.chore; S.data.today = r.today; draw();
+}
+ACT.chren = async () => { const v = await ask({title: "Rename the chore", input: S.chst.name, ok: "Rename"}); if (v && v.trim()) chEdit("rename", null, v); };
+ACT.chlab = async a => { const i = +a.dataset.i, st = S.chst.steps[i];
+  const v = await ask({title: `Name step ${i + 1}`, text: "In your own words, e.g. Quests. Leave it empty to go back to the button's name.", input: st.own ? st.text.replace(/^(press|answer) /, "") : "", hint: st.text, ok: "Save"});
+  if (v !== null) chEdit("label", i, v); };
+ACT.chmv = a => chEdit("move", +a.dataset.i, +a.dataset.d);
+ACT.chrm = async a => { const i = +a.dataset.i;
+  if (await ask({title: "Remove a step", text: `Remove step ${i + 1}, ${cap(S.chst.steps[i].text)}? It will need a Try again.`, ok: "Remove", danger: true})) chEdit("remove", i); };
+ACT.chmore = async () => { const id = S.chst.id; S.chst = null; const r = await call("chore_record", id); if (r && r.error) return toast(r.error); if (r) { S.data.today = r; draw(); } poll(); };
+ACT.chdel = async (a, k) => { if (!await ask({title: "Delete a chore", text: `Delete ${S.chst.name}? Its recording is removed and it leaves My Day.`, ok: "Delete", danger: true})) return;
+  S.data.today = await call("chore_delete", k); S.chst = null; draw(); toast("Deleted"); };
+document.addEventListener("input", e => { if (e.target.id === "chname") S.chname = e.target.value; });
 
 /* Scripts */
 R.scripts = d => {
@@ -447,6 +555,9 @@ document.addEventListener("click", async e => {
   const m = e.target.closest(".menu button[data-add]");
   if (m) { $(".menu")?.remove(); const [kind, script] = m.dataset.add.split("|");
     S.data.today = await call("queue_add", kind, script || null, 0); return draw(); }
+  const lm = e.target.closest(".menu button[data-lim]");
+  if (lm) { $(".menu")?.remove(); const [id, v] = lm.dataset.lim.split("|");
+    S.data.today = await call("queue_set", id, "mins", parseInt(v) || 0); return draw(); }
   if (!e.target.closest(".menu.keep") || e.target.closest(".menu [data-close]")) $(".menu")?.remove();
   if (e.target.closest("#upd")) return updateClick();
   const a = e.target.closest("[data-act]");
@@ -460,9 +571,10 @@ document.addEventListener("click", async e => {
     case "retry": e.stopPropagation(); if (await call("queue_retry", k)) toast("Running it again"); return;
     case "qstart": if (await call("queue_start")) toast("Started: " + d.name); return poll();
     case "addtask": return addMenu(a);
+    case "qlim": e.stopPropagation(); return limMenu(a, k);
     case "script": return load("scripts", k);
     case "runscript": if (await call("run", "script", d.cur, d.runs || 0)) toast("Started " + d.cur); return poll();
-    case "qscript": await call("queue_add", "script", d.cur, d.runs || 0); return toast("Added to the queue on Today");
+    case "qscript": await call("queue_add", "script", d.cur, d.runs || 0); return toast("Added to My Day");
     case "runs": case "leaf_per": case "leaf_most": case "leaf_floor": case "threshold": return stepBy(act, +a.dataset.d);
     case "customize": S.cz = {script: (S.data.scripts && S.data.scripts.cur) || null, sel: null}; S.czp = S.czlib = null; return go("customize");
     case "folder": await call("open_folder", k || null); return;
@@ -488,7 +600,7 @@ document.addEventListener("click", async e => {
       return poll(); }
     case "classic": if (!await ask({title: "The old window", text: "This window closes and the old window (1.9) opens, with everything the old way.", ok: "Open the old window"})) return;
       if (!await call("open_classic")) toast("Stop the farm first"); return;
-    case "qadd": await call("queue_add", k); return toast("On the queue (Today)");
+    case "qadd": await call("queue_add", k); return toast("Added to My Day");
     case "run": if (await call("run", k)) toast("Started"); else toast("Something is running already"); return poll();
     case "extick": { if (busy()) return; const r = k === "*" ? null : d.rows.find(r => r.key === k); S.data.ex = await call("ex_tick", k, r ? !r.on : true); return draw(); }
     case "fold": S.boxOpen.has(k) ? S.boxOpen.delete(k) : S.boxOpen.add(k); return draw();
@@ -594,8 +706,11 @@ function popMenu(btn, html, keep = false) {
 function addMenu(btn) {
   const d = S.data.today, have = new Set(d.tasks.filter(t => t.on).map(t => t.kind));
   const r = btn.getBoundingClientRect(), app = $("#app").getBoundingClientRect();
-  const items = Object.entries(d.kinds).filter(([k]) => k !== "script" && !have.has(k)).map(([k, v]) => `<button data-add="${k}">${esc(v)}</button>`)
-    .concat(d.scripts.map(s => `<button data-add="script|${esc(s)}">Script: ${esc(s)}</button>`));
+  const inq = new Set(d.tasks.filter(t => t.kind === "chore").map(t => t.chore));
+  const items = Object.entries(d.kinds).filter(([k]) => k !== "script" && k !== "chore" && !have.has(k)).map(([k, v]) => `<button data-add="${k}">${esc(v)}</button>`)
+    .concat(d.scripts.map(s => `<button data-add="script|${esc(s)}">Script: ${esc(s)}</button>`))
+    .concat(d.chores.filter(c => !inq.has(c.id)).map(c => `<button data-add="chore|${esc(c.id)}">Chore: ${esc(c.name)}</button>`))
+    .concat([`<button data-act="chrec" ${busy() ? "disabled" : ""}>Record a chore…<small>do it once in the game; My Day repeats it</small></button>`]);
   const m = document.createElement("div");
   m.className = "menu"; m.innerHTML = items.join("");
   m.style.left = (r.left - app.left) + "px"; m.style.bottom = (app.bottom - r.top + 6) + "px";
@@ -615,7 +730,7 @@ async function openLog() {
 const atEnd = el => el.scrollHeight - el.scrollTop - el.clientHeight < 24;
 
 /* ---------- poll ---------- */
-const REDRAW = new Set(["start", "done", "task", "state", "goal", "shop", "box", "daily", "checked", "cz", "dev"]);
+const REDRAW = new Set(["start", "done", "task", "state", "goal", "shop", "box", "daily", "checked", "cz", "dev", "rec", "ask"]);
 async function poll() {
   const p = await call("poll", S.seq);
   if (!p) return;

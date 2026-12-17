@@ -4,6 +4,9 @@ items by mistake (2.0; the step engine's press() goes through it - flow.py).
 Hard never: buying, summoning, exchanging, a shop's Update. No step can allow these.
 Soft: OK / Confirm / Decide - refused unless the step names that button in its `allow` (the
 open-slots Confirm, the Vision Clear Reward's OK ...), since the same words confirm a purchase.
+Unlock / Recover / Use are soft too (2.5): they spend an unlock, gems on stamina, or an item.
+A recorded chore (chores.py) allows only the exact buttons it was recorded pressing, and reads
+the popup first: one that mentions gems or a price is refused even then.
 
 The one thing that buys on purpose - the Shops page's Buy ticked (2.3, shop_scan.ShopBuyer) -
 stays outside the engine with its own checks (the setting, the item's name, the amount, a
@@ -16,8 +19,9 @@ HARD_ENDS = ("buy", "purchase", "summon", "gacha", "exchange", "updated")
 HARD_PARTS = ("ShopBuyConfirmWindow", "ExchangeConfirm", "GachaConfirm")
 HARD_TEXTS = {"buy", "purchase", "summon", "exchange", "update", "購入", "交換", "召喚", "ガチャ",
               "更新"}
-SOFT_TEXTS = {"ok", "ｏｋ", "confirm", "decide", "yes", "決定", "はい"}
-SOFT_END = re.compile(r"(^|[_\-])(ok|decide|confirm|yes)([_\-]|$)")
+SOFT_TEXTS = {"ok", "ｏｋ", "confirm", "decide", "yes", "決定", "はい", "unlock", "recover", "use",
+              "解放", "回復", "使用"}
+SOFT_END = re.compile(r"(^|[_\-])(ok|decide|confirm|yes|unlock|recover|use)([_\-]|$)")
 
 
 def clean(t):
@@ -37,6 +41,17 @@ def refuse(e, allow=()):
         if not any(path.endswith(a) or clean(e.get("text")) == a for a in allow):
             return f"'{clean(e.get('text')) or end}' confirms something this step didn't expect"
     return None
+
+
+# what a popup says when pressing its OK costs something (chores.py reads it with "texts")
+PRICE_WORDS = re.compile(r"\bgems?\b|\bprice\b|\bcost|\bspend|\bconsume|\bpurchase|\bbuy\b|"
+                         r"\bzeni\b|\bcoins?\b|ジェム|幻晶石|消費|購入|価格|ゼニー", re.I)
+
+
+def costs_something(texts):
+    """The words in a popup's text that say pressing its OK spends something, or ""."""
+    m = PRICE_WORDS.search(clean(texts))
+    return m.group(0) if m else ""
 
 
 def refuse_probe(reply):

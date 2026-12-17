@@ -251,6 +251,20 @@ def mod_error():
     return getattr(_mod_call, "error", None)
 
 
+def mod_clicks(after=0, send=None):
+    """2.5 (mod 1.3.3): the player's own presses after note number `after`, oldest first - each
+    a dict: kind "down" (path, full, text, pic, list, row, x, y) or "drag" (list, fx, fy, x, y),
+    with its number n. None if the mod can't say (not running, or older than 1.3.3)."""
+    reply = (send or mod_send)(f"clicks {int(after)}", timeout=2.0)
+    if not reply or not reply.startswith("ok "):
+        return None
+    try:
+        notes = json.loads(reply[3:])
+    except ValueError:
+        return None
+    return [n for n in notes if isinstance(n, dict) and n.get("kind") in ("down", "drag")]
+
+
 def mod_status():
     """'pong <version> <w>x<h>' from the mod, or None if it isn't running."""
     reply = mod_send("ping", timeout=2.0, force=True)

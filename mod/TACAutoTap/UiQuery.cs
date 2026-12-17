@@ -158,6 +158,18 @@ internal static class UiQuery
         return true;
     }
 
+    internal static string LabelOfPublic(GameObject go) => LabelOf(go);
+
+    // "texts NAME" (1.3.3): every visible text under the active object called NAME - what a popup
+    // says (the list only has the texts on buttons), so TACMonkey can check it before an OK.
+    public static string TextsOf(string name)
+    {
+        var go = GameObject.Find(name);
+        if (go == null || !go.activeInHierarchy) return "notfound " + name;
+        return "ok " + Json(LabelOf(go));
+    }
+    internal static string JsonPublic(string s) => Json(s);
+
     private static string LabelOf(GameObject go)
     {
         var parts = new List<string>();
