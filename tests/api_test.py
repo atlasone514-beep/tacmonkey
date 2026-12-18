@@ -186,6 +186,34 @@ def t_daily_ticks_saved():
     assert "party" not in a._s["daily"] or key not in a._s["daily"]["party"]
 
 
+def t_daily_runs_per_stage():
+    """Runs a day set per stage (2.6.1): the window's number wins below the game's limit, never
+    above it; blank goes back to the game's count; the farm gets it with the ticked rows."""
+    a = fresh()
+    key = a._daily.specs()[0]["key"]
+    a.daily_tick(key, True)
+    a._daily.set_counts({key: (1, 7)})          # read from the game today: 1 of 7
+    row = lambda: next(r for r in a.daily_view()["rows"] if r["key"] == key)
+    assert row()["a"] == 7 and row()["runs"] is None and row()["limit"] == 7
+    a.daily_runs(key, 3)
+    assert row()["a"] == 3 and row()["runs"] == 3 and not row()["full"], row()
+    assert next(r for r in a._daily.rows() if r["key"] == key)["runs"] == 3
+    a._daily.set_counts({key: (3, 7)})
+    assert row()["full"] is True                # 3 of the 3 wanted: done today
+    a.daily_runs(key, 20)
+    assert row()["a"] == 7                      # never past the game's 7
+    b = Fake(web_models.Settings(DATA / "ui_settings.json"))
+    assert next(r for r in b.daily_view()["rows"] if r["key"] == key)["runs"] == 20
+    a.daily_runs(key, None)
+    assert row()["runs"] is None and row()["a"] == 7
+    assert key not in (a._s["daily"].get("runs") or {})
+    a.daily_runs(key, "x")                      # junk: the game's count
+    assert row()["runs"] is None
+    a.daily_runs(key, 500)
+    assert row()["runs"] == 99
+    a.daily_runs(key, None)
+
+
 def t_box_ticks_and_order():
     a = fresh()
     units = list(a._box.units)

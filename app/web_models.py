@@ -348,6 +348,25 @@ class Daily:
     def party(self, key):
         return (self._d().get("party") or {}).get(key, KEEP)
 
+    RUNS_MAX = 99
+
+    def runs(self, key):
+        """The player's own runs a day for a stage (None: the game's count)."""
+        n = (self._d().get("runs") or {}).get(key)
+        return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else None
+
+    def set_runs(self, key, n):
+        r = self._d().setdefault("runs", {})
+        try:
+            n = int(n) if n not in (None, "") else 0
+        except (TypeError, ValueError):
+            n = 0
+        if n <= 0:
+            r.pop(key, None)                    # blank / 0: back to the game's count
+        else:
+            r[key] = min(n, self.RUNS_MAX)
+        self.s.save()
+
     CUSTOM_KEYS = ("id", "list", "title", "ap", "per_day", "nth", "banner", "sub")   # as the 1.9 window saves them
 
     def custom(self):
@@ -366,9 +385,10 @@ class Daily:
         keys = set(keys)
         gone = [s for s in self.custom() if s["key"] in keys]
         self._save_custom([s for s in self.custom() if s["key"] not in keys])
-        party = self._d().get("party") or {}
+        party, runs = self._d().get("party") or {}, self._d().get("runs") or {}
         for s in gone:
             party.pop(s["key"], None)
+            runs.pop(s["key"], None)
         self.s.save()
         return gone
 
@@ -378,8 +398,8 @@ class Daily:
 
     def rows(self):
         on = self.ticked()
-        return [{**spec, "party": self.party(spec["key"])} for spec in self.specs()
-                if spec["key"] in on]
+        return [{**spec, "party": self.party(spec["key"]), "runs": self.runs(spec["key"])}
+                for spec in self.specs() if spec["key"] in on]
 
     def set_tick(self, key, on):
         d, keys = self._d(), [s["key"] for s in self.specs()]
@@ -411,8 +431,10 @@ class Daily:
         for spec in self.specs():
             k, ap = spec["key"], spec.get("ap") or 0
             used, limit = c.get(k, (None, spec.get("per_day")))
-            a = limit or 1
-            full = bool(limit) and used is not None and used >= limit
+            runs = self.runs(k)
+            goal = daily_farm.goal_of(limit, runs)
+            a = goal or 1
+            full = bool(goal) and used is not None and used >= goal
             if k in on:
                 ap_day += ap * a
                 runs_day += a
@@ -420,7 +442,7 @@ class Daily:
             group = "My stages" if spec.get("custom") else (
                 "Event Quest" if spec.get("list") == "event" else "Daily Quests")
             rows.append({"key": k, "title": (spec.get("name") if spec.get("custom") else None) or spec.get("title") or k, "ap": ap, "a": a,
-                         "custom": bool(spec.get("custom")),
+                         "runs": runs, "limit": limit, "custom": bool(spec.get("custom")),
                          "used": used, "on": k in on, "full": full, "group": group,
                          "party": self.party(k)})
         d = self._d()

@@ -462,12 +462,13 @@ function dailyOv(d, t) {
       extra: r.custom ? `<button class="x" data-act="drm" data-k="${esc(r.key)}" aria-label="Remove ${esc(r.title)}" title="Remove from the list" ${busy() ? "disabled" : ""}>×</button>` : ""});
   }
   const table = d.rows.filter(r => r.on).map(r => `<tr><td class="n l">${esc(r.title)}</td><td>${r.ap}</td><td>${r.used == null ? "–" : r.used}/${r.a}</td>` +
+    `<td><input class="inp amt rn" data-in="druns" data-k="${esc(r.key)}" inputmode="numeric" value="${r.runs ?? ""}" placeholder="${r.limit ?? "1"}" aria-label="Runs a day for ${esc(r.title)}" title="Runs a day (blank: the game's ${r.limit ? r.limit : "count"}). Never more than the game allows." ${busy() ? "disabled" : ""}></td>` +
     `<td class="l"><select class="inp" data-in="dparty" data-k="${esc(r.key)}" aria-label="Party">${d.parties.map(p => `<option ${p === r.party ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></td></tr>`).join("");
   const head = `${d.left ? d.left + " left today" : d.read ? "done for today" : "today's counts not read yet"} · ${d.ticked} ticked · ${d.runs} runs, ${d.ap} AP a day · resets in ${esc(d.reset)}`;
   return `<div class="ovl" data-act="dlybg"><div class="pk dly" role="dialog" aria-modal="true" aria-label="Daily stages">` +
     `<div class="pkh"><h2>Daily stages</h2><span>${head}</span>${t ? tg("dlyon", t.on, "In " + esc(dayName()), `data-k="${esc(t.id)}"`) : ""}</div>` +
     `<div class="pkbody"><div class="pkl scroll">${list || '<div class="pkhint">No stages yet: press + Add stages.</div>'}</div>` +
-    `<div class="pkr dlr"><div class="scroll grow">${table ? `<table class="tbl"><thead><tr><th class="l">Party for each ticked stage</th><th>AP</th><th>Today</th><th class="l">Party</th></tr></thead><tbody>${table}</tbody></table>` : '<div class="pkhint">Tick stages on the left: each gets its party here (Keep current: the game\'s own pick).</div>'}</div>` +
+    `<div class="pkr dlr"><div class="scroll grow">${table ? `<table class="tbl"><thead><tr><th class="l">Party for each ticked stage</th><th>AP</th><th>Today</th><th>Runs</th><th class="l">Party</th></tr></thead><tbody>${table}</tbody></table>` : '<div class="pkhint">Tick stages on the left: each gets its party here (Keep current: the game\'s own pick).</div>'}</div>` +
     `<div class="dlo">${tg("dopt", d.leaves, "Use leaves", 'data-k="leaves"')}${tg("dopt", d.restore, "Put my party back", 'data-k="restore"')}${tg("dopt", d.home, "Home after", 'data-k="home"')}</div></div></div>` +
     `<div class="pkf"><button class="btn" data-act="pkopen">+ Add stages</button><button class="btn" data-act="run" data-k="daily_read" ${busy() ? "disabled" : ""}>Read from game</button>` +
     `<span class="sp"></span><button class="btn" data-act="dlyclose">Close</button></div></div></div>`;
@@ -734,6 +735,7 @@ document.addEventListener("change", async e => {
   if (k === "shopwant") { const d = S.data.shops, v = el.value.trim(); S.data.shops = await call("shop_want", d.key, el.dataset.k, v === "" ? null : Math.max(0, parseInt(v) || 0)); return draw(); }
   if (k === "pktick") { const t = S.picker.ticks; el.checked ? t.add(el.dataset.k) : t.delete(el.dataset.k); return draw(); }
   if (k === "dparty") { S.data.daily = await call("daily_party", el.dataset.k, el.value); return draw(); }
+  if (k === "druns") { const v = el.value.trim(); S.data.daily = await call("daily_runs", el.dataset.k, v === "" ? null : Math.max(0, parseInt(v) || 0)); return draw(); }
   if (k === "runs") { const v = parseInt(el.value) || 0; S.data.scripts.runs = await call("set_runs", v); return draw(); }
   if (k === "goal") { const g = S.data.scripts.goals.find(g => String(g.id) === el.dataset.k); if (g) { S.data.scripts = await call("goal_count", g.id, parseInt(el.value) || 0); draw(); } return; }
   if (k === "key_pause" || k === "key_stop") { S.data.settings = await call("set", k, el.value); S.poll.keys = S.data.settings.keys; return draw(); }

@@ -321,6 +321,32 @@ def t_long_list_has_no_gaps():
     assert all(0 <= f.banner_at[c] <= 1 for c in texts)
 
 
+def t_runs_a_day_caps_a_stage():
+    """The player's Runs number (2.6.1): 3 of a 7-a-day stage runs 3, a stage already at 3 is
+    done, more than the game allows stops at the game's limit, no limit runs the number."""
+    import types
+    assert daily_farm.goal_of(7, 3) == 3 and daily_farm.goal_of(7, 20) == 7
+    assert daily_farm.goal_of(7, None) == 7 and daily_farm.goal_of(None, 4) == 4
+    assert daily_farm.goal_of(None, None) is None
+
+    def go(used, limit, runs):
+        played, logs = [], []
+        f = types.SimpleNamespace(
+            read_count=lambda spec: (used, limit, {"x": 0.5, "y": 0.5}), log=lambda m, *a: logs.append(m),
+            press=lambda *a: None, wait_for=lambda *a: True, state=lambda: ("team", []),
+            close_popups=lambda: None, party_button=lambda: None,
+            play=lambda name, n, party: played.append(n), counts={}, on_counts=lambda c: None)
+        daily_farm.DailyFarm.stage(f, {"key": "k", "name": "Soul Shards", "ap": 32, "runs": runs})
+        return played, f.counts, logs
+    played, counts, logs = go(1, 7, 3)
+    assert played == [2] and counts == {"k": (3, 7)}, (played, counts)
+    assert "the game allows 7" in logs[0], logs
+    assert go(3, 7, 3)[0] == [] and "already done today (3/3)" in go(3, 7, 3)[2][0]
+    assert go(0, 7, 20)[0] == [7]
+    assert go(0, None, 4)[0] == [4]
+    assert go(0, 7, None)[0] == [7]
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

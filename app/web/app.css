@@ -458,6 +458,7 @@ button.chip.all:hover{background:var(--edge);color:var(--fg)}
 button.chip.all.on{background:#174d31;color:#bff5d6}
 .tbl td .chip{vertical-align:1px}
 .tbl .inp.amt{width:72px;height:24px;font-size:13px;text-align:right;padding:0 6px}
+.tbl .inp.amt.rn{width:44px}
 .tower .fold{display:block;width:100%;padding:8px 12px}
 
 /* 2.5.1: a task's own ▶, My Day's name, the Daily window (was its own page) */

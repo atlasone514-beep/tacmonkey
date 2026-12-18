@@ -146,6 +146,14 @@ def pick_limit(info, known=None):
     return options[0] if options else known
 
 
+def goal_of(limit, runs):
+    """Runs to do a day: the player's own number (Runs in the Daily window) when set, never past
+    the game's limit; else the game's limit (None: the game shows none)."""
+    if runs and limit:
+        return min(runs, limit)
+    return runs or limit
+
+
 def row_info(text):
     """Any stage row: a once-a-day one ("Available x/y", "[N/Day]") or a plain one."""
     if "Available" in text or "/Day" in text:
@@ -511,12 +519,15 @@ class DailyFarm(VcrFarm):
     def stage(self, spec):
         name, ap = spec["name"], spec.get("ap") or "?"
         used, limit, row = self.read_count(spec)
-        if limit and used >= limit:
-            self.log(f"{name}: already done today ({used}/{limit})")
+        goal = goal_of(limit, spec.get("runs"))
+        if goal and used >= goal:
+            self.log(f"{name}: already done today ({used}/{goal})")
             return
-        left = limit - used if limit else 1   # no daily limit: one run per Daily run
+        left = goal - used if goal else 1   # no daily limit: one run per Daily run
         self.log(f"{name}: {left} run{'s' * (left != 1)}"
-                 + (f" ({used}/{limit} done" if limit else " (no daily limit")
+                 + (f" ({used}/{goal} done" + (f", the game allows {limit}"
+                                               if limit and goal < limit else "")
+                    if goal else " (no daily limit")
                  + f", {ap} AP each)")
         self.press(row, name)
         self.fixed_noted = False
@@ -537,7 +548,7 @@ class DailyFarm(VcrFarm):
         finally:
             self.live_count = None
         if limit:
-            self.counts[spec["key"]] = (limit, limit)
+            self.counts[spec["key"]] = (min(used + left, limit), limit)
             self.on_counts(dict(self.counts))
 
     def play(self, name, runs, party):
@@ -658,7 +669,8 @@ class DailyFarm(VcrFarm):
     def run(self):
         if not self.rows:
             return "Nothing ticked."
-        total = sum((r.get("ap") or 0) * (r.get("per_day") or 1) for r in self.rows)
+        total = sum((r.get("ap") or 0) * (goal_of(r.get("per_day"), r.get("runs")) or 1)
+                    for r in self.rows)
         self.log(f"Daily run: {len(self.rows)} stage{'s' * (len(self.rows) != 1)}, "
                  f"up to {total} AP" + ("" if self.use_leaves else " (no leaves)"))
         reason = "Finished."
@@ -735,5 +747,5 @@ class DailyFarm(VcrFarm):
         self.wait_for(lambda: self.team_el() is None, 6)
 
 
-__all__ = ["DailyFarm", "STAGES", "builtin_specs", "custom_spec", "KEEP", "parse_row", "pick_limit",
+__all__ = ["DailyFarm", "STAGES", "builtin_specs", "custom_spec", "KEEP", "parse_row", "pick_limit", "goal_of",
            "row_info", "LeafLimit", "Stop"]

@@ -45,6 +45,7 @@ class DailyPage:
         self.daily_restore = tk.BooleanVar(value=True)
         self.daily_leaves = tk.BooleanVar(value=False)
         self.daily_counts = {"day": None, "c": {}}
+        self.daily_runs = {}                   # key -> runs a day (set in the new window): kept
         self.daily_scan = daily_model.load()   # the saved banner scan behind "+ Add stages"
         self.picker = None                     # the "+ Add stages" window, while it's open
         self.parties = getattr(self, "parties", [])
@@ -228,7 +229,8 @@ class DailyPage:
 
     # ---------- state ----------
     def daily_rows(self):
-        return [{**spec, "party": self.daily_party[spec["key"]].get()}
+        return [{**spec, "party": self.daily_party[spec["key"]].get(),
+                 "runs": self.daily_runs.get(spec["key"])}
                 for spec in self.daily_specs() if self.daily_vars(spec)[0].get()]
 
     def daily_changed(self):
@@ -300,13 +302,16 @@ class DailyPage:
                                                   "banner", "sub")}
                            for s in self.daily_custom],
                 "home": self.daily_home.get(), "restore": self.daily_restore.get(),
-                "leaves": self.daily_leaves.get(), "counts": self.daily_counts}
+                "leaves": self.daily_leaves.get(), "counts": self.daily_counts,
+                "runs": dict(self.daily_runs)}
 
     def daily_load(self, d):
         if not isinstance(d, dict):
             return
         self.daily_custom = [custom_spec(c) for c in d.get("custom") or []
                              if isinstance(c, dict) and c.get("id") and c.get("title")]
+        self.daily_runs = {k: n for k, n in (d.get("runs") or {}).items()
+                           if isinstance(n, int) and not isinstance(n, bool) and n > 0}
         known = d.get("known") if isinstance(d.get("known"), list) else None
         for spec in self.daily_specs():
             self.daily_vars(spec)
