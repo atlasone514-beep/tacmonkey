@@ -1803,6 +1803,11 @@ class Api(EditorMixin, DevMixin):
         self._daily.set_party(key, name)
         return self.daily_view()
 
+    def daily_runs(self, key, n):
+        """Runs a day for one stage (blank / 0 = the game's count); never past the game's limit."""
+        self._daily.set_runs(key, n)
+        return self.daily_view()
+
     def daily_picker(self, bid=None):
         """The "+ Add stages" picker: the saved banner scan per list (already-added banners
         marked), and the picked banner's stages."""
