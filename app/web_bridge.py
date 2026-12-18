@@ -103,31 +103,55 @@ class FakeApi(api_mod.Api):
         r.log("(pretend) going to the home screen")
         return True
 
-    # 2.5 chores: a pretend player pressing Gifts, Claim All, OK and Close, one every 2 s
+    # 2.5 chores: a pretend player pressing Gifts, a row's Claim (after scrolling), holding +,
+    # Claim All, OK, a Buy and Close, one every 2 s (2.6: kinds and settings to look at)
     @staticmethod
     def _new_recording():
         import chores
         box = "ModalCanvas/Mailbox2(Clone)/CanvasBoundsPanel/window/"
-        plan = [("HomeBG/HomeBGUI/CanvasBoundsPanel/menu/gift", ""), (box + "btn_all", "Claim All"),
-                ("ModalCanvas/CommonDialog(Clone)/window/btn_ok", "OK"),
-                ("ModalCanvas/ShopBuyWindow(Clone)/window/btn_buy", ""), (box + "btn_close", "")]
+        lst = box + "list"
+        row = "Mailbox2(Clone)/CanvasBoundsPanel/window/list/content/item(Clone)/btn_claim"
+        plan = [{"kind": "down", "path": "HomeBG/HomeBGUI/CanvasBoundsPanel/menu/gift", "text": ""},
+                {"kind": "down", "path": row, "text": "Claim", "list": lst},
+                {"kind": "drag", "list": lst, "fx": 0.5, "fy": 0.7},
+                {"kind": "stop", "list": lst, "pos": 0.4},
+                {"kind": "down", "path": "ModalCanvas/Sort(Clone)/btn_sort", "text": "Sort"},
+                {"kind": "down", "path": row, "text": "Claim", "list": lst,
+                 "row": "Claim | Relief Selector×1pcs | 2026/12/18", "rowid": "gift_relief"},
+                {"kind": "down", "path": "ModalCanvas/Amount(Clone)/btn_plus", "text": ""},
+                {"kind": "hold", "secs": 1.6},
+                {"kind": "down", "path": box + "btn_all", "text": "Claim All"},
+                {"kind": "down", "path": "ModalCanvas/CommonDialog(Clone)/window/btn_ok", "text": "OK"},
+                {"kind": "down", "path": "ModalCanvas/ShopBuyWindow(Clone)/window/btn_buy", "text": ""},
+                {"kind": "key", "key": "back"}]
         t0 = [None]
 
         def clicks(after=0):
             if t0[0] is None:
                 t0[0] = time.time()
-            n = min(len(plan), int((time.time() - t0[0]) / 2))
-            return [{"n": i + 1, "kind": "down", "path": p, "text": tx, "x": 0.5, "y": 0.5}
-                    for i, (p, tx) in enumerate(plan[:n]) if i + 1 > after]
-        return chores.Recording(clicks)
+            n = min(len(plan), int((time.time() - t0[0]) / 1.5))
+            return [{"n": i + 1, "x": 0.5, "y": 0.5 + 0.02 * i, "t": 100.0 + 2 * i, **p}
+                    for i, p in enumerate(plan[:n]) if i + 1 > after]
+        return chores.Recording(clicks, screen=lambda: [
+            {"path": "ModalCanvas/Mailbox2(Clone)/CanvasBoundsPanel/window/btn_close", "x": 0.8,
+             "y": 0.1, "top": True, "on": True, "text": ""}])
 
     def _go_home(self, r):
         r.log("(pretend) going to the home screen")
 
-    def _chore_play(self, d, r, ask):
+    def _chore_play(self, d, r, ask, on_fail=None):
         import chores
         from mod_client import Stop
-        for st in d["steps"]:
+        for i, st in enumerate(d["steps"]):
+            # pretend the first row press doesn't show the first time (a failure to answer)
+            if on_fail and st.get("row") and not getattr(self, "_pretend_failed", False):
+                self._pretend_failed = True
+                got = on_fail(f"step {i + 1} ({chores.describe(st)}) didn't come: expected "
+                              "gift box, the game shows home", st)
+                if got == "stop":
+                    raise Stop()
+                if got == "skip":
+                    continue
             if ask and not ask(chores.describe(st), st):
                 raise Stop()
             r.log(f"  (pretend) {chores.describe(st)}")

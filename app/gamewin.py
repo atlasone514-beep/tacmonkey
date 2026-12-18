@@ -254,7 +254,8 @@ def mod_error():
 def mod_clicks(after=0, send=None):
     """2.5 (mod 1.3.3): the player's own presses after note number `after`, oldest first - each
     a dict: kind "down" (path, full, text, pic, list, row, x, y) or "drag" (list, fx, fy, x, y),
-    with its number n. None if the mod can't say (not running, or older than 1.3.3)."""
+    with its number n; 1.3.4 adds "hold", "slide", "stop", "key" and "type" (see the mod's
+    UiClicks.cs). None if the mod can't say (not running, or older than 1.3.3)."""
     reply = (send or mod_send)(f"clicks {int(after)}", timeout=2.0)
     if not reply or not reply.startswith("ok "):
         return None
@@ -262,7 +263,10 @@ def mod_clicks(after=0, send=None):
         notes = json.loads(reply[3:])
     except ValueError:
         return None
-    return [n for n in notes if isinstance(n, dict) and n.get("kind") in ("down", "drag")]
+    return [n for n in notes if isinstance(n, dict) and n.get("kind") in NOTE_KINDS]
+
+
+NOTE_KINDS = ("down", "drag", "hold", "slide", "stop", "key", "type")
 
 
 def mod_status():

@@ -213,9 +213,10 @@ class Run:
             self.recorder.round(self.rounds, self.screen.els)
         return self.screen
 
-    def press(self, e, step=None, what=None):
-        """Press an element of the list - through the gem guard, always."""
-        why = guard.refuse(e, step.allow if step else ())
+    def press(self, e, step=None, what=None, spend_ok=False):
+        """Press an element of the list - through the gem guard, always. spend_ok: a Buy-type
+        button the player allowed for this chore step (its popup was read for gems first)."""
+        why = guard.refuse(e, step.allow if step else (), spend_ok)
         label = what or text_of(e) or e["path"].rsplit("/", 1)[-1]
         if why:
             self.emit("refused", step, f"{label}: {why}")

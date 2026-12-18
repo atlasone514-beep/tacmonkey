@@ -26,6 +26,12 @@
 //   rowat FX FY   -> (1.3.3) the list row under the point: ok {"list":PATH,"row":ITS TEXT}
 //   texts NAME    -> (1.3.3) every visible text under the active object called NAME (a popup's
 //                    window), as "ok <JSON string>" joined by " | ": what a popup says.
+//   rows FX FY    -> (1.3.4) every row of the list under the point, with its game id and text
+//   showrow FX FY I -> (1.3.4) scroll that list so its row I shows
+//   hold FX FY S  -> (1.3.4) press and hold what's at the point for S seconds (no click at the end)
+//   slide FX FY V -> (1.3.4) the slider under the point to V (0..1)
+//   type FX FY "T" -> (1.3.4) the text field under the point gets the JSON string T
+//                    (UiChore.cs has all five)
 //   shot [Q]      -> the frame the game just drew, as "ok <w>x<h> <base64 JPEG>" (quality Q,
 //                    default 70) - read inside the game, so it works while the window is covered.
 // Several programs can be connected at once (up to 8); each command still runs on the game's
@@ -58,12 +64,12 @@ namespace TACAutoTap;
 public class Plugin : BasePlugin
 {
     public const string Guid = "tac.autotap";
-    public const string Version = "1.3.3";
+    public const string Version = "1.3.4";
     public const int Port = 47613;
     private const int MaxLine = 512;
     private static readonly string[] Commands =
         { "ping", "tap", "probe", "list", "click", "items", "inspect", "scroll", "itemsof", "shopitems",
-          "shot", "clicks", "texts", "rowat" };
+          "shot", "clicks", "texts", "rowat", "rows", "showrow", "hold", "slide", "type" };
     private const int MaxClients = 8;
     private static int _clients;
 
@@ -147,7 +153,7 @@ public class Plugin : BasePlugin
                     Pending.Enqueue(req);
                     // The game handles it on its next frame (only ~7 fps when the window isn't focused).
                     // One line per reply: a line break in game text (a dialog's second line) becomes " / ".
-                    writer.WriteLine(req.Done.Wait(3000) ? OneLine(req.Reply) : "err timeout - game busy or paused");
+                    writer.WriteLine(req.Done.Wait(line.StartsWith("hold ") ? 13000 : 3000) ? OneLine(req.Reply) : "err timeout - game busy or paused");
                 }
             }
             catch (Exception e)
@@ -203,6 +209,12 @@ public class TapRunner : MonoBehaviour
             {
                 // the frame has to be read once it's drawn: at the end of this frame
                 StartCoroutine(Shot(req).WrapToIl2Cpp());
+                continue;
+            }
+            if (req.Line.StartsWith("hold "))
+            {
+                // let go SECS later, frames still running meanwhile
+                StartCoroutine(UiChore.Hold(req).WrapToIl2Cpp());
                 continue;
             }
             try
@@ -264,6 +276,20 @@ public class TapRunner : MonoBehaviour
                 if (p[0] == "rowat") return UiInspect.RowAt(at);
                 if (p.Length < 4) return "err usage: scroll FX FY V";
                 return UiInspect.Scroll(at, float.Parse(p[3], CultureInfo.InvariantCulture));
+            }
+            case "rows":
+            case "showrow":
+            case "slide":
+            case "type":
+            {
+                if (p.Length < 3) return $"err usage: {p[0]} FX FY ...";
+                var at = UiChore.At(p[1], p[2]);
+                if (p[0] == "rows") return UiChore.Rows(at);
+                if (p.Length < 4) return $"err usage: {p[0]} FX FY " + (p[0] == "showrow" ? "I" : p[0] == "slide" ? "V" : "\"TEXT\"");
+                if (p[0] == "showrow") return UiChore.ShowRow(at, int.Parse(p[3], CultureInfo.InvariantCulture));
+                if (p[0] == "slide") return UiChore.Slide(at, float.Parse(p[3], CultureInfo.InvariantCulture));
+                var rest = line.Substring(line.IndexOf('"') < 0 ? line.Length : line.IndexOf('"'));
+                return UiChore.Type(at, rest);
             }
             case "itemsof":
                 if (p.Length < 2) return "err usage: itemsof PART-OF-THE-LIST'S-PATH";

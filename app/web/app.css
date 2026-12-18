@@ -261,7 +261,17 @@ select.inp option{background:var(--p2);color:var(--fg)}
 .chd .lbl{margin-top:12px}
 .chn{display:flex;align-items:center;gap:10px;margin-top:14px;font-weight:700}
 .chn .inp{flex:1}
-.chl.ed li{display:flex;align-items:center;gap:8px;min-height:28px}
+.chl.ed li{display:flex;flex-direction:column}
+.chl.ed .chr{display:flex;align-items:center;gap:8px;min-height:28px}
+.chl.ed .cht{flex:1;min-width:0;display:flex;flex-direction:column}
+.chl.ed .cht small{color:var(--sub);font-size:12px;font-weight:500}
+.chl.ed .cht small.warn{color:var(--yel)}
+.chl.ed li.open{background:var(--line);border-radius:4px;padding-bottom:4px}
+.chopts{display:flex;flex-direction:column;gap:6px;padding:6px 8px 4px 28px}
+.cho{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px;font-weight:600;color:var(--sub)}
+.cho .seg button{padding:2px 9px;font-size:12.5px}
+.cho .btn.sm{height:24px;padding:0 10px}
+.chq.sm{font-size:15px;font-weight:700;line-height:1.4}
 .chl.ed{padding-left:0;list-style:none}
 .rps{font-weight:800;margin-top:10px}
 .rpl{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column}
@@ -271,7 +281,6 @@ select.inp option{background:var(--p2);color:var(--fg)}
 .rpt small{color:var(--sub);font-size:12.5px;overflow-wrap:anywhere}
 .rptm{color:var(--mut);font-size:12.5px;white-space:nowrap}
 .chl.ed .n{color:var(--mut);width:20px;text-align:right;flex:none}
-.chl.ed li > span:first-of-type{flex:1;min-width:0}
 .chl.ed li .own{color:var(--yel)}
 .chl.ed .mv{display:flex}
 .chl.ed .mv button:disabled{opacity:.35}

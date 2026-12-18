@@ -29,8 +29,9 @@ def clean(t):
     return re.sub(r"\s+", " ", str(t or "").replace("\xa0", " ")).strip()
 
 
-def refuse(e, allow=()):
-    """Why `e` (an element of the mod's list) must not be pressed, or None if it may be."""
+def hard(e):
+    """Why `e` could spend something (Buy, Summon, Exchange, Update ...), or None. Only a chore
+    step the player allowed by hand (2.6) may press one, and never on a popup about gems."""
     path = str(e.get("path") or "")
     end = path.rsplit("/", 1)[-1].lower()
     text = clean(e.get("text")).lower()
@@ -38,6 +39,20 @@ def refuse(e, allow=()):
         return f"'{end}' could spend something"
     if text in HARD_TEXTS:
         return f"its text '{clean(e.get('text'))}' could spend something"
+    return None
+
+
+def refuse(e, allow=(), spend_ok=False):
+    """Why `e` (an element of the mod's list) must not be pressed, or None if it may be.
+    spend_ok: a Buy-type button the player allowed for this one step (chores, 2.6)."""
+    path = str(e.get("path") or "")
+    end = path.rsplit("/", 1)[-1].lower()
+    text = clean(e.get("text")).lower()
+    why = hard(e)
+    if why and not spend_ok:
+        return why
+    if why:
+        return None
     if SOFT_END.search(end) or text in SOFT_TEXTS:
         if not any(path.endswith(a) or clean(e.get("text")) == a for a in allow):
             return f"'{clean(e.get('text')) or end}' confirms something this step didn't expect"
@@ -50,6 +65,14 @@ PRICE_WORDS = re.compile(r"\bgems?\b|\bprice\b|\bcost|\bspend|\bconsume|\bpurcha
 
 
 GEM_WORDS = re.compile(r"\bgems?\b|ジェム|幻晶石", re.I)
+# a picture's name that may be the gem icon (names join words with _, so no \b here)
+GEM_PICS = re.compile(r"gem|jewel|幻晶", re.I)
+
+
+def gem_picture(pics):
+    """The gem-like picture name in a list of picture names (an inspect reply), or ""."""
+    m = GEM_PICS.search(str(pics or ""))
+    return m.group(0) if m else ""
 
 
 def spends_gems(texts):
