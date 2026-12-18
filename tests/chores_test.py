@@ -57,14 +57,16 @@ def t_records_presses_answers_and_leaves_out_the_rest():
                 down(3, ROWBTN, "Claim", "Claim | Relief Selector×1pcs | 2026/12/06", LIST),
                 drag(4, LIST, 0.6, 0.4),             # that press was the start of a scroll
                 down(5, "", ""),                     # a tap on the background
-                down(6, BUY, ""),                    # never: a chore can't buy
+                down(6, BUY, ""),                    # kept, but refused until allowed by hand
                 down(7, ROWBTN, "Claim", "Claim | Relief Selector×1pcs | 2026/12/06", LIST,
                      y=0.7),
                 down(8, OK, "OK"),
                 down(9, CLOSE)]
     steps = rec.poll()
-    assert [s["do"] for s in steps] == ["press", "press", "press", "press"], steps
-    gift, row, ok, close = steps                     # the scroll before a row press is dropped
+    assert [s["do"] for s in steps] == ["press", "scroll", "press", "press", "press", "press"], steps
+    gift, _, buy, row, ok, close = steps
+    assert buy["spends"] is True and not buy.get("allow") and not buy["answer"]
+    assert chores.options_text(buy) == "needs your OK"
     assert gift["path"] == GIFT and not gift["answer"] and gift["x"] == 0.03
     assert row["row"].startswith("Claim | Relief") and row["list"] == LIST
     assert ok["answer"] is True and close["answer"] is False
@@ -72,8 +74,7 @@ def t_records_presses_answers_and_leaves_out_the_rest():
         chores.describe(row)
     assert chores.describe(ok) == "answer OK"
     skipped = rec.skipped_text()
-    assert len(skipped) == 2 and "nothing pressable" in skipped[0] and skipped[1].startswith("buy ("), \
-        skipped
+    assert len(skipped) == 1 and "nothing pressable" in skipped[0], skipped
     assert rec.poll() == steps                       # nothing new: the same steps
     assert all("_n" not in s for s in steps)
 
@@ -346,28 +347,32 @@ def t_guard_unlock_recover_use():
 
 
 def t_chore_file_is_checked_on_import():
-    """A friend's file is checked as if just recorded: no Buy press, "answer" worked out again,
-    unknown steps and fields dropped, saved untried."""
+    """A friend's file is checked as if just recorded: a Buy press kept but needing the player's
+    OK (never allowed from the file), "answer" worked out again, unknown steps and fields
+    dropped, saved untried."""
     import json
     import tempfile
     steps = [{"do": "press", "path": "menu/gift", "text": "", "answer": True, "evil": 1},
              {"do": "press", "path": "ModalCanvas/CommonDialog(Clone)/window/btn_ok", "text": "OK",
               "answer": False, "name": "Yes please"},
-             {"do": "press", "path": "ModalCanvas/ShopBuyWindow(Clone)/window/btn_buy", "text": "Buy"},
+             {"do": "press", "path": "ModalCanvas/ShopBuyWindow(Clone)/window/btn_buy", "text": "Buy",
+              "allow": True, "spends": False},
              {"do": "run", "cmd": "anything"}, "junk",
              {"do": "scroll", "list": "Mailbox2/window/list", "to": 0, "x": "a"}]
     f = pathlib.Path(tempfile.mkdtemp()) / "x.tacchore"
     f.write_text(json.dumps({"tacmonkey_chore": 1, "name": "Gifts", "steps": steps}), encoding="utf-8")
     cid, name, left = chores.import_file(f)
     d = chores.load(cid)
-    assert name == "Gifts" and not d["tried"] and left == ["Buy"], (name, left)
+    assert name == "Gifts" and not d["tried"] and left == ["Buy (needs your OK before it plays)"], \
+        (name, left)
     got = d["steps"]
-    assert [s["do"] for s in got] == ["press", "press", "scroll"], got
+    assert [s["do"] for s in got] == ["press", "press", "press", "scroll"], got
     assert got[0]["answer"] is False and "evil" not in got[0]
     assert got[1]["answer"] is True and got[1]["name"] == "Yes please"
-    assert got[2]["to"] == 0.0 and got[2]["x"] is None
+    assert got[2]["spends"] is True and "allow" not in got[2]
+    assert got[3]["to"] == 0.0 and got[3]["x"] is None
     for text in ("", "[]", json.dumps({"name": "x", "steps": []}),
-                 json.dumps({"tacmonkey_chore": 1, "steps": [{"do": "press", "path": "a/btn_buy", "text": "Buy"}]})):
+                 json.dumps({"tacmonkey_chore": 1, "steps": [{"do": "run", "path": "a/btn_buy"}]})):
         f.write_text(text, encoding="utf-8")
         try:
             chores.import_file(f)

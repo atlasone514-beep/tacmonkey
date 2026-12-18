@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Globalization;
 using System.Text;
 using UnityEngine;
@@ -31,6 +32,17 @@ namespace TACAutoTap;
 //              (where it started), "list" - the list it moved (a scroll), or ""}
 //   A drag always comes after the press it started with (same spot, the note before it): the
 //   recorder reads the two as one scroll, not a press.
+// 1.3.4 adds:
+//   on a press in a list row: "rowid" (the row's game id, UiChore.RowId) and "rowi" (its index)
+//   A hold:   {"kind":"hold", "x", "y", "secs"} - the press before it was held this long (0.6 s+)
+//             without moving: the recorder makes the two one hold
+//   A slide:  {"kind":"slide", "path" (the slider), "x", "y", "v" (0..1 where it was let go)} -
+//             a drag that moved a slider, in place of a drag note
+//   A stop:   {"kind":"stop", "list", "pos"} - where a dragged list came to rest (after its
+//             glide), the drag note before it for that list
+//   A key:    {"kind":"key", "key":"back"} - Escape (the game's Back)
+//   A typing: {"kind":"type", "path" (the field), "x", "y", "text"} - a text field's new text,
+//             noted when it loses focus
 internal static class Clicks
 {
     private const int Keep = 64;
@@ -40,6 +52,12 @@ internal static class Clicks
     private static int _pending;   // frames left to read the input module's view of the press
     private static Vector2 _downAt;
     private static string _dragList = "";
+    private static float _downT;
+    private static Slider _slider;
+    private static ScrollRect _gliding;
+    private static int _glideFrames;
+    private static GameObject _field;
+    private static string _fieldText = "";
 
     internal static void Poll()
     {
@@ -50,12 +68,32 @@ internal static class Clicks
             else if (_pending > 0) _pending--;
             if (Input.GetMouseButtonDown(0)) Down(Input.mousePosition);
             if (_down && Input.GetMouseButtonUp(0)) Up(Input.mousePosition);
+            Escape();
+            Glide();
+            Typing();
         }
         catch (Exception e)
         {
             _failed = true;   // (no legacy input in this build of the game): say so once, stop trying
             Plugin.L.LogWarning($"clicks: can't read the mouse ({e.GetType().Name}: {e.Message})");
         }
+    }
+
+    [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+    private static bool _escDown;
+
+    // Escape (the game's Back). The game's own legacy-input check of it was never true here
+    // (live 2026-12-18: the game went back, no note), so Windows' key state is read too - only
+    // while the game has focus, once per press.
+    private static void Escape()
+    {
+        var legacy = false;
+        try { legacy = Input.GetKeyDown(KeyCode.Escape); } catch { /* no legacy keys */ }
+        var s = Application.isFocused ? GetAsyncKeyState(0x1B) : (short)0;
+        var down = (s & 0x8000) != 0;
+        var tapped = (s & 0x0001) != 0;            // went down and up since the last look
+        if (!_escDown && (down || tapped || legacy)) Add("key", Vector2.zero, ",\"key\":\"back\"");
+        _escDown = down;
     }
 
     internal static string Since(int after)
@@ -77,7 +115,9 @@ internal static class Clicks
     {
         _down = true;
         _downAt = pos;
+        _downT = Time.realtimeSinceStartup;
         _dragList = "";
+        _slider = null;
         _pending = 2;
         if (Pressed(false)) _pending = 0;
     }
@@ -107,7 +147,8 @@ internal static class Clicks
             took = ExecuteEvents.GetEventHandler<IPointerClickHandler>(hit) ??
                    ExecuteEvents.GetEventHandler<IPointerDownHandler>(hit);
 
-        string list = "", row = "";
+        string list = "", row = "", rowId = "";
+        var rowI = -1;
         var at = took != null ? took : hit;
         var sr = at != null ? at.GetComponentInParent<ScrollRect>() : null;
         if (sr != null && sr.content != null)
@@ -115,27 +156,91 @@ internal static class Clicks
             list = TapRunner.PathOfPublic(sr.gameObject);
             var t = at.transform;
             while (t != null && t.parent != null && t.parent != sr.content.transform) t = t.parent;
-            if (t != null && t.parent == sr.content.transform) row = UiQuery.LabelOfPublic(t.gameObject);
+            if (t != null && t.parent == sr.content.transform)
+            {
+                row = UiQuery.LabelOfPublic(t.gameObject);
+                rowId = UiChore.RowId(t.gameObject);
+                rowI = t.GetSiblingIndex();
+            }
         }
         if (hit != null)
         {
             var drag = ExecuteEvents.GetEventHandler<IDragHandler>(hit);
             if (drag != null) _dragList = TapRunner.PathOfPublic(drag);
+            _slider = hit.GetComponentInParent<Slider>();
+            if (_slider != null && !_slider.interactable) _slider = null;
         }
         Add("down", _downAt,
             $",\"path\":{J(took != null ? TapRunner.PathOfPublic(took) : "")}" +
             $",\"full\":{J(took != null ? FullPath(took) : "")}" +
             $",\"text\":{J(took != null ? UiQuery.LabelOfPublic(took) : "")}" +
-            $",\"pic\":{J(took != null ? PicOf(took) : "")},\"list\":{J(list)},\"row\":{J(row)}");
+            $",\"pic\":{J(took != null ? PicOf(took) : "")},\"list\":{J(list)},\"row\":{J(row)}" +
+            $",\"rowid\":{J(rowId)},\"rowi\":{rowI}");
         return true;
     }
 
     private static void Up(Vector2 pos)
     {
         _down = false;
-        if (Vector2.Distance(pos, _downAt) < 0.02f * Screen.height) return;
+        if (Vector2.Distance(pos, _downAt) < 0.02f * Screen.height)
+        {
+            var held = Time.realtimeSinceStartup - _downT;
+            if (held >= 0.6f) Add("hold", _downAt, $",\"secs\":{F(held)}");
+            return;
+        }
+        if (_slider != null)
+        {
+            Add("slide", _downAt, $",\"path\":{J(TapRunner.PathOfPublic(_slider.gameObject))},\"v\":{F(_slider.normalizedValue)}");
+            return;
+        }
         Add("drag", pos, $",\"list\":{J(_dragList)},\"fx\":{F(_downAt.x / Screen.width)}," +
                          $"\"fy\":{F(1f - _downAt.y / Screen.height)}");
+        _gliding = null;
+        var es = EventSystem.current;
+        var look = LookAt(_downAt);
+        var sr = look != null ? look.GetComponentInParent<ScrollRect>() : null;
+        if (sr != null && es != null) { _gliding = sr; _glideFrames = 0; }
+    }
+
+    // a dragged list glides on after the finger lifts (and snaps, for paged lists): note where it
+    // comes to rest
+    private static void Glide()
+    {
+        if (_gliding == null || _down) return;
+        _glideFrames++;
+        if (_gliding.velocity.magnitude > 5f && _glideFrames < 240) return;
+        var sr = _gliding;
+        _gliding = null;
+        var pos = sr.vertical ? sr.verticalNormalizedPosition : sr.horizontalNormalizedPosition;
+        Add("stop", Vector2.zero, $",\"list\":{J(TapRunner.PathOfPublic(sr.gameObject))},\"pos\":{F(Mathf.Clamp01(pos))}");
+    }
+
+    // a text field the player typed in: its text once it loses focus
+    private static void Typing()
+    {
+        var es = EventSystem.current;
+        var sel = es != null ? es.currentSelectedGameObject : null;
+        if (sel == _field) return;
+        if (_field != null)
+        {
+            var now = FieldText(_field);
+            if (now != null && now != _fieldText)
+            {
+                var rt = _field.GetComponent<RectTransform>();
+                var c = rt != null ? RectTransformUtility.WorldToScreenPoint(null, rt.position) : Vector2.zero;
+                Add("type", c, $",\"path\":{J(TapRunner.PathOfPublic(_field))},\"text\":{J(now)}");
+            }
+        }
+        _field = sel != null && FieldText(sel) != null ? sel : null;
+        _fieldText = _field != null ? FieldText(_field) : "";
+    }
+
+    private static string FieldText(GameObject go)
+    {
+        var f = go.GetComponent<InputField>();
+        if (f != null) return f.text ?? "";
+        var t = go.GetComponent<TMPro.TMP_InputField>();
+        return t != null ? t.text ?? "" : null;
     }
 
     private static GameObject LookAt(Vector2 pos)

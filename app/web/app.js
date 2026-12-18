@@ -200,8 +200,10 @@ R.today = d => {
 
 /* 2.5.1: a task on its own (you're there: no time limit, not unattended) */
 function oneBtn(t) {
-  if (t.kind === "chore" && !(S.data.today.chores.find(c => c.id === t.chore) || {}).tried) return "";   // Try first
-  return `<span class="one"><button data-act="qone" data-k="${esc(t.id)}" aria-label="Run only ${esc(t.title)}" title="Run only this task" ${busy() ? "disabled" : ""}>▶</button></span>`;
+  // 2.6: always there - an untried chore plays as a Try (it asks before each press)
+  const untried = t.kind === "chore" && !(S.data.today.chores.find(c => c.id === t.chore) || {}).tried;
+  const tip = untried ? "Try it: asks before each press" : "Run only this task";
+  return `<span class="one"><button data-act="qone" data-k="${esc(t.id)}" aria-label="${untried ? "Try" : "Run only"} ${esc(t.title)}" title="${tip}" ${busy() ? "disabled" : ""}>▶</button></span>`;
 }
 ACT.qone = async (a, k, d, e) => { e.stopPropagation(); const t = d.tasks.find(t => t.id === k);
   if (await call("queue_run_one", k)) toast("Started: " + t.title); else toast("Something is running already"); poll(); };
@@ -238,39 +240,66 @@ function choreBtns(t) {
 function choreOv(d) {
   const wrap = (label, head, sub, body, foot, tool = "") => `<div class="ovl"><div class="pk chd" role="dialog" aria-modal="true" aria-label="${label}">` +
     `<div class="pkh"><h2>${head}</h2>${tool}<span>${sub}</span></div><div class="chbody scroll">${body}</div><div class="pkf">${foot}</div></div></div>`;
-  const list = steps => steps.length ? `<ol class="chl">${steps.map(s => `<li>${esc(cap(s))}</li>`).join("")}</ol>` : "";
+  if (d.ask && d.ask_choices) return wrap("A step didn't work", "A step didn't work", "you're here, so it asks what to do",
+    `<div class="chq sm">${esc(cap(d.ask))}</div>`,
+    `<button class="btn" data-act="chpick" data-k="stop">Stop</button><span class="sp"></span><button class="btn" data-act="chpick" data-k="skip">Skip it</button><button class="btn go" data-act="chpick" data-k="retry">Retry</button>`);
   if (d.ask) return wrap("Trying a chore", "Trying a chore", "it asks before every press, this one time",
     `<div class="lbl">Next press</div><div class="chq">${esc(cap(d.ask))}</div>`,
     `<button class="btn" data-act="chno">Stop</button><button class="btn go" data-act="chyes">Press it</button>`);
   const r = d.rec;
   if (r) {
     const left = r.skipped.length ? `<div class="chs">Left out: ${r.skipped.map(esc).join(" · ")}</div>` : "";
+    const rows = r.steps.length ? `<ol class="chl ed">${r.steps.map((st, i) => stepRow(st, i, r.steps.length, "rec")).join("")}</ol>` : "";
     if (r.live) return wrap("Recording a chore", r.into ? "Recording more" : "Recording a chore", r.into ? `play the new steps in the game: they go on the end of ${esc(r.into)}` : "play it in the game now: each press shows up here",
-      (list(r.steps) || `<div class="che">${/^going/.test(S.poll.status || "") ? "Taking the game to the home screen first: wait for it." : "No presses yet. The game is on the home screen: start the chore there."}</div>`) + left,
-      `<button class="btn stop" data-act="chstop">Stop recording</button>`);
+      (rows || `<div class="che">${/^going/.test(S.poll.status || "") ? "Taking the game to the home screen first: wait for it." : "No presses yet. The game is on the home screen: start the chore there."}</div>`) + left,
+      `<button class="btn" data-act="chundo" ${r.steps.length ? "" : "disabled"} title="Take back the last step">Undo</button><span class="sp"></span><button class="btn stop" data-act="chstop">Stop recording</button>`);
     const n = r.steps.length, got = n ? `${n} step${n === 1 ? "" : "s"} recorded` : "nothing was recorded";
     if (r.into) return wrap("Add the new steps", "Add the new steps", got + ` · they go on the end of ${esc(r.into)}`,
-      list(r.steps) + left, `<button class="btn" data-act="chdiscard">Discard</button><button class="btn go" data-act="chsave" ${n ? "" : "disabled"}>Add to ${esc(r.into)}</button>`);
+      rows + left, `<button class="btn" data-act="chdiscard">Discard</button><button class="btn go" data-act="chsave" ${n ? "" : "disabled"}>Add to ${esc(r.into)}</button>`);
     return wrap("Save the chore", "Save the chore", got,
-      list(r.steps) + left + (n ? `<label class="chn">Name<input class="inp" id="chname" maxlength="40" placeholder="e.g. Claim gifts" value="${esc(S.chname || "")}"></label>` : ""),
+      rows + left + (n ? `<label class="chn">Name<input class="inp" id="chname" maxlength="40" placeholder="e.g. Claim gifts" value="${esc(S.chname || "")}"></label>` : ""),
       `<button class="btn" data-act="chdiscard">Discard</button><button class="btn go" data-act="chsave" ${n ? "" : "disabled"}>Save to My Day</button>`);
   }
   const s = S.chst;
   if (s) {
-    const n = s.steps.length, lock = busy() ? "disabled" : "";
-    const rows = s.steps.map((st, i) => `<li><b class="n">${i + 1}.</b><span class="${st.own ? "own" : ""}">${esc(cap(st.text))}</span><span class="mv">` +
-      `<button data-act="chlab" data-i="${i}" aria-label="Rename step ${i + 1}" title="Rename" ${lock}>✎</button>` +
-      `<button data-act="chmv" data-i="${i}" data-d="-1" aria-label="Move step ${i + 1} up" ${i && !busy() ? "" : "disabled"}>↑</button>` +
-      `<button data-act="chmv" data-i="${i}" data-d="1" aria-label="Move step ${i + 1} down" ${i < n - 1 && !busy() ? "" : "disabled"}>↓</button>` +
-      `<button data-act="chrm" data-i="${i}" aria-label="Remove step ${i + 1}" ${n > 1 && !busy() ? "" : "disabled"}>×</button></span></li>`).join("");
-    return wrap(esc(s.name), esc(s.name), s.tried ? "My Day plays it · moving, removing or adding a step means trying it again" : "not tried yet: My Day skips it until you press Try",
-      `<ol class="chl ed">${rows}</ol>`,
+    const n = s.steps.length;
+    return wrap(esc(s.name), esc(s.name), s.tried ? "My Day plays it · a change to a step means trying it again" : "not tried yet: My Day skips it until you press Try",
+      `<ol class="chl ed">${s.steps.map((st, i) => stepRow(st, i, n, "saved")).join("")}</ol>`,
       `<button class="btn red" data-act="chdel" data-k="${esc(s.id)}">Delete</button><button class="btn" data-act="chexp" data-k="${esc(s.id)}">Export…</button><span class="sp"></span>` +
-      `<button class="btn" data-act="chmore" ${lock}>Record more</button>` + (s.tried ? "" : `<button class="btn go" data-act="chtry" data-k="${esc(s.id)}" ${lock}>Try</button>`) +
+      `<button class="btn" data-act="chmore" ${busy() ? "disabled" : ""}>Record more</button>` + (s.tried ? "" : `<button class="btn go" data-act="chtry" data-k="${esc(s.id)}" ${busy() ? "disabled" : ""}>Try</button>`) +
       `<button class="btn" data-act="chclose">Close</button>`,
-      `<button class="btn sm" data-act="chren" aria-label="Rename ${esc(s.name)}" title="Rename" ${lock}>✎</button>`);
+      `<button class="btn sm" data-act="chren" aria-label="Rename ${esc(s.name)}" title="Rename" ${busy() ? "disabled" : ""}>✎</button>`);
   }
   return "";
+}
+
+/* 2.6: one step of a chore - while recording (src "rec": by its note number) or saved (by its place) */
+function stepRow(st, i, n, src) {
+  const saved = src === "saved", lock = saved && busy() ? "disabled" : "";
+  const key = saved ? i : st.n, open = S.chopen && S.chopen.src === src && S.chopen.key === key;
+  const warn = st.spends && !st.allow;
+  const btns = `<button data-act="chlab" data-i="${i}" data-src="${src}" aria-label="Rename step ${i + 1}" title="Rename" ${lock}>✎</button>` +
+    `<button data-act="chopt" data-i="${i}" data-src="${src}" aria-label="Settings of step ${i + 1}" aria-expanded="${!!open}" title="How it's found, if it fails …" ${lock}>⚙</button>` +
+    (saved ? `<button data-act="chmv" data-i="${i}" data-d="-1" aria-label="Move step ${i + 1} up" ${i && !busy() ? "" : "disabled"}>↑</button>` +
+      `<button data-act="chmv" data-i="${i}" data-d="1" aria-label="Move step ${i + 1} down" ${i < n - 1 && !busy() ? "" : "disabled"}>↓</button>` : "") +
+    `<button data-act="chrm" data-i="${i}" data-src="${src}" aria-label="Remove step ${i + 1}" ${(n > 1 || !saved) && !lock ? "" : "disabled"}>×</button>`;
+  return `<li class="${open ? "open" : ""}"><div class="chr"><b class="n">${i + 1}.</b><span class="cht"><span class="${st.own ? "own" : ""}">${esc(cap(st.text))}</span>` +
+    (st.opts ? `<small class="${warn ? "warn" : ""}">${esc(st.opts)}</small>` : "") + `</span><span class="mv">${btns}</span></div>` +
+    (open ? stepOpts(st, i, src) : "") + `</li>`;
+}
+function stepOpts(st, i, src) {
+  const seg = (k, cur, opts) => `<span class="seg">${opts.map(([v, l]) => `<button data-act="chset" data-i="${i}" data-src="${src}" data-key="${k}" data-v="${esc(String(v))}" aria-pressed="${String(cur) === String(v)}">${l}</button>`).join("")}</span>`;
+  const row = (label, ctl) => `<div class="cho"><span>${label}</span>${ctl}</div>`;
+  const press = st.do === "press" || st.do === "hold";
+  let out = "";
+  if (press && st.can.find) out += row("Found by", seg("find", st.find, [["auto", "Auto"], ["text", "Its text"]].concat(st.can.id ? [["id", "Row id"]] : [], st.can.spot ? [["spot", "Its place"]] : [])));
+  if (st.can.pick) out += row("Which row", seg("pick", st.pick, [["", "This one"], ["first", "First free"], ["last", "Last free"]]));
+  out += row("Only if it shows", `<button class="tg" role="switch" aria-checked="${st.optional}" aria-label="Only if it shows" data-act="chset" data-i="${i}" data-src="${src}" data-key="optional" data-v="${st.optional ? "" : "1"}"></button>`);
+  if (st.can.repeat) out += row("Again while it's there", seg("repeat", st.repeat, [[0, "Once"], [5, "Up to 5"], [20, "Up to 20"], [50, "Up to 50"]]));
+  out += row("If it fails", seg("fail", st.fail, [["stop", "Stop"], ["skip", "Skip it"], ["retry", "Retry"]]));
+  if (st.spends) out += row("Spending", st.allow ? `<button class="btn sm" data-act="challow" data-i="${i}" data-src="${src}" data-v="">Don't allow</button>`
+    : `<button class="btn sm go" data-act="challow" data-i="${i}" data-src="${src}" data-v="1">Allow it…</button>`);
+  return `<div class="chopts">${out}</div>`;
 }
 ACT.chrec = async () => { S.chname = ""; S.chst = null; const r = await call("chore_record"); if (r && r.error) return toast(r.error); if (r) { S.data.today = r; draw(); } poll(); };
 ACT.chstop = async () => { S.data.today = await call("chore_record_stop"); draw(); poll(); };
@@ -281,20 +310,38 @@ ACT.chsave = async () => { const n = ($("#chname")?.value || "").trim();
 ACT.chdiscard = async () => { S.data.today = await call("chore_discard"); S.chname = ""; draw(); };
 ACT.chtry = async (a, k) => { S.chst = null; const r = await call("chore_try", k); if (r && r.error) return toast(r.error); if (r) S.data.today = r; poll(); };
 ACT.chyes = async () => { await call("chore_answer", true); };
+ACT.chpick = async (a, k) => { await call("chore_answer", k); };
+ACT.chundo = async () => { const r = await call("chore_rec_edit", "undo"); if (!r) return; if (r.error) return toast(r.error); S.data.today = r; draw(); };
+const recStep = i => S.data.today.rec.steps[i];
+async function recEdit(op, n, v, key) {
+  const r = await call("chore_rec_edit", op, n, v, key); if (!r) return;
+  if (r.error) return toast(r.error);
+  S.data.today = r; draw();
+}
+ACT.chopt = a => { const i = +a.dataset.i, src = a.dataset.src, key = src === "rec" ? recStep(i).n : i;
+  S.chopen = S.chopen && S.chopen.src === src && S.chopen.key === key ? null : {src, key}; draw(); };
+const optVal = (key, v) => key === "optional" ? !!v : key === "repeat" ? +v : v;
+ACT.chset = a => { const i = +a.dataset.i, key = a.dataset.key, v = optVal(key, a.dataset.v);
+  if (a.dataset.src === "rec") recEdit("set", recStep(i).n, v, key); else chEdit("set", i, v, key); };
+ACT.challow = async a => { const i = +a.dataset.i, src = a.dataset.src, st = src === "rec" ? recStep(i) : S.chst.steps[i];
+  if (a.dataset.v && !await ask({title: "Allow it to spend", text: `${cap(st.text)} could spend something. Allowed, My Day presses it on its own. It reads the popup first and never spends gems, but it can't always tell what something costs: only allow what you'd buy every day.`, ok: "Allow it", danger: true})) return;
+  if (src === "rec") recEdit("set", st.n, !!a.dataset.v, "allow"); else chEdit("set", i, !!a.dataset.v, "allow"); };
 ACT.chno = async () => { await call("chore_answer", false); };
 ACT.chsteps = async (a, k, d, e) => { e.stopPropagation(); const r = await call("chore_steps", k); if (!r) return; if (r.error) return toast(r.error); S.chst = r; draw(); };
-ACT.chclose = () => { S.chst = null; draw(); };
-async function chEdit(op, i, v) {
-  const r = await call("chore_edit", S.chst.id, op, i, v); if (!r) return;
+ACT.chclose = () => { S.chst = null; S.chopen = null; draw(); };
+async function chEdit(op, i, v, key) {
+  const r = await call("chore_edit", S.chst.id, op, i, v, key); if (!r) return;
   if (r.error) return toast(r.error);
   S.chst = r.chore; S.data.today = r.today; draw();
 }
 ACT.chren = async () => { const v = await ask({title: "Rename the chore", input: S.chst.name, ok: "Rename"}); if (v && v.trim()) chEdit("rename", null, v); };
-ACT.chlab = async a => { const i = +a.dataset.i, st = S.chst.steps[i];
-  const v = await ask({title: `Name step ${i + 1}`, text: "In your own words, e.g. Quests. Leave it empty to go back to the button's name.", input: st.own ? st.text.replace(/^(press|answer) /, "") : "", hint: st.text, ok: "Save"});
-  if (v !== null) chEdit("label", i, v); };
+ACT.chlab = async a => { const i = +a.dataset.i, rec = a.dataset.src === "rec", st = rec ? recStep(i) : S.chst.steps[i];
+  const v = await ask({title: `Name step ${i + 1}`, text: "In your own words, e.g. Quests. Leave it empty to go back to the button's name.", input: st.own ? st.text.replace(/^(press|answer|hold) /, "") : "", hint: st.text, ok: "Save"});
+  if (v === null || v === undefined) return;
+  if (rec) recEdit("label", st.n, v); else chEdit("label", i, v); };
 ACT.chmv = a => chEdit("move", +a.dataset.i, +a.dataset.d);
 ACT.chrm = async a => { const i = +a.dataset.i;
+  if (a.dataset.src === "rec") return recEdit("remove", recStep(i).n);
   if (await ask({title: "Remove a step", text: `Remove step ${i + 1}, ${cap(S.chst.steps[i].text)}? It will need a Try again.`, ok: "Remove", danger: true})) chEdit("remove", i); };
 ACT.chmore = async () => { const id = S.chst.id; S.chst = null; const r = await call("chore_record", id); if (r && r.error) return toast(r.error); if (r) { S.data.today = r; draw(); } poll(); };
 ACT.chdel = async (a, k) => { if (!await ask({title: "Delete a chore", text: `Delete ${S.chst.name}? Its recording is removed and it leaves My Day.`, ok: "Delete", danger: true})) return;

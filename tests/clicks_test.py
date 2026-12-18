@@ -21,7 +21,9 @@ REPLY = ('ok [{"n":3,"kind":"down","frame":3201,"t":12.5,"x":0.0300,"y":0.3000,'
          'CanvasBoundsPanel/menu/gift","text":"","pic":"icon_gift","list":"","row":""},'
          '{"n":4,"kind":"drag","frame":3709,"t":20.1,"x":0.41,"y":0.68,'
          '"list":"ModalCanvas/Mailbox2(Clone)/CanvasBoundsPanel/window/list","fx":0.41,'
-         '"fy":0.83},{"n":5,"kind":"other"}]')
+         '"fy":0.83},{"n":5,"kind":"other"},{"n":6,"kind":"stop","x":0,"y":0,'
+         '"list":"ModalCanvas/Mailbox2(Clone)/CanvasBoundsPanel/window/list","pos":0.4200},'
+         '{"n":7,"kind":"hold","x":0.7,"y":0.5,"secs":1.6123},{"n":8,"kind":"key","key":"back"}]')
 
 
 def t_reads_presses_and_drags():
@@ -32,7 +34,7 @@ def t_reads_presses_and_drags():
         return REPLY
     notes = gamewin.mod_clicks(2, send=send)
     assert asked == ["clicks 2"], asked
-    assert [n["kind"] for n in notes] == ["down", "drag"], notes   # unknown kinds are left out
+    assert [n["kind"] for n in notes] == ["down", "drag", "stop", "hold", "key"], notes   # not "other"
     assert notes[0]["path"].endswith("menu/gift") and notes[0]["pic"] == "icon_gift"
     assert notes[1]["list"].endswith("window/list") and notes[1]["fy"] == 0.83
 

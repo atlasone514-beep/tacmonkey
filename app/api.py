@@ -287,6 +287,7 @@ class Api(EditorMixin, DevMixin):
         self._ask = None         # a chore's first try: the press it's asking about, or None
         self._ask_got = threading.Event()
         self._ask_yes = False
+        self._ask_choices = None  # a failed step: what may be done (Retry / Skip / Stop), or None
         self._window = None      # the pywebview window, when there is one
         self._lib = None
         self._queue_defaults()
@@ -567,7 +568,7 @@ class Api(EditorMixin, DevMixin):
                 "reset": fmt_wait(box_farm.until_reset()), "leaves": leaf_settings(self._s),
                 "kinds": TASK_NAMES, "chores": chores.all_chores(), "rec": self._rec_view(),
                 "report": self.report(),
-                "ask": self._ask}
+                "ask": self._ask, "ask_choices": self._ask_choices}
 
     def queue_set(self, tid, field, value):
         for t in self.queue_tasks():
@@ -821,6 +822,11 @@ class Api(EditorMixin, DevMixin):
         st = self._q_state.setdefault(tid, {})
         st.update(st="run", start=time.time(), end=None, note="", why=None)
         work = self._task_work(t)
+        if t["kind"] == "chore":   # 2.6: you're there - an untried one asks before each press,
+            cid = t.get("chore")   # and a failed step asks what to do
+            tried = (self._chore_info(cid) or {}).get("tried")
+            work = lambda r: self._chore_work(   # noqa: E731
+                r, cid, ask=None if tried else self._ask_page(r), on_fail=self._choose_page(r))
 
         def one(r):
             r.runs = 0
@@ -874,12 +880,49 @@ class Api(EditorMixin, DevMixin):
     def _chore_info(cid):
         return next((c for c in chores.all_chores() if c["id"] == cid), None)
 
+    @staticmethod
+    def _step_view(s):
+        """A step for the page: its words, its settings, and which settings fit it."""
+        press = s.get("do") in ("press", "hold")
+        plain = press and not s.get("answer") and not s.get("spends")
+        return {"text": chores.describe(s), "opts": chores.options_text(s), "do": s.get("do"),
+                "own": bool(s.get("name")), "answer": bool(s.get("answer")),
+                "spends": bool(s.get("spends")), "allow": bool(s.get("allow")),
+                "find": s.get("find") or "auto", "pick": s.get("pick") or "",
+                "optional": bool(s.get("optional")), "repeat": int(s.get("repeat") or 0),
+                "fail": s.get("fail") or "stop", "n": s.get("_n"),
+                "can": {"find": press, "id": bool(s.get("rowid")),
+                        "spot": press and not s.get("answer") and not s.get("spends"),
+                        "pick": plain and bool(s.get("row") or s.get("list")),
+                        "repeat": plain}}
+
     def _rec_view(self):
         if not self._rec:
             return None
         into = self._chore_info(self._rec_into) if self._rec_into else None
-        return {"live": self._rec_live, "steps": [chores.describe(s) for s in self._rec.steps()],
+        return {"live": self._rec_live,
+                "steps": [self._step_view(s) for s in self._rec.steps(keep_n=True)],
                 "skipped": self._rec.skipped_text(), "into": into["name"] if into else None}
+
+    def chore_rec_edit(self, op, n=None, value=None, key=None):
+        """2.6: change what's being recorded, live: undo (the last step), remove / label /
+        set (a setting, as on the steps window) the step noted as n. Returns My Day."""
+        if not self._rec:
+            return {"error": "nothing is being recorded"}
+        try:
+            if op == "undo":
+                self._rec.undo()
+            elif op == "remove":
+                self._rec.remove(int(n))
+            elif op == "label":
+                self._rec.label(int(n), value)
+            elif op == "set" and key in chores.SETTABLE:
+                self._rec.set(int(n), key, value)
+            else:
+                return {"error": f"unknown edit {op!r}"}
+        except (TypeError, ValueError) as e:
+            return {"error": str(e)}
+        return self.today()
 
     def chore_record(self, into=None):
         """Start recording: the game goes to the home screen, then every press the player makes
@@ -926,13 +969,13 @@ class Api(EditorMixin, DevMixin):
 
     @staticmethod
     def _new_recording():
-        return chores.Recording()
+        return chores.Recording(screen=chores.read_screen)
 
     def _go_home(self, r):
         genesis_farm.GenesisFarm(**self._common(r)).navigator.go("home")
 
-    def _chore_play(self, d, r, ask):
-        chores.play(d, genesis_farm.GenesisFarm(**self._common(r)), ask=ask)
+    def _chore_play(self, d, r, ask, on_fail=None):
+        chores.play(d, genesis_farm.GenesisFarm(**self._common(r)), ask=ask, on_fail=on_fail)
 
     def chore_record_stop(self):
         if self._rec_live and self._runner.kind == "chore":
@@ -971,19 +1014,17 @@ class Api(EditorMixin, DevMixin):
         except (OSError, ValueError):
             return {"error": "that chore is gone"}
         return {"id": cid, "name": d["name"], "tried": bool(d.get("tried")),
-                "steps": [{"text": chores.describe(s), "own": bool(s.get("name")),
-                           "answer": bool(s.get("answer")), "do": s.get("do")}
-                          for s in d["steps"]]}
+                "steps": [self._step_view(s) for s in d["steps"]]}
 
-    def chore_edit(self, cid, op, i=None, value=None):
-        """Edit a saved chore (chores.edit): rename, label, remove, move. Returns the chore's
-        steps view and My Day."""
-        if op not in ("rename", "label", "remove", "move"):
+    def chore_edit(self, cid, op, i=None, value=None, key=None):
+        """Edit a saved chore (chores.edit): rename, label, remove, move, set (a step's own
+        setting: key in chores.SETTABLE). Returns the chore's steps view and My Day."""
+        if op not in ("rename", "label", "remove", "move", "set"):
             return {"error": f"unknown edit {op!r}"}
         if self._q_running or (self._runner.busy() and self._runner.kind == "chore"):
             return {"error": "wait until it has finished running"}
         try:
-            chores.edit(cid, op, i, value)
+            chores.edit(cid, op, i, value, key=key)
         except FileNotFoundError:
             return {"error": "that chore is gone"}
         except (OSError, ValueError) as e:
@@ -1057,8 +1098,8 @@ class Api(EditorMixin, DevMixin):
         gone through with a yes each time, the routine may play it on its own."""
         if not self._chore_info(cid):
             return {"error": "that chore is gone"}
-        ok = self._runner.start("chore", "Trying a chore",
-                                lambda r: self._chore_work(r, cid, ask=self._ask_page(r)))
+        ok = self._runner.start("chore", "Trying a chore", lambda r: self._chore_work(
+            r, cid, ask=self._ask_page(r), on_fail=self._choose_page(r)))
         return self.today() if ok else {"error": "something is running: stop it first"}
 
     def _ask_page(self, r):
@@ -1070,20 +1111,38 @@ class Api(EditorMixin, DevMixin):
                 while not self._ask_got.wait(0.3):
                     if r.stop.is_set():
                         return False
-                return self._ask_yes
+                return self._ask_yes is True
             finally:
                 self._ask = None
                 r.put("ask")
         return ask
 
+    def _choose_page(self, r):
+        """2.6: a step failed while you're there: Retry / Skip / Stop, asked on the page."""
+        def choose(why, step):
+            self._ask, self._ask_yes = why, "stop"
+            self._ask_choices = ["retry", "skip", "stop"]
+            self._ask_got.clear()
+            r.put("ask")
+            try:
+                while not self._ask_got.wait(0.3):
+                    if r.stop.is_set():
+                        return "stop"
+                return self._ask_yes if self._ask_yes in ("retry", "skip") else "stop"
+            finally:
+                self._ask, self._ask_choices = None, None
+                r.put("ask")
+        return choose
+
     def chore_answer(self, yes):
-        self._ask_yes = bool(yes)
+        """Yes / no to the press asked about, or retry / skip / stop for a failed step."""
+        self._ask_yes = yes if yes in ("retry", "skip", "stop") else bool(yes)
         self._ask_got.set()
         return True
 
-    def _chore_work(self, r, cid, ask=None):
+    def _chore_work(self, r, cid, ask=None, on_fail=None):
         """Play a chore from the home screen. Without ask (the routine), only a chore that has
-        been tried once."""
+        been tried once. on_fail: a failed step is asked about on the page (you're there)."""
         import flow
         try:
             d = chores.load(cid)
@@ -1094,10 +1153,22 @@ class Api(EditorMixin, DevMixin):
         r.set_status("going to the home screen")
         self._go_home(r)
         r.set_status(d["name"])
+        skipped = []
+        if on_fail:
+            ask_fail = on_fail
+
+            def on_fail(why, st):
+                got = ask_fail(why, st)
+                if got == "skip":
+                    skipped.append(why)
+                return got
         try:
-            self._chore_play(d, r, ask)
+            self._chore_play(d, r, ask, on_fail)
         except flow.FlowError as e:
             raise Failed(str(e))   # "<chore>: didn't ... because ..."
+        if skipped:
+            return (f"Done, {len(skipped)} step{'s' * (len(skipped) != 1)} skipped" +
+                    (" - try it again once it goes through" if ask is not None else "") + ".")
         if ask is not None:
             chores.mark_tried(cid)
             r.put("rec")

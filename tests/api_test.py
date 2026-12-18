@@ -690,11 +690,18 @@ class ChoreFake(api.Api):
     def _go_home(self, r):
         r.log("home")
 
-    def _chore_play(self, d, r, ask):
+    def _chore_play(self, d, r, ask, on_fail=None):
         import chores
         from mod_client import Stop
         self.played = getattr(self, "played", [])
         for st in d["steps"]:
+            if on_fail and getattr(self, "fail_once", False):   # 2.6: a step that didn't come
+                self.fail_once = False
+                got = on_fail(f"step 1 ({chores.describe(st)}) didn't come", st)
+                if got == "stop":
+                    raise Stop()
+                if got == "skip":
+                    continue
             if ask and not ask(chores.describe(st), st):
                 raise Stop()
             self.played.append(chores.describe(st))
@@ -723,7 +730,7 @@ def t_chore_record_try_and_play():
     a.chore_record_stop()
     wait_idle(a)
     v = a.today()["rec"]
-    assert v["live"] is False and v["steps"] == ["press gift", "press Claim All", "answer OK"], v
+    assert v["live"] is False and [s["text"] for s in v["steps"]] == ["press gift", "press Claim All", "answer OK"], v
     assert a.chore_save("Claim gifts")["saved"]
     d = a.today()
     assert d["rec"] is None
@@ -785,14 +792,77 @@ def t_chore_record_needs_the_new_mod():
     assert any("1.3.3" in m["text"] for m in a._runner.messages()), a._runner.messages()
 
 
+def t_chore_live_edits_settings_and_play_button():
+    """2.6: the live list while recording (undo, rename, settings), a step's settings on a
+    saved chore (allow a Buy), ▶ on an untried chore asks before each press, and a failed
+    step asks Retry / Skip / Stop."""
+    import chores
+    a = fresh(ChoreFake)
+    a.notes = []
+    a.chore_record()
+    for _ in range(100):
+        if a._runner.status.startswith("recording"):
+            break
+        time.sleep(0.02)
+    a.notes = [{"n": 1, "kind": "down", "path": "HomeBG/menu/gift", "text": ""},
+               {"n": 2, "kind": "down", "path": "Shop(Clone)/window/btn_buy", "text": "Buy"},
+               {"n": 3, "kind": "down", "path": "Town/btn_x", "text": ""}]
+    for _ in range(100):
+        if len(a._rec.steps()) == 3:
+            break
+        time.sleep(0.02)
+    v = a.today()["rec"]
+    assert [s["text"] for s in v["steps"]] == ["press gift", "press Buy", "press x"], v
+    assert v["steps"][1]["spends"] and v["steps"][1]["opts"] == "needs your OK"
+    assert a.chore_rec_edit("undo")["rec"]["steps"][-1]["text"] == "press Buy"
+    n0 = v["steps"][0]["n"]
+    assert a.chore_rec_edit("label", n0, "Gifts")["rec"]["steps"][0]["text"] == "press Gifts"
+    assert a.chore_rec_edit("set", n0, True, "optional")["rec"]["steps"][0]["optional"]
+    assert a.chore_rec_edit("set", n0, True, "allow")["error"]       # gift spends nothing
+    assert a.chore_rec_edit("jump")["error"]
+    a.chore_record_stop()
+    wait_idle(a)
+    cid = a.chore_save("Shop")["saved"]
+    r = a.chore_edit(cid, "set", 1, True, "allow")
+    assert r["chore"]["steps"][1]["allow"] and r["chore"]["steps"][1]["opts"].startswith("allowed")
+    assert a.chore_edit(cid, "set", 0, "x", "fail")["error"]
+    assert chores.load(cid)["steps"][1]["allow"] is True
+    t = next(t for t in a.queue_tasks() if t.get("chore") == cid)
+    # ▶ on an untried chore: a Try (asks first), and a failed step asks what to do
+    a.fail_once = True
+    assert a.queue_run_one(t["id"])
+    for _ in range(200):
+        if a._ask_choices:
+            break
+        time.sleep(0.02)
+    d = a.today()
+    assert d["ask_choices"] == ["retry", "skip", "stop"] and "didn't come" in d["ask"], d["ask"]
+    a.chore_answer("skip")
+    seen = []
+    for _ in range(300):
+        if a._ask and not a._ask_choices and a._ask not in seen[-1:]:
+            seen.append(a._ask)
+            a.chore_answer(True)
+        if not a._runner.busy():
+            break
+        time.sleep(0.01)
+    wait_idle(a)
+    assert seen == ["press Buy"], seen              # the first step was skipped
+    assert not chores.load(cid)["tried"], "a Try with a skipped step isn't a full try"
+    st = next(x for x in a.today()["tasks"] if x.get("chore") == cid)
+    assert "skipped" in st["note"], st
+    chores.delete(cid)
+
+
 def t_chore_edit_and_record_more():
     import chores
     a = fresh(ChoreFake)
     cid = chores.save("Quests", [{"do": "press", "path": "HomeBG/quest/event", "text": ""},
                                  {"do": "press", "path": "Town/back", "text": "Back"}], tried=True)
     r = a.chore_edit(cid, "label", 0, "Quests")
-    assert r["chore"]["steps"][0] == {"text": "press Quests", "own": True, "answer": False,
-                                      "do": "press"}, r["chore"]
+    st = r["chore"]["steps"][0]
+    assert (st["text"], st["own"], st["answer"], st["do"]) == ("press Quests", True, False,
+                                                               "press"), r["chore"]
     assert a.chore_edit(cid, "append", None, [{"do": "press"}])["error"]   # not from the page
     assert a.chore_edit(cid, "move", 1, 1)["error"]                       # already last
     assert a.chore_edit("deadbeef", "rename", None, "x")["error"]
@@ -931,7 +1001,7 @@ def t_chore_export_and_import():
     r = a.chore_export(cid)
     assert r["ok"] and r["file"] == "Claim gifts.tacchore" and out.exists(), r
     data = json.loads(out.read_text(encoding="utf-8"))
-    assert data["tacmonkey_chore"] == 1 and "tried" not in data
+    assert data["tacmonkey_chore"] == 2 and "tried" not in data
     a._cz_dialog = lambda kind, **kw: [str(out)]
     v = a.chore_import()
     assert v["imported"]["name"] == "Claim gifts (2)", v["imported"]
