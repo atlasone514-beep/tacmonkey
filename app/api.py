@@ -44,7 +44,7 @@ QUEUE = True
 LOG_DIR = app_config.APP_DIR / "logs"
 KEEP_EVENTS = 600
 TASK_NAMES = {"daily": "Daily stages", "box": "Box events", "ex": "Ex Genesis",
-              "vcr": "VCR memento", "shops": "Shop scan", "wishlist": "Shops wish list",
+              "shops": "Shop scan", "wishlist": "Shops wish list",   # 2.5.3: VCR is gone
               "script": "Script", "chore": "Chore"}
 DAY_NAME = "My day"
 END_ACTIONS = {"idle": "Stay where it is", "home": "Go to the home screen"}
@@ -490,6 +490,11 @@ class Api(EditorMixin, DevMixin):
                 if not any(isinstance(t, dict) and t.get("kind") == "daily" for t in q["tasks"]):
                     q["tasks"].insert(0, {"id": "daily", "kind": "daily", "on": False})
                 q["v"] = 3
+            if q.get("v", 1) < 4:
+                # 2.5.3: the VCR farm is gone from this window, and from My Day with it
+                q["tasks"] = [t for t in q["tasks"]
+                              if not (isinstance(t, dict) and t.get("kind") == "vcr")]
+                q["v"] = 4
                 self._s.save()
             return
         tasks = [{"id": "daily", "kind": "daily", "on": bool(self._daily.rows())},
@@ -497,9 +502,8 @@ class Api(EditorMixin, DevMixin):
                                                          or self._box.picks("hard"))},
                  {"id": "ex", "kind": "ex", "on": False},
                  {"id": "shops", "kind": "shops", "on": False},
-                 {"id": "wishlist", "kind": "wishlist", "on": False},
-                 {"id": "vcr", "kind": "vcr", "on": False}]
-        self._s["queue"] = {"v": 3, "name": DAY_NAME, "end": "home", "tasks": tasks}
+                 {"id": "wishlist", "kind": "wishlist", "on": False}]
+        self._s["queue"] = {"v": 4, "name": DAY_NAME, "end": "home", "tasks": tasks}
         self._s.save()
 
     def queue_tasks(self):
@@ -527,8 +531,6 @@ class Api(EditorMixin, DevMixin):
         if k == "ex":
             n = len(self._s.get("ex_units") or [])
             return f"{n} chapters ticked" if n else "nothing ticked"
-        if k == "vcr":
-            return "leaves on" if self._s.flag("vcr_leaves", True) else "no leaves"
         if k == "shops":
             return "reads only · never buys"
         if k == "chore":
@@ -858,8 +860,6 @@ class Api(EditorMixin, DevMixin):
             return self._box_work
         if k == "ex":
             return self._ex_work
-        if k == "vcr":
-            return self._vcr_work
         if k == "shops":
             return self._shops_work
         if k == "wishlist":
@@ -1189,14 +1189,6 @@ class Api(EditorMixin, DevMixin):
         if not picks:
             return "Nothing ticked for Ex Genesis."
         return genesis_farm.GenesisFarm(mode="extra", **self._common(r)).run(picks, None, False)
-
-    def _vcr_work(self, r):
-        import vcr_farm
-        return vcr_farm.VcrFarm(use_leaves=self._s.flag("vcr_leaves", True),
-                                party=self._s.get("vcr_party") or KEEP,
-                                on_parties=self._got_parties,
-                                parties=list(self._s.get("parties") or []),
-                                **self._common(r)).run()
 
     def _daily_farm(self, r, rows, **kw):
         import daily_farm
@@ -1876,7 +1868,6 @@ class Api(EditorMixin, DevMixin):
                 "finish_home": s.flag("finish_home"), "skip_merc": s.flag("skip_merc"),
                 "act_switch": s.flag("act_switch", True),
                 "archive_unlock": s.flag("archive_unlock", True),
-                "vcr_leaves": s.flag("vcr_leaves", True), "vcr_party": s.get("vcr_party") or KEEP,
                 "parties": [KEEP] + [p for p in s.get("parties") or [] if isinstance(p, str)],
                 "box_solo": s.flag("box_solo"), "genesis_solo": s.flag("genesis_solo"),
                 "box_play": s.flag("box_play"), "shop_buy": s.flag("shop_buy"),
@@ -1889,7 +1880,7 @@ class Api(EditorMixin, DevMixin):
                 "messages": self._runner.messages()}
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window", "engine",
-                "skip_merc", "act_switch", "archive_unlock", "vcr_leaves", "vcr_party",
+                "skip_merc", "act_switch", "archive_unlock",
                 "box_solo", "genesis_solo", "box_play", "box_main_only", "shop_buy", "leaf_per", "leaf_most", "leaf_floor",
                 "leaf_item",
                 "key_pause", "key_stop"}

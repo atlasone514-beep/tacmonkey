@@ -55,7 +55,9 @@ def custom_spec(found):
     """A stage the user added (from the "+ Add stages" picker): its key is the banner's id + the
     stage's title (+ which one, when the banner repeats a title - daily_model.stage_key)."""
     nth = found.get("nth") or 1
-    name = found["title"] + (f" - {found['sub']}" if found.get("sub") else "")
+    sub = found.get("sub") and daily_model.short_title(found["title"], found.get("banner") or
+                                                       found["title"], found["sub"])
+    name = found["title"] + (f" - {sub}" if sub else "")   # "Featuring Soul Shards - Bell Cranel"
     return {"key": daily_model.stage_key(found["id"], found["title"], nth), "id": found["id"],
             "list": found.get("list"), "title": found["title"], "name": name,
             "jp": "", "ap": found.get("ap"), "per_day": found.get("per_day"), "custom": True,
@@ -104,6 +106,10 @@ def parse_row(text):
               and not p.startswith("[")]
     if titles:
         out["title"] = titles[0]
+    if len(titles) >= 2 and titles[1] != titles[0]:
+        # 2.5.3: "Featuring Soul Shards | Featuring Bell Cranel Soul Shards": the banner's
+        # name, then the stage's own - the same as row_info's rows without "Available"
+        out["sub"] = titles[1]
     if "Available" not in parts:
         if lim:
             out["limit"] = int(lim.group(1))
@@ -296,13 +302,10 @@ class DailyFarm(VcrFarm):
         Where each was seen is kept in self.banner_at (the scroll value), to open it in one go."""
         seen = {}
         self.banner_at = {}
-        for step in range(11):
-            v = 1 - step / 10
-            self.scanner.scroll_list(event_scan.EVENT_LIST, v)
-            for cid, e in sorted(self.scanner.visible_events().items(), key=lambda kv: kv[1]["y"]):
+        for v, here in self.scanner.walk_events():   # 2.5.3: no gaps between the stops
+            for cid, e in sorted(here.items(), key=lambda kv: kv[1]["y"]):
                 seen.setdefault(cid, event_scan.clean(e.get("text") or ""))
                 self.banner_at.setdefault(cid, v)
-        self.scanner.scroll_list(event_scan.EVENT_LIST, 1)
         return seen
 
     # ----- 2.1: one banner as steps on the engine -----

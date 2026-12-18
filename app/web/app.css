@@ -465,3 +465,15 @@ button.chip.all.on{background:#174d31;color:#bff5d6}
 .dlr .grow{flex:1;min-height:0}
 .dlr .pkhint{padding:24px 16px}
 .dlo{display:flex;gap:18px;flex-wrap:wrap;padding:10px 16px;border-top:1px solid var(--line);flex:none}
+
+/* 2.5.3: Settings is a gear at the top left; its tabs sit at the top of its middle column */
+.gear{flex:none;display:grid;place-items:center;width:32px;height:32px;margin-left:-4px;background:none;border:1.5px solid transparent;border-radius:4px;color:var(--mut);cursor:pointer}
+.gear svg{width:20px;height:20px;fill:currentColor}
+.gear:hover{color:var(--fg);background:var(--p2)}
+.gear:active{transform:scale(.94)}
+.gear[aria-current="page"]{color:var(--fg);border-color:var(--acc)}
+.col>.seg.tabs{flex:none}
+.grp .lnk{font-size:12px}
+/* 2.5.3: Start and Pause / Continue share one spot (one shows at a time): the same width keeps
+   Stop from jumping when a farm starts */
+.top>#go,.top>#pause{min-width:132px}

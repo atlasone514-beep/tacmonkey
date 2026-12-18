@@ -132,15 +132,34 @@ class EventScanner(ModClient):
                 out.setdefault(m.group(1), e)
         return out
 
+    def walk_events(self, step=0.1, least=0.0125):
+        """Scroll the event list from top to bottom: (scroll value, visible_events()) at each
+        stop. 2.5.3: a stop that shows none of the banners of the one before went too far - on a
+        long list (Event Quest, ~30 banners) a tenth of it is more than the screen shows, and a
+        banner between two stops was never seen (two of the Featuring Soul Shards banners) - so
+        it is made again half as far. Leaves the list at the top."""
+        v, last = 1.0, None
+        while True:
+            self.scroll_list(EVENT_LIST, v)
+            here = self.visible_events()
+            if last and here and not set(here) & set(last[1]) and step > least:
+                step /= 2   # too far: the same stop again, half as far from the one before
+                v = min(1.0, last[0] - step)
+                continue
+            yield v, here
+            if v <= 0:
+                break
+            last = (v, here) if here else last
+            v = max(0.0, v - step)
+        self.scroll_list(EVENT_LIST, 1)
+
     def list_events(self):
         """Every event id in the list, top to bottom (the list is scrolled through)."""
         seen = []
-        for step in range(11):
-            self.scroll_list(EVENT_LIST, 1 - step / 10)
-            for name, e in sorted(self.visible_events().items(), key=lambda kv: kv[1]["y"]):
+        for _v, here in self.walk_events():
+            for name, e in sorted(here.items(), key=lambda kv: kv[1]["y"]):
                 if name not in seen:
                     seen.append(name)
-        self.scroll_list(EVENT_LIST, 1)
         return seen
 
     def settled_event(self, name, hold=0.5, timeout=4.0):
