@@ -243,6 +243,84 @@ def t_scan_resumes_only_after_a_cut_off():
     assert f.scan_banners() == "Read." and f.read == ["b1", "b3"], f.read   # another screen
 
 
+def t_soul_shard_stages_are_named_by_unit():
+    """2.5.3: the "Featuring Soul Shards" banners - every stage has that title, the row's second
+    name says whose shards (seen 2026-12-18)."""
+    row = "0 | / | 3 | Available | 7 | Featuring Soul Shards | Featuring Bell Cranel Soul Shards | 32"
+    info = daily_farm.row_info(row)
+    assert info["title"] == "Featuring Soul Shards", info
+    assert info["sub"] == "Featuring Bell Cranel Soul Shards", info
+    assert info["ap"] == 32, info
+    assert daily_model.short_title(info["title"], "Featuring Soul Shards", info["sub"]) == \
+        "Bell Cranel"
+    # other stages keep their own names whole
+    assert daily_model.short_title("Crystal Quest", "Crystal Quest",
+                                   "Raging Fire Crystal Acquisition") == \
+        "Raging Fire Crystal Acquisition"
+    assert daily_model.short_title("Enlightenment Skill Learning Quest",
+                                   "Enlightenment Skill Learning Quest", "Gear Type: Bow") == \
+        "Gear Type: Bow"
+    assert "sub" not in daily_farm.row_info("3 | / | Available | 0 | 1 | [1/Day] | Name | 10")
+
+    def shards(bid, units):
+        return daily_model.make_banner(bid, "event", [
+            {"title": "Featuring Soul Shards", "ap": 32, "per_day": 7,
+             "sub": f"Featuring {u} Soul Shards"} for u in units])
+    store = daily_model.empty()
+    for b in (shards("k10", ["Bell Cranel", "Ais Wallenstein", "Hestia"]), shards("k9", ["Lili"]),
+              daily_model.make_banner("old", "event", [{"title": "Featuring Soul Shards"}]),
+              daily_model.make_banner("crys", "daily", [{"title": "Crystal Quest"}])):
+        daily_model.put_banner(store, b)
+    names = {r["id"]: r["name"] for sec in daily_model.picker_view(store, set())["sections"]
+             for r in sec["banners"]}
+    assert names == {"k10": "Featuring Soul Shards: Bell Cranel +2",
+                     "k9": "Featuring Soul Shards: Lili",
+                     "old": "Featuring Soul Shards (3)", "crys": "Crystal Quest"}, names
+    one = daily_model.banner_view(store, "k10", set())
+    assert one["name"] == "Featuring Soul Shards: Bell Cranel +2"
+    assert [s["short"] for s in one["stages"]] == ["Bell Cranel", "Ais Wallenstein", "Hestia"]
+    spec = daily_farm.custom_spec(daily_model.stage_spec(daily_model.find(store, "k10"),
+                                                         one["stages"][1]))
+    assert spec["name"] == "Featuring Soul Shards - Ais Wallenstein", spec
+    assert spec["key"] == "k10|Featuring Soul Shards|2", spec   # the key didn't change
+
+
+class LongList(event_scan.EventScanner):
+    """A list of n banners 0.245 of the screen apart, as Event Quest's (2026-12-18: ~30); only
+    those between y 0.2 and 0.92 count as on screen. No mod."""
+
+    def __init__(self, n):
+        self.n, self.v, self.stops = n, 1.0, []
+
+    def scroll_list(self, which, v):
+        self.v = v
+        self.stops.append(v)
+
+    def visible_events(self):
+        off = (1 - self.v) * max(0.0, self.n * 0.245 - 0.75)
+        out = {}
+        for i in range(self.n):
+            y = 0.25 + i * 0.245 - off
+            if 0.2 < y < 0.92:
+                out[f"b{i:02d}"] = {"y": y, "text": f"banner {i}"}
+        return out
+
+
+def t_long_list_has_no_gaps():
+    """2.5.3: two Featuring Soul Shards banners were never read - eleven stops a tenth of the
+    list apart left gaps on a long list."""
+    for n in (3, 12, 24, 30, 45, 80):   # the old eleven stops missed 12 of 45, 48 of 80
+        sc = LongList(n)
+        got = sc.list_events()
+        assert got == [f"b{i:02d}" for i in range(n)], (n, got)
+        assert sc.stops[-1] == 1 and len(sc.stops) <= 50, (n, len(sc.stops))   # ~0.6 s each
+    f = daily_farm.DailyFarm.__new__(daily_farm.DailyFarm)
+    f.scanner = LongList(30)
+    texts = f.banner_texts()
+    assert list(texts) == [f"b{i:02d}" for i in range(30)] and texts["b07"] == "banner 7"
+    assert all(0 <= f.banner_at[c] <= 1 for c in texts)
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

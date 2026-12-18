@@ -24,10 +24,13 @@ async function call(name, ...args) {
   } catch (e) { toast("Something went wrong: " + e.message); console.error(name, e); return null; }
 }
 
-const PAGES = [["today", "My Day"], ["scripts", "Scripts"], ["box", "Box events"], ["ex", "Ex Genesis"],
-  ["shops", "Shops"], ["vcr", "VCR"], ["leaves", "Leaves"], ["buttons", "Buttons"], ["dev", "Dev"], ["settings", "Settings"]];
+// 2.5.3: Settings is the gear at the top left (Leaves and Buttons are its tabs), Ex Genesis is on
+// the Box events page, and VCR is gone
+const PAGES = [["today", "My Day"], ["scripts", "Scripts"], ["box", "Box events"], ["shops", "Shops"], ["dev", "Dev"]];
+const SET_TABS = [["general", "General"], ["leaves", "Leaves"], ["buttons", "Buttons"]];
+const OLD_PAGES = {ex: "box", leaves: "settings", buttons: "settings", vcr: null};   // saved by 2.5.2 and before
 const S = {page: "scripts", seq: 0, poll: {state: "idle"}, data: {}, pics: null, search: "", shopSearch: "", shopShow: "all",
-  info: {}, fresh: new Set(), stale: false, busyLoad: false, boxOpen: new Set(), go: null};
+  info: {}, setTab: "general", fresh: new Set(), stale: false, busyLoad: false, boxOpen: new Set(), go: null};
 
 /* ---------- small pieces ---------- */
 const dayName = () => { const n = (S.data.today && S.data.today.name) || S.info.day || "My day"; return n === "My day" ? "My Day" : n; };
@@ -56,7 +59,7 @@ const busy = () => S.poll.state !== "idle";
 function haul() {
   const st = S.poll.status || "", m = /(Elemental s|S)hards this run: (.*)$/.exec(st);
   if (m) S.haul = {job: S.poll.job, head: st.slice(0, m.index).replace(/[\s·-]+$/, ""), list: m[2] === "none" ? [] : m[2].split(", ")};
-  const h = S.haul, mine = busy() && (S.poll.kind === S.page || (S.page === "box" && S.poll.kind === "box"));
+  const h = S.haul, mine = busy() && (S.poll.kind === S.page || (S.page === "box" && ["box", "ex"].includes(S.poll.kind)));
   if (!h || !mine || h.job !== S.poll.job) return '<div id="haul" hidden></div>';
   const chips = h.list.map(x => { const k = /^(.*) x(\d+)$/.exec(x); return `<span class="sh">${esc(k ? k[1] : x)}${k ? `<b>×${k[2]}</b>` : ""}</span>`; }).join("");
   return `<section class="haul" id="haul"><div class="th">Shards this run<span>${esc(h.head)}</span></div><div class="shs">${chips || '<span class="empty">None yet</span>'}</div></section>`;
@@ -68,9 +71,9 @@ const goBtn = (act, label, extra = "") => { const k = /data-k="([^"]*)"/.exec(ex
   S.go = {act, label, k: k ? k[1] : "", off: /\bdisabled\b/.test(extra)}; return ""; };
 
 /* ---------- loading ---------- */
-const LOAD = {today: async () => { const v = await call("today"); if (v && S.dly) S.data.daily = await LOAD.daily(); return v; }, scripts: k => call("scripts", k || null), box: () => call("box_view"), ex: () => call("ex_view"),
-  daily: async () => { const v = await call("daily_view"); if (v && S.picker) v.picker = await call("daily_picker", S.picker.bid); return v; }, shops: k => call("shops_view", k || null, S.shopShow), vcr: () => call("settings_view"),
-  leaves: () => call("settings_view"), buttons: () => call("buttons_view"), settings: () => call("settings_view")};   // + customize, dev: editor.js
+const LOAD = {today: async () => { const v = await call("today"); if (v && S.dly) S.data.daily = await LOAD.daily(); return v; }, scripts: k => call("scripts", k || null), box: async () => { const v = await call("box_view"); if (v) v.ex = await call("ex_view"); return v; },
+  daily: async () => { const v = await call("daily_view"); if (v && S.picker) v.picker = await call("daily_picker", S.picker.bid); return v; }, shops: k => call("shops_view", k || null, S.shopShow),
+  settings: async () => { const v = await call("settings_view"); if (v && S.setTab === "buttons") v.btn = await call("buttons_view"); return v; }};   // + customize, dev: editor.js
 
 async function load(page = S.page, arg) {
   S.busyLoad = true;
@@ -88,6 +91,7 @@ async function go(page) {
 function draw() {
   $("#nav").innerHTML = PAGES.filter(([k]) => (k !== "dev" || S.info.dev) && (k !== "today" || S.info.queue))
     .map(([k, n]) => `<button data-page="${k}" ${k === S.page || (k === "scripts" && S.page === "customize") ? 'aria-current="page"' : ""}>${k === "today" ? esc(dayName()) : n}</button>`).join("");
+  S.page === "settings" ? $("#gear").setAttribute("aria-current", "page") : $("#gear").removeAttribute("aria-current");
   const d = S.data[S.page];
   const keep = [...document.querySelectorAll("#page .scroll, #page .units")].map(e => e.scrollTop);
   const focus = document.activeElement && document.activeElement.id;
@@ -100,13 +104,17 @@ function draw() {
 function paintTop() {
   const p = S.poll, st = p.state;
   const pb = $("#pause"), sb = $("#stop");
-  pb.disabled = sb.disabled = st === "idle";
+  // 2.5.3: Start and Pause are one button - the page's start while nothing runs, Pause /
+  // Continue while something does (whichever page it was started from); Stop stays apart
+  pb.hidden = st === "idle";
+  pb.disabled = st === "stopping";
+  sb.disabled = st === "idle";
   const [kp, ks] = hotkeys();
   pb.innerHTML = st === "paused" ? `Continue <kbd>${kp}</kbd>` : `Pause <kbd>${kp}</kbd>`;
   sb.innerHTML = `Stop <kbd>${ks}</kbd>`;
   pb.classList.toggle("on", st === "paused");
   const gb = $("#go"), g = S.go;
-  gb.hidden = !g;
+  gb.hidden = !g || st !== "idle";
   if (g) { gb.textContent = g.label.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"');
     gb.dataset.act = g.act; gb.dataset.k = g.k; gb.title = gb.textContent; gb.disabled = busy() || g.off; }
   const u = p.update, ub = $("#upd");
@@ -361,7 +369,9 @@ R.box = d => {
       `<b>${esc(r.unit)}</b><small class="${r.left === 0 ? "done" : ""}">${r.left === 0 ? "done for today" : r.left + " of " + r.of + " left"}${r.sub ? " · " + esc(r.sub) : ""}</small>` +
       `<span class="ck"></span>` + (r.on && r.mode !== "boxex" ? unitMore(d, r) : "") + `</div>`).join("") + (hidden.length || open ? fold : "");
   }
-  const mine = S.poll.kind === "box";
+  const ex = exPart(d.ex, q);
+  tower += ex.tower; tiles += ex.tiles;
+  const mine = S.poll.kind === "box" || S.poll.kind === "ex";
   return `<main><section class="tower"><div class="th">Clear order<span>${esc(d.order_text)}</span></div><div class="scroll">${tower}</div>` +
     `<div class="flag"><span>${d.events} events live</span><button class="btn sm" data-act="boxrefresh">Check for new events</button></div></section>` +
     `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge live">LIVE</span>'}${d.events} box events now</div><h1>Box events</h1>` +
@@ -372,25 +382,27 @@ R.box = d => {
     `</div><div style="display:flex;gap:22px;align-items:center;flex:none;padding:0 2px">${d.multi ? tg("set", d.main_only, "Main event only", 'data-k="box_main_only" title="A unit that is a main unit of an event is farmed only there, not in the other events it drops in"') : ""}` +
     `${tg("solo", d.solo, "Solo stages only: all events", `data-k="*" ${busy() ? "disabled" : ""}`)}${d.play ? `<span class="sp"></span><span class="pty">Party on auto ${partySel(d, d.party)}</span>` : ""}</div>` +
     `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
-    `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box event and Genesis stage is played on auto, as many times as attempts are left today. A lost battle stops the farm. EX stages are always skip-ticketed."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set on the Leaves page</span><span class="sp"></span>` +
+    `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box event and Genesis stage is played on auto, as many times as attempts are left today. A lost battle stops the farm. EX stages are always skip-ticketed."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set in Settings</span><span class="sp"></span>` +
     `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>${msgs(d.messages)}</main>` + (S.bsh ? shardsPop() : "");
 };
 
-/* Ex Genesis: one pick per chapter, its Extra stages skip-ticketed */
-R.ex = d => {
-  let n = 0;
-  const tower = d.rows.map(r => row({act: "extick", k: r.key, pos: r.on ? ++n : "–", t: esc(r.title),
-    d: r.units.length ? esc(r.units.join(", ")) : "no units listed", tm: r.stages, sm: "stages",
-    c: r.on ? "yel" : "off", cls: r.on ? "" : "skip"})).join("");
-  const mine = S.poll.kind === "ex";
-  const lv = d.leaves || {};
-  goBtn("run", "Start Ex farm", `data-k="ex" ${d.ticked ? "" : "disabled"}`);
-  return `<main><section class="tower"><div class="th">Chapters, newest first<span>click to tick</span></div><div class="scroll">${tower || '<div class="empty">genesis_extra.json not found</div>'}</div>` +
-    `<div class="tbtn"><button class="btn" data-act="extick" data-k="*" ${busy() ? "disabled" : ""}>Tick all</button></div></section>` +
-    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge">EX GENESIS</span>'}Extra stages · 1 skip ticket each a day</div><h1>Ex Genesis</h1>` +
-    `<div class="clock"><b>${d.stages}</b><span>${d.ticked ? `stages in ${d.ticked} ticked chapter${d.ticked === 1 ? "" : "s"}<br>${d.stages} skip tickets a day` : "no chapter ticked yet<br>tick the chapters on the left"}</span></div></div>` +
-    haul() + `<div class="ctl"><span>Leaves: ×${lv.per || 7} a refill${lv.most ? ", at most " + lv.most + " a session" : ""} (the Leaves page)</span><span class="sp"></span></div><div class="grow"></div></section>${msgs(d.messages)}</main>`;
-};
+/* Ex Genesis (2.5.3: on the Box events page, it was a page of its own): one pick per chapter,
+   its Extra stages skip-ticketed, run by a farm of its own (Start Ex farm, or its task in My Day) */
+function exPart(x, q) {
+  if (!x || !x.rows.length) return {tower: "", tiles: ""};
+  const on = x.rows.filter(r => r.on), off = busy() ? "disabled" : "";
+  const tower = `<div class="grp"><span>Ex Genesis</span><span>a farm of its own</span></div>` +
+    row({pos: on.length ? "EX" : "–", t: "Ex Genesis", d: on.length ? on.slice(0, 3).map(r => esc(r.title)).join(", ") + (on.length > 3 ? " …" : "") : "no chapter ticked",
+      tm: on.length ? x.stages : "–", sm: "skip tickets a day", c: on.length ? "yel" : "off", cls: on.length ? "" : "skip"});
+  const rows = x.rows.filter(r => !q || r.title.toLowerCase().includes(q) || r.units.some(u => u.toLowerCase().includes(q)));
+  if (!rows.length) return {tower, tiles: ""};
+  const tiles = `<div class="grp"><span>Ex Genesis · Extra stages, 1 skip ticket each a day</span><span class="gr">` +
+    `<button class="lnk" data-act="extick" data-k="*" ${off}>Tick all</button>` +
+    `<button class="btn sm" data-act="run" data-k="ex" ${on.length && !busy() ? "" : "disabled"} title="Skip-tickets the Extra stages of the ticked chapters">Start Ex farm</button></span></div>` +
+    rows.map(r => `<div class="u ${r.on ? "" : "off"}" role="checkbox" tabindex="0" aria-checked="${r.on}" aria-label="${esc(r.title)}" data-act="extick" data-k="${esc(r.key)}" title="${esc(r.title)}${r.units.length ? "\n" + esc(r.units.join(", ")) : ""}">` +
+      `<span class="noimg">EX</span><b>${esc(r.title)}</b><small>${r.stages} stage${r.stages === 1 ? "" : "s"}${r.units.length ? " · " + esc(r.units.join(", ")) : ""}</small><span class="ck"></span></div>`).join("");
+  return {tower, tiles};
+}
 
 /* Daily (2.5.1): a window from its task in My Day (it was a page of its own) */
 function dailyOv(d, t) {
@@ -492,24 +504,12 @@ async function shopBuy(d) {
   return poll();
 }
 /* VCR */
-R.vcr = d => {
-  const how = [["Go", "starts the quest"], ["Battle on auto", "plays itself"], ["Quest Missions", "results"], ["Try Again!", "same quest"], ["Go again", "next run"]];
-  const mine = S.poll.kind === "vcr";
-  return `<main><section class="tower"><div class="th">How a run goes<span>repeats</span></div>${how.map((s, k) => row({pos: k + 1, t: s[0], d: s[1], c: k ? "off" : "grn"})).join("")}` +
-    `<div class="flag"><span>Stops when every equipped memento is at 100%</span></div></section>` +
-    `<section class="col"><div class="hero"><div class="lbl">${mine ? badge() : '<span class="badge">VCR</span>'}memento farm</div><h1>VCR memento</h1>` +
-    `<div class="clock"><b>${mine ? clock(S.poll.elapsed) : "0.1%"}</b><span>${mine ? esc(S.poll.status || "running") + "<br>stops by itself at 100%" : "a memento grows each finished run<br>start it on the quest's team screen (Go)"}</span></div></div>` +
-    `<div class="ctl">${tg("set", d.vcr_leaves, "Use leaves when AP runs out", 'data-k="vcr_leaves"')}<span class="sp"></span>Party <select class="inp" data-in="vcrparty">${d.parties.map(p => `<option ${p === d.vcr_party ? "selected" : ""}>${esc(p)}</option>`).join("")}</select></div>` +
-    `<div class="grow"></div><div class="ctl"><span>Alchemy Drops a refill and the limits come from the Leaves page</span><span class="sp"></span>` +
-    `${qBtn('<button class="btn" data-act="qadd" data-k="vcr">Add to queue</button>')}${goBtn("run", "Start VCR farm", 'data-k="vcr"')}</div></section>${msgs(d.messages)}</main>`;
-};
-
 /* Leaves */
-R.leaves = d => `<main><section class="tower"><div class="th">Who uses leaves<span>refills</span></div>` +
-  [["Box events", "always, with the limits here"], ["Genesis / Ex", "always, with the limits here"], ["VCR memento", d.vcr_leaves ? "Use leaves: on" : "Use leaves: off"], ["Daily stages", "its own switch"], ["AP refill button", "in scripts"]]
-    .map((s, k) => row({pos: k + 1, t: s[0], d: s[1], c: k === 4 ? "pur" : "grn"})).join("") +
+const R_leaves = d => `<main><section class="tower"><div class="th">Who uses leaves<span>refills</span></div>` +
+  [["Box events", "always, with the limits here"], ["Genesis / Ex", "always, with the limits here"], ["Daily stages", "its own switch"], ["AP refill button", "in scripts"]]
+    .map((s, k) => row({pos: k + 1, t: s[0], d: s[1], c: k === 3 ? "pur" : "grn"})).join("") +
   `<div class="flag"><span>Blank: no limit</span></div></section>` +
-  `<section class="col"><div class="hero"><div class="lbl"><span class="badge">ALCHEMY DROPS</span>for AP refills</div><h1>Leaves</h1>` +
+  `<section class="col">${setTabs()}<div class="hero"><div class="lbl"><span class="badge">ALCHEMY DROPS</span>for AP refills</div><h1>Leaves</h1>` +
   `<div class="clock"><b>×${d.leaf_per}</b><span>Alchemy Drops a refill<br>${d.leaf_most ? "at most " + d.leaf_most + " a session" : "no session limit"}</span></div></div>` +
   `<div class="form"><div class="fr"><div><b>A refill</b><small>Alchemy Drops used for one AP refill</small></div>${stepper("leaf_per", d.leaf_per)}</div>` +
   `<div class="fr"><div><b>At most a session</b><small>blank: no limit</small></div>${stepper("leaf_most", d.leaf_most)}</div>` +
@@ -519,10 +519,10 @@ R.leaves = d => `<main><section class="tower"><div class="th">Who uses leaves<sp
   `<div class="grow"></div></section>${msgs(d.messages)}</main>`;
 
 /* Buttons */
-R.buttons = d => `<main><section class="tower"><div class="th">Popups<span>automatic with the mod</span></div>` +
+const R_buttons = d => `<main><section class="tower"><div class="th">Popups<span>automatic with the mod</span></div>` +
   d.popups.map((p, k) => row({pos: k + 1, t: esc(p[0]), d: "pressed: " + esc(p[1]), c: "grn"})).join("") +
   `<div class="grp"><span>Pressed in every script</span></div><div class="sample">${d.every.length ? d.every.map(esc).join(", ") : 'None. In Customize, open a button and tick "Press in every script".'}</div></section>` +
-  `<section class="col"><div class="hero"><div class="lbl"><span class="badge">BUTTON PICTURES</span>what the scripts look for</div><div class="acts"><button class="btn" data-act="folder">Open folder</button></div><h1>Buttons</h1>` +
+  `<section class="col">${setTabs()}<div class="hero"><div class="lbl"><span class="badge">BUTTON PICTURES</span>what the scripts look for</div><div class="acts"><button class="btn" data-act="folder">Open folder</button></div><h1>Buttons</h1>` +
   `<div class="clock"><b>${d.count}</b><span>button pictures<br>in ${d.scripts} scripts</span></div></div>` +
   `<div class="pics">${d.pics.map(p => `<div class="bt"><i></i><div class="pic"><img src="${p.pic}" alt=""></div><div class="c"><b><em>${esc(p.name)}</em></b><small>${esc(p.from)}</small></div></div>`).join("")}</div>` +
   `<div class="key"><span>The first ${d.pics.length} of ${d.count}</span><span>A picture counts as found at ${d.threshold.toFixed(2)} or above (Settings)</span></div>` +
@@ -530,9 +530,9 @@ R.buttons = d => `<main><section class="tower"><div class="th">Popups<span>autom
   `<section class="rc"><h2>Where they live</h2><div class="scroll">${Object.entries(d.homes).map(([h, n]) => `<div class="msg"><time>${esc(h)}</time><span>${n} picture${n === 1 ? "" : "s"}</span></div>`).join("")}</div></section></main>`;
 
 /* Settings */
-R.settings = d => `<main><section class="tower"><div class="th">About<span>versions</span></div>` +
+const R_general = d => `<main><section class="tower"><div class="th">About<span>versions</span></div>` +
   [["TACMonkey", d.version], ["Mod TAC Auto Tap", d.mod], ["Window", "WebView2 · new in 2.0"]].map((s, k) => row({pos: k + 1, t: s[0], d: esc(s[1]), c: k < 2 ? "grn" : "off"})).join("") +
-  `</section><section class="col"><div class="hero"><div class="lbl"><span class="badge">SETTINGS</span>for this PC</div><h1>Settings</h1>` +
+  `</section><section class="col">${setTabs()}<div class="hero"><div class="lbl"><span class="badge">SETTINGS</span>for this PC</div><h1>Settings</h1>` +
   `<div class="clock"><b>${d.threshold.toFixed(2)}</b><span>match threshold<br>lower it if a button is missed</span></div></div>` +
   `<div class="form"><div class="fr"><div><b>Match threshold</b><small>how sure a picture match must be (0.50 to 0.99)</small></div>${stepper("threshold", d.threshold.toFixed(2))}</div>` +
   `<div class="fr"><div><b>Keep this window on top</b></div>${tg("set", d.on_top, "", 'data-k="on_top"')}</div>` +
@@ -546,6 +546,9 @@ R.settings = d => `<main><section class="tower"><div class="th">About<span>versi
   `<div class="fr"><div><b>Pause key</b><small>pause or continue a farm, from any window</small></div>${keySel("key_pause", d.keys[0], d.key_names)}</div>` +
   `<div class="fr"><div><b>Stop key</b><small>stop a farm, from any window</small></div>${keySel("key_stop", d.keys[1], d.key_names)}</div>` +
   `<div class="grow"></div></section><section class="rc"><h2>Keys</h2><div class="msg"><time>${esc(d.keys[0])}</time><span>Pause or continue, from any window</span></div><div class="msg"><time>${esc(d.keys[1])}</time><span>Stop, from any window</span></div></section></main>`;
+/* Settings (2.5.3: the gear at the top left): General, Leaves and Buttons as tabs */
+const setTabs = () => `<span class="seg tabs" role="tablist" aria-label="Settings">${SET_TABS.map(([k, n]) => `<button role="tab" data-act="settab" data-k="${k}" aria-pressed="${S.setTab === k}" aria-selected="${S.setTab === k}">${n}</button>`).join("")}</span>`;
+R.settings = d => S.setTab === "leaves" ? R_leaves(d) : S.setTab === "buttons" ? (d.btn ? R_buttons(d.btn) : "") : R_general(d);
 const keySel = (k, v, names) => `<select class="inp" data-in="${k}" aria-label="${k === "key_pause" ? "Pause key" : "Stop key"}">${names.map(n => `<option ${n === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
 
 /* ---------- updates and the old window ---------- */
@@ -618,7 +621,8 @@ document.addEventListener("click", async e => {
       if (!await call("open_classic")) toast("Stop the farm first"); return;
     case "qadd": await call("queue_add", k); return toast("Added to My Day");
     case "run": if (await call("run", k)) toast("Started"); else toast("Something is running already"); return poll();
-    case "extick": { if (busy()) return; const r = k === "*" ? null : d.rows.find(r => r.key === k); S.data.ex = await call("ex_tick", k, r ? !r.on : true); return draw(); }
+    case "extick": { if (busy() || !d.ex) return; const r = k === "*" ? null : d.ex.rows.find(r => r.key === k); const v = await call("ex_tick", k, r ? !r.on : true); if (v) { d.ex = v; draw(); } return; }
+    case "settab": S.setTab = k; return load("settings");
     case "fold": S.boxOpen.has(k) ? S.boxOpen.delete(k) : S.boxOpen.add(k); return draw();
     case "checkbtn": if (await call("check_buttons")) toast("Checking the buttons on the game's screen…"); else toast("Stop the farm first"); return;
     case "gstep": { const g = d.goals.find(g => String(g.id) === k); if (!g) return;
@@ -683,7 +687,6 @@ document.addEventListener("change", async e => {
   if (k === "shopwant") { const d = S.data.shops, v = el.value.trim(); S.data.shops = await call("shop_want", d.key, el.dataset.k, v === "" ? null : Math.max(0, parseInt(v) || 0)); return draw(); }
   if (k === "pktick") { const t = S.picker.ticks; el.checked ? t.add(el.dataset.k) : t.delete(el.dataset.k); return draw(); }
   if (k === "dparty") { S.data.daily = await call("daily_party", el.dataset.k, el.value); return draw(); }
-  if (k === "vcrparty") { await call("set", "vcr_party", el.value); return load(); }
   if (k === "runs") { const v = parseInt(el.value) || 0; S.data.scripts.runs = await call("set_runs", v); return draw(); }
   if (k === "goal") { const g = S.data.scripts.goals.find(g => String(g.id) === el.dataset.k); if (g) { S.data.scripts = await call("goal_count", g.id, parseInt(el.value) || 0); draw(); } return; }
   if (k === "key_pause" || k === "key_stop") { S.data.settings = await call("set", k, el.value); S.poll.keys = S.data.settings.keys; return draw(); }
@@ -792,10 +795,12 @@ async function poll() {
   if (!window.BRIDGE && !(window.pywebview && window.pywebview.api && window.pywebview.api.info))   // the app: wait for its API
     await new Promise(r => window.addEventListener("pywebviewready", r, {once: true}));
   S.info = await call("info") || {};
-  const ok = k => (k === "customize" || PAGES.some(([p]) => p === k)) && (k !== "dev" || S.info.dev) && (k !== "today" || S.info.queue);   // Customize reopens on the current script
+  const ok = k => (k === "customize" || k === "settings" || PAGES.some(([p]) => p === k)) && (k !== "dev" || S.info.dev) && (k !== "today" || S.info.queue);   // Customize reopens on the current script
   const first = S.info.queue ? "today" : "scripts";
-  S.page = ok(S.info.page) ? S.info.page : first;
-  if (location.hash.length > 1 && ok(location.hash.slice(1))) S.page = location.hash.slice(1);
+  const was = k => { if (k === "leaves" || k === "buttons") S.setTab = k; return k in OLD_PAGES ? OLD_PAGES[k] : k; };
+  S.page = ok(was(S.info.page)) ? was(S.info.page) : first;
+  const h = was(location.hash.slice(1));
+  if (h && ok(h)) S.page = h;
   draw();
   await load();
   call("box_pics").then(p => { S.pics = p || {}; if (S.page === "box") draw(); });

@@ -72,20 +72,20 @@ def wait_idle(a, limit=10):
 def t_queue_defaults():
     a = fresh()
     kinds = [t["kind"] for t in a.queue_tasks()]
-    assert kinds == ["daily", "box", "ex", "shops", "wishlist", "vcr"], kinds
+    assert kinds == ["daily", "box", "ex", "shops", "wishlist"], kinds   # 2.5.3: no VCR
     assert a.today()["name"] == "My day" and a.today()["end"] == "home"
 
 
 def t_queue_failure_goes_on():
     a = fresh()
-    for tid in ("daily", "shops", "vcr"):
+    for tid in ("daily", "shops", "ex"):
         a.queue_set(tid, "on", True)
     a.queue_set("box", "on", False)
     assert a.queue_start()
     wait_idle(a)
     st = {t["id"]: t["st"] for t in a.today()["tasks"]}
-    assert st["daily"] == "done" and st["shops"] == "out" and st["vcr"] == "done", st
-    assert st["box"] == "off" and st["ex"] == "off", st
+    assert st["daily"] == "done" and st["shops"] == "out" and st["ex"] == "done", st
+    assert st["box"] == "off" and st["wishlist"] == "off", st
     out = next(t for t in a.today()["tasks"] if t["id"] == "shops")
     assert "coin shop" in out["note"], out
     foot = a.poll()["foot"]
@@ -97,14 +97,14 @@ def t_queue_failure_goes_on():
 def t_queue_stop_ends_it():
     a = fresh()
     a.slow = 0.2
-    for tid in ("daily", "vcr"):
+    for tid in ("daily", "ex"):
         a.queue_set(tid, "on", True)
     assert a.queue_start()
     time.sleep(0.15)
     assert a.stop() in ("stopping", "idle")
     wait_idle(a)
     st = {t["id"]: t["st"] for t in a.today()["tasks"] if t["on"]}
-    assert st["daily"] == "stopped" and st["vcr"] == "later", st
+    assert st["daily"] == "stopped" and st["ex"] == "later", st
     assert not a._q_running
 
 
@@ -515,12 +515,12 @@ class GiveUpFake(Fake):
 def t_queue_give_up_goes_home_and_on():
     a = fresh(GiveUpFake)
     a.queue_end("idle")                   # (only the trip home between tasks is counted)
-    for tid in ("daily", "vcr"):
+    for tid in ("daily", "ex"):
         a.queue_set(tid, "on", True)
     assert a.queue_start()
     wait_idle(a)
     tasks = {t["id"]: t for t in a.today()["tasks"]}
-    assert tasks["daily"]["st"] == "out" and tasks["vcr"]["st"] == "done", tasks
+    assert tasks["daily"]["st"] == "out" and tasks["ex"]["st"] == "done", tasks
     assert a._q_state["daily"]["why"] == "popup", a._q_state["daily"]
     assert a.homes == 1, a.homes          # home after the failed task, before the next one
     assert not unattended.on(), "unattended left on after the routine"
@@ -588,7 +588,7 @@ def t_queue_survives_the_reset():
     try:
         a = fresh(ResetFake)
         a.queue_end("idle")
-        for tid in ("daily", "box", "ex", "shops", "vcr"):
+        for tid in ("daily", "box", "ex", "shops"):
             a.queue_set(tid, "on", False)
         a.queue_add("script", "Default", 5)
         assert a.queue_start()
@@ -669,7 +669,7 @@ def t_old_queue_upgraded_once():
     a = Fake(web_models.Settings(p))
     d = a.today()
     assert d["name"] == "My day" and d["end"] == "home", d
-    assert [t["kind"] for t in a.queue_tasks()] == ["daily", "shops", "wishlist", "vcr"]
+    assert [t["kind"] for t in a.queue_tasks()] == ["daily", "shops", "wishlist"]   # VCR dropped
     a.queue_end("idle")                    # the player's own choice afterwards stays
     a2 = Fake(web_models.Settings(p))
     assert a2.today()["end"] == "idle"
@@ -825,19 +825,19 @@ def t_end_report():
     import shutil
     shutil.rmtree(day_report.FOLDER, ignore_errors=True)
     a = fresh()                                     # daily finishes, the shop scan fails
-    for tid in ("daily", "shops", "vcr"):
+    for tid in ("daily", "shops", "ex"):
         a.queue_set(tid, "on", True)
-    for tid in ("box", "ex", "wishlist"):
+    for tid in ("box", "wishlist"):
         a.queue_set(tid, "on", False)
     assert a.report() is None
     assert a.queue_start()
     wait_idle(a)
     rep = a.today()["report"]
     assert [(r["title"], r["st"]) for r in rep["tasks"]] == \
-        [("Daily stages", "done"), ("Shop scan", "out"), ("VCR memento", "done")], rep["tasks"]
+        [("Daily stages", "done"), ("Ex Genesis", "done"), ("Shop scan", "out")], rep["tasks"]
     assert rep["counts"] == {"done": 2, "stopped": 0, "out": 1, "later": 0}, rep["counts"]
     assert rep["summary"] == "Finished: 2 done, 1 left early", rep["summary"]
-    assert rep["tasks"][1]["why_text"] == "couldn't do it" and "coin shop" in rep["tasks"][1]["note"]
+    assert rep["tasks"][2]["why_text"] == "couldn't do it" and "coin shop" in rep["tasks"][2]["note"]
     files = sorted(day_report.FOLDER.glob("*"))
     assert [f.suffix for f in files] == [".json", ".txt"], files
     txt = files[1].read_text(encoding="utf-8")
@@ -850,7 +850,7 @@ def t_end_report_when_stopped():
     import day_report
     a = fresh()
     a.slow = 0.3
-    for tid in ("daily", "vcr"):
+    for tid in ("daily", "ex"):
         a.queue_set(tid, "on", True)
     assert a.queue_start()
     time.sleep(0.3)
@@ -858,7 +858,7 @@ def t_end_report_when_stopped():
     wait_idle(a)
     rep = a.report()
     sts = {r["title"]: r["st"] for r in rep["tasks"]}
-    assert sts["Daily stages"] == "stopped" and sts["VCR memento"] == "later", sts
+    assert sts["Daily stages"] == "stopped" and sts["Ex Genesis"] == "later", sts
     assert rep["how"] == "stopped by you" and "not reached" in rep["summary"], rep
     assert "not reached" in day_report.text(rep)
     old = day_report.KEEP
@@ -890,9 +890,9 @@ def t_run_one_task_on_its_own():
     def boom(r):
         raise api.Failed("press Try first")
     a._task_work = lambda t: boom
-    assert a.queue_run_one("vcr")
+    assert a.queue_run_one("ex")
     wait_idle(a)
-    t = next(t for t in a.today()["tasks"] if t["id"] == "vcr")
+    t = next(t for t in a.today()["tasks"] if t["id"] == "ex")
     assert t["st"] == "out" and "Try" in t["note"], t
     assert not a.queue_run_one("nope")
 
@@ -911,12 +911,12 @@ def t_daily_task_always_there():
         {"id": "box", "kind": "box", "on": True}, {"id": "vcr", "kind": "vcr", "on": False}]}}
     p.write_text(json.dumps(old), encoding="utf-8")
     a = Fake(web_models.Settings(p))
-    assert [t["kind"] for t in a.queue_tasks()] == ["daily", "box", "vcr"]
+    assert [t["kind"] for t in a.queue_tasks()] == ["daily", "box"]
     assert a.today()["name"] == "Mine"
     assert next(t for t in a.queue_tasks() if t["kind"] == "daily")["on"] is False
     a.queue_remove("daily")                    # unticks it, never removes it
     a2 = Fake(web_models.Settings(p))
-    assert [t["kind"] for t in a2.queue_tasks()] == ["daily", "box", "vcr"]
+    assert [t["kind"] for t in a2.queue_tasks()] == ["daily", "box"]
 
 
 def t_chore_export_and_import():

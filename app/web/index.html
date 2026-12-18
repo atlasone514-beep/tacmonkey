@@ -9,12 +9,13 @@
 <body>
 <div id="app">
   <header class="top">
+    <button class="gear" id="gear" data-page="settings" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2-1.6-2-3.4-2.4 1a7.3 7.3 0 0 0-1.7-1L15 3.5h-4l-.4 2.5a7.3 7.3 0 0 0-1.7 1l-2.4-1-2 3.4 2 1.6a7.6 7.6 0 0 0 0 2l-2 1.6 2 3.4 2.4-1a7.3 7.3 0 0 0 1.7 1l.4 2.5h4l.4-2.5a7.3 7.3 0 0 0 1.7-1l2.4 1 2-3.4zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg></button>
     <div class="brand"><img id="icon" src="icon.png" alt="">TACMonkey</div>
     <nav id="nav" aria-label="Pages"></nav>
     <span class="sp"></span>
     <button class="btn go" id="upd" hidden>Update</button>
     <button class="btn go" id="go" hidden></button>
-    <button class="btn" id="pause" disabled>Pause <kbd>F8</kbd></button>
+    <button class="btn" id="pause" hidden>Pause <kbd>F8</kbd></button>
     <button class="btn stop" id="stop" disabled>Stop <kbd>F9</kbd></button>
   </header>
   <div id="page" style="min-height:0"></div>

@@ -151,11 +151,30 @@ def banner_state(banner, have_keys):
     return "added" if all(k in have_keys for k in keys) else "open"
 
 
+def shown_names(store):
+    """{banner id: the name the picker shows}: its own, unless other banners of its list have
+    the same one (2.5.3: the "Featuring Soul Shards" banners, one per set of units) - then its
+    stages' own names after it ("Featuring Soul Shards: Bell Cranel +4"), else a number (a scan
+    from before 2.5.3 didn't keep them)."""
+    by = {}
+    for b in store["banners"]:
+        by.setdefault((b["list"], b["name"]), []).append(b)
+    out = {}
+    for (_, name), same in by.items():
+        for i, b in enumerate(same, 1):
+            subs = [short_title(s["title"], name, s.get("sub")) for s in b["stages"]
+                    if s.get("sub")]
+            out[b["id"]] = name if len(same) == 1 else \
+                f"{name}: {subs[0]}" + (f" +{len(subs) - 1}" if len(subs) > 1 else "") if subs \
+                else f"{name} ({i})"
+    return out
+
+
 def picker_view(store, have_keys, builtin_ids=(), show_added=False):
     """{"scanned", "sections": [{"list", "label", "banners": [...], "added": n, "other": n}]}:
     per list, the banners with something to add, how many are already on the list (shown too
     with show_added) and how many open a screen of their own (can't be added, only counted)."""
-    sections = []
+    sections, names = [], shown_names(store)
     for kind, label in LISTS:
         rows, added, other = [], 0, 0
         for b in store["banners"]:
@@ -169,7 +188,7 @@ def picker_view(store, have_keys, builtin_ids=(), show_added=False):
                 added += 1
                 if not show_added:
                     continue
-            rows.append({"id": b["id"], "name": b["name"], "state": state,
+            rows.append({"id": b["id"], "name": names[b["id"]], "state": state,
                          "stages": len(b["stages"])})
         sections.append({"list": kind, "label": label, "banners": rows, "added": added,
                          "other": other})
@@ -179,9 +198,19 @@ def picker_view(store, have_keys, builtin_ids=(), show_added=False):
 def short_title(title, group, sub=None):
     """A stage's own part when its banner's name starts it: "激闘クエスト 初級" -> "初級",
     "Phantom Soldier Manifestation ~Agatha~" -> "Agatha"; its own name when the row has one
-    after the banner's ("Crystal Quest | Raging Fire Crystal Acquisition")."""
+    after the banner's ("Crystal Quest | Raging Fire Crystal Acquisition"), less the words it
+    shares with the banner's at both ends ("Featuring Bell Cranel Soul Shards" under "Featuring
+    Soul Shards" -> "Bell Cranel")."""
     if sub:
-        return sub
+        a, b = sub.split(), (group or "").split()
+        i = 0
+        while i < min(len(a), len(b)) and a[i] == b[i]:
+            i += 1
+        j = 0
+        while j < min(len(a), len(b)) - i and a[-1 - j] == b[-1 - j]:
+            j += 1
+        mid = a[i:len(a) - j]
+        return " ".join(mid) if mid and (i or j) else sub
     if group and title.startswith(group):
         rest = title[len(group):].strip(" ~-–:")
         if rest:
@@ -204,7 +233,8 @@ def banner_view(store, bid, have_keys, builtin_ids=()):
     info = " · ".join(x for x in (dict(LISTS).get(b["list"], ""),
                                   f"{n} stage{'s' * (n != 1)}",
                                   f"read {when(b.get('read_at'))}") if x)
-    return {"id": bid, "name": b["name"], "list": b["list"], "kind": b["kind"], "info": info,
+    return {"id": bid, "name": shown_names(store)[bid], "list": b["list"], "kind": b["kind"],
+            "info": info,
             "stages": stages}
 
 
@@ -216,5 +246,5 @@ def stage_bits(stage):
 
 
 __all__ = ["SCAN_FILE", "LISTS", "empty", "load", "save", "make_banner", "banner_name", "short_title",
-           "put_banner", "find", "scanned_text", "stage_key", "stage_spec", "insert_specs",
+           "shown_names", "put_banner", "find", "scanned_text", "stage_key", "stage_spec", "insert_specs",
            "group_specs", "banner_state", "picker_view", "banner_view", "stage_bits"]
