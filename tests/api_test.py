@@ -395,6 +395,28 @@ def t_customize_edits():
     a.script_delete("T")
 
 
+def t_dev_archive_spend():
+    """2.6.2: spending owned Archive Accesses is off by default, needs the Dev page, 1 a day."""
+    import live_data
+    a = fresh()
+    v = a.dev_view()
+    assert not v["archive_spend"] and v["archive_spend_max"] == 1 and v["archive_spent"] == 0
+    assert a._archive_spend() is None
+    a.set("archive_spend", True)
+    had = live_data.DEV_FILE.exists()
+    try:
+        live_data.DEV_FILE.write_text("{}", encoding="utf-8")
+        assert a._archive_spend().most == 1
+        for typed, kept in (("3", 3), ("0", 0), ("-4", 0), ("500", 99), ("", 1), ("x", 1)):
+            a.set("archive_spend_max", typed)
+            assert a._archive_spend().most == a.dev_view()["archive_spend_max"] == kept, typed
+        live_data.DEV_FILE.unlink()
+        assert a._archive_spend() is None   # no Dev page to turn it off on: never spent
+    finally:
+        if had:
+            live_data.DEV_FILE.write_text("{}", encoding="utf-8")
+
+
 def t_dev_publish():
     """2.2's Dev page: a draft from a rename, publish (GitHub replaced), order, token."""
     import live_data

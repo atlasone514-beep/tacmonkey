@@ -1237,6 +1237,7 @@ class Api(EditorMixin, DevMixin):
                                          **extra, **common)
                     f.leaves_used, f.mini_used, f.parties_known = used, mini, known
                     f.mapper.free_unlock = self._s.flag("archive_unlock", True)
+                    f.mapper.spend = self._archive_spend()
                     reason = f.run(units, counts, self._box.solo_now(),
                                    ex={eid} if eid in ex else ())
                 else:
@@ -1935,6 +1936,13 @@ class Api(EditorMixin, DevMixin):
         return {"ok": True, "script": script, "name": view["coin_name"],
                 "count": view["ticked_cost"]}
 
+    def _archive_spend(self):
+        """The Dev page's "spend owned Archive Accesses" switch for the box farm, or None (off; the
+        default, and always on a PC without the Dev page)."""
+        if not self._s.flag("archive_spend") or not live_data.DEV_FILE.exists():
+            return None
+        return box_farm.ArchiveSpend(self._s.get("archive_spend_max", 1))
+
     # ----- small pages -----
     def settings_view(self):
         s = self._s
@@ -1956,7 +1964,7 @@ class Api(EditorMixin, DevMixin):
                 "messages": self._runner.messages()}
 
     SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window", "engine",
-                "skip_merc", "act_switch", "archive_unlock",
+                "skip_merc", "act_switch", "archive_unlock", "archive_spend", "archive_spend_max",
                 "box_solo", "genesis_solo", "box_play", "box_main_only", "shop_buy", "leaf_per", "leaf_most", "leaf_floor",
                 "leaf_item",
                 "key_pause", "key_stop"}
@@ -1981,6 +1989,11 @@ class Api(EditorMixin, DevMixin):
                 value = None
             if key == "leaf_per":
                 value = value or genesis_farm.AP_PCS
+        elif key == "archive_spend_max":
+            try:
+                value = max(0, min(box_farm.SPEND_MAX, int(value)))
+            except (TypeError, ValueError):
+                value = 1
         elif key == "leaf_item":
             value = value if value in genesis_farm.LEAF_ITEMS else "drops"
         elif key in ("key_pause", "key_stop"):
