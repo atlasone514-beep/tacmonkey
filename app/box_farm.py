@@ -32,6 +32,8 @@ DONE_FILE = app_config.APP_DIR / "box_done.json"
 TABLE_FILES = (app_config.RES_DIR / "archive_names.json",
                app_config.RES_DIR.parent / "data" / "archive_names.json")   # run from source
 NAMES_FILE = app_config.APP_DIR / "archive_names_found.json"
+SPENT_FILE = app_config.APP_DIR / "archive_spent.json"   # Archive Accesses the farm spent today
+SPEND_MAX = 99
 
 
 def _names(path, key=None):
@@ -209,6 +211,48 @@ def unlock_reason(ev, units):
         return ""
     return (f"not using a free unlock: its main unit{'s' if len(mains) > 1 else ''} "
             f"({', '.join(mains)}) {'are' if len(mains) > 1 else 'is'} not ticked")
+
+
+class ArchiveSpend:
+    """The owned Archive Accesses the farm may spend a day (the Dev page's switch), counted in a
+    file until 00:00 GMT so a restart doesn't start over. Each is counted before OK is pressed:
+    a crash in between can only make the farm spend fewer."""
+
+    def __init__(self, most, path=None):
+        self.most, self.path = max(0, min(SPEND_MAX, int(most or 0))), path or SPENT_FILE
+
+    def names(self):
+        """The events opened with one today; None if today's file is there but can't be read."""
+        try:
+            d = json.loads(self.path.read_text(encoding="utf-8"))
+            return [str(n) for n in d["names"]] if d["day"] == game_day() else []
+        except FileNotFoundError:
+            return []
+        except (OSError, ValueError, KeyError, TypeError):
+            try:
+                saved = datetime.datetime.fromtimestamp(self.path.stat().st_mtime,
+                                                        datetime.timezone.utc)
+                return None if game_day(saved) == game_day() else []
+            except OSError:
+                return None
+
+    def used(self):
+        names = self.names()
+        return self.most if names is None else len(names)
+
+    def left(self):
+        return max(0, self.most - self.used())
+
+    def take(self, name):
+        """Count one; False (don't spend it) if none is left or it can't be saved."""
+        if self.left() <= 0:
+            return False
+        try:
+            self.path.write_text(json.dumps({"day": game_day(), "names": self.names() + [name]},
+                                            ensure_ascii=False), encoding="utf-8")
+            return True
+        except OSError:
+            return False
 
 
 def left_today(data, counter, eid, quests=None):

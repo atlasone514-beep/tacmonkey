@@ -9,6 +9,7 @@ finds where each node is (probe hits ".../content(Clone)/top|bottom/icon", inspe
 Uses a farm object for the mod (genesis_farm.GenesisFarm or a subclass): send, probe, inspect,
 tap, press, sleep, wait_for, elements, texts.
 """
+import json
 import re
 import time
 
@@ -34,6 +35,24 @@ UNLOCK_TITLE = (0.5, 0.245)    # the dialog's title (inspect: the popup's data n
 UNLOCK_TEXT = (0.5, 0.40)      # its message: "Unlock ... for 24 hour(s)? / Free once per day! ..."
 
 
+# what opening an archive event costs once the day's free unlocks are used. Seen live 2026-12-19:
+# the dialog says "Spend 1 Archive Access to unlock quest for 24h." and nothing of how many are
+# owned (a hidden "150" in it is only a placeholder); the archive screen behind it does: "Owned | 34"
+ACCESS = "Archive Access"
+COST_RE = re.compile(r"\bspend (\d[\d,]*) archive access")
+
+
+def plain(text):
+    """A dialog text in lower case, without its colour tags."""
+    return re.sub(r"</?(?:color|size|b|i)\b[^>]*>", "", text or "").lower()
+
+
+def owned_count(said):
+    """The Archive Accesses owned, from the archive screen's texts ("... | Owned | 34"), or None."""
+    m = re.search(r"(?:^|\| )owned \| (\d[\d,]*)(?: \||$)", (said or "").lower())
+    return int(m.group(1).replace(",", "")) if m else None
+
+
 class Unavailable(RuntimeError):
     """The event can't be opened now: not in its list (ended) or still locked in the archive.
     Waiting won't change that - the box farm skips its quests for this run."""
@@ -45,8 +64,9 @@ def norm_name(s):
 
 def same_event(a, b):
     """Two ids of one event: the archive's unlock dialog says OR_DIE_FROHLICHE or
-    OR_ADVANCE_DUNG_01 for the maps ADVANCE_DIE_FROHLICHE and ADVANCE_DUNG_01."""
-    core = lambda s: re.sub(r"^(?:OR_)?(?:ADVANCE_)?", "", s or "")
+    OR_ADVANCE_DUNG_01 for the maps ADVANCE_DIE_FROHLICHE and ADVANCE_DUNG_01, and
+    AR_ADVANCE_BUTAI_01 for ADVANCE_BUTAI_01 (Blade of Oaths, seen 2026-12-19)."""
+    core = lambda s: re.sub(r"^(?:[OA]R_)?(?:ADVANCE_)?", "", s or "")
     return bool(a and b) and core(a) == core(b)
 
 
@@ -108,6 +128,9 @@ class MapScanner:
         # unlock a locked archive event with the day's free unlock (never items): the box farm
         # turns it on from the setting
         self.free_unlock = False
+        # owned Archive Accesses the farm may spend once the free unlocks are used (the Dev page's
+        # switch): box_farm.ArchiveSpend, or None = never. Needs free_unlock on too
+        self.spend = None
         self.no_unlock_note = ""   # why free_unlock is off for this event (box_farm.unlock_reason)
         self.unlock_tried = set()   # names whose Confirm Unlock was already opened this time
         self.unlock_note = ""       # why the last one wasn't unlocked
@@ -604,7 +627,8 @@ class MapScanner:
         it's for (mChapter<iname=OR_<event id>,name=...>) and its cost. OK only if it's the event
         looked for (self.event: its id, else the name), free unlocks are on and the dialog says
         it's free ("Free once per day!") with nothing "Owned" (the item cost once the day's free
-        unlocks are used). Else Cancel. Returns "unlocked", "other" (another event's entry) or
+        unlocks are used) - or if it costs an Archive Access and self.spend allows one more today
+        (pay_note). Else Cancel. Returns "unlocked", "other" (another event's entry) or
         "locked". (The dialog's second line needs TAC Auto Tap 1.3.1+: with an older mod the
         free line can't be read, so nothing is unlocked.)"""
         def popup_btn(end):
@@ -628,22 +652,37 @@ class MapScanner:
             ours = bool(m) and norm_name(m.group(1)) == norm_name(name)
         free = ours and self.free_unlock and whole and \
             "free once per day" in text and "owned" not in text
-        btn = popup_btn("/btn_ok" if free else "/btn_cancel")
+        owned, why = None, ""
+        costs = COST_RE.search(plain(text))   # the dialog once the free unlocks are used
+        if ours and self.free_unlock and self.spend and not free and "free once per day" not in text:
+            owned, why = self.pay_note(name, text)
+        btn = popup_btn("/btn_ok" if free or (owned and not why) else "/btn_cancel")
         if not btn:
             return "locked"
-        self.f.press(btn, "OK - free unlock" if free else "Cancel")
-        if not free:
+        if owned and not why and not self.spend.take(name):   # counted before it's pressed
+            why = "today's count couldn't be saved, so nothing is spent"
+            btn = popup_btn("/btn_cancel")
+            if not btn:
+                return "locked"
+        paid = bool(owned) and not why
+        self.f.press(btn, "OK - free unlock" if free else f"OK - 1 {ACCESS}" if paid else "Cancel")
+        if not free and not paid:
             self.f.wait_for(lambda: not popup_btn("/btn_cancel"), 5)
             if not ours:
                 return "other"
             self.unlock_note = (self.no_unlock_note or "free archive unlocks are off"
                                 if not self.free_unlock else
                                 "the mod can't read the unlock's cost - update TACMonkey (TAC "
-                                "Auto Tap 1.3.1)" if not whole else
+                                "Auto Tap 1.3.1)" if not whole and not why and not costs else
+                                f"today's free unlocks are used up; {why}" if why else
                                 "today's free unlocks are used up; the farm never spends items")
             self.log(f"{name}: {self.unlock_note} - not unlocked")
             return "locked"
-        self.log(f"Unlocked {name} with today's free unlock (24 hours)")
+        if paid:
+            self.log(f"Unlocking {name} with 1 {ACCESS} ({self.spend.used()} of {self.spend.most} "
+                     f"spent today, {owned - 1:,} left)")
+        else:
+            self.log(f"Unlocked {name} with today's free unlock (24 hours)")
         # the game says it's open: its OK (a game notice) closes it
         for _ in range(10):
             self.f.sleep(1.0)
@@ -652,9 +691,48 @@ class MapScanner:
                 return "unlocked"
             ok = next((e for e in els if e["top"] and e["on"] and
                        ("Win_Btn_Decide" in e["path"] or e["path"].endswith("/btn_ok"))), None)
+            if paid and any(UNLOCK_POPUP in e["path"] for e in els if e["top"]):
+                continue   # the dialog is still closing: its OK is never pressed twice
+            if ok and paid:
+                # only a plain notice: anything that also has a Cancel is asking for more
+                no = next((e for e in els if e["top"] and e["on"] and
+                           re.search(r"btn_(cancel|no)(?![a-z])", e["path"], re.I)), None)
+                if no:
+                    self.f.press(no, "Cancel")
+                    self.unlock_note = "the game asked for something more, so it was cancelled"
+                    self.log(f"{name}: {self.unlock_note}")
+                    return "locked"
             if ok:
                 self.f.press(ok, "OK")
         return "unlocked"
+
+    def pay_note(self, name, text):
+        """(owned, why not) for a Confirm Unlock that isn't free: an owned Archive Access may be
+        spent only if one is left for today, the dialog says it costs exactly 1 and nothing of
+        gems, and the archive screen says 1+ are owned. What they said is logged when that can't
+        be read: it's never guessed. (Needs the mod's "texts", TAC Auto Tap 1.3.3+.)"""
+        def texts(name):
+            r = self.f.send(f"texts {name}(Clone)") or ""
+            try:
+                return str(json.loads(r[3:])) if r.startswith("ok ") else ""
+            except ValueError:
+                return ""
+        if name in (self.spend.names() or ()):   # an unlock lasts 24 hours: never pay twice
+            return None, f"one {ACCESS} was already spent on it today"
+        if self.spend.left() <= 0:
+            return None, (f"the farm's limit of {self.spend.most} {ACCESS}"
+                          f"{'' if self.spend.most == 1 else 'es'} a day is reached")
+        said, screen = texts(UNLOCK_POPUP), texts(ARCHIVE)
+        cost, owned = COST_RE.search(plain(text)), owned_count(screen)
+        if re.search(r"\bgems?\b", f"{plain(text)} {said.lower()}"):
+            return owned, "it asks for gems, which the farm never spends"
+        if not cost or not said or owned is None:
+            self.log(f"  (the unlock says: {plain(text) or '-'}; the screen: {screen[-120:] or '-'})")
+            return owned, (f"the farm couldn't read that it costs 1 {ACCESS}" if not cost else
+                           f"the farm couldn't read how many {ACCESS}es you own")
+        if cost.group(1) != "1":
+            return owned, f"it costs {cost.group(1)} {ACCESS}es, not 1"
+        return owned, "" if owned else f"no {ACCESS} left"
 
     def archive_entry(self, els, wanted):
         """An Event Archives entry in view whose name is wanted: its open button (Node_n/btn_opened),
