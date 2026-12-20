@@ -143,12 +143,102 @@ class Box:
         self.s.save()
 
     def party_for(self, key):
-        """The party for any box stage (its day key isn't needed: one party for all)."""
-        return self.party()
+        """The party for a stage (its day key): its own, else its event's, else the one for all."""
+        t = self.teams()
+        return t.get(key) or t.get(str(key).split("|")[0]) or self.party()
 
     def party_text(self):
         p = self.party()
         return f"party {p}" if p != "Keep current" else "the party the game has"
+
+    # 2.7: the clear order list is ticked per event, and an event opens to its stages - each can
+    # be ticked by hand (the event then farms exactly those) and given its own party
+    def off(self):
+        """The events (and "genesis") unticked in the clear order list: left out of the run,
+        their units' ticks kept."""
+        return {e for e in self.s.get("box_off") or [] if isinstance(e, str)}
+
+    def set_off(self, eid, off):
+        cur = [e for e in self.s.get("box_off") or [] if e != eid]
+        self.s["box_off"] = cur + [eid] if off else cur
+
+    def own(self):
+        """{event id: {quest keys}} for the events whose stages were picked one by one."""
+        out, saved = {}, self.s.get("box_own")
+        for eid, keys in (saved if isinstance(saved, dict) else {}).items():
+            ev = self.live.get("events", {}).get(eid)
+            if ev and isinstance(keys, list):
+                out[eid] = {box_farm.quest_key(eid, q) for q in ev["quests"]} & set(
+                    k for k in keys if isinstance(k, str))
+        return out
+
+    def set_own(self, eid, keys):
+        saved = self.s.get("box_own")
+        saved = dict(saved) if isinstance(saved, dict) else {}
+        if keys is None:
+            saved.pop(eid, None)
+        else:
+            saved[eid] = [k for k in (box_farm.quest_key(eid, q)
+                                      for q in self.live["events"][eid]["quests"]) if k in keys]
+        self.s["box_own"] = saved
+
+    def units_in(self, eid):
+        """The ticked units farmed in this event."""
+        return [u for u in self.picks("box") if any(q["event"] == eid for q in self.unit_quests(u))
+                and not self.skipped(eid, u)]
+
+    def planned(self, eid, own=None):
+        """The event's quests a run would farm when it's ticked (as api._box_work asks for)."""
+        own = self.own() if own is None else own
+        return [q for _e, q in box_farm.plan(
+            {"events": {eid: self.live["events"][eid]}}, self.units_in(eid), self.counts("box"),
+            self.solo_now(), {eid} & set(self.picks("boxex")),
+            {eid: own[eid]} if eid in own else None)]
+
+    def tick_event(self, eid, on):
+        """An event's box in the clear order list ("genesis" too). Ticking one with nothing to
+        farm (no unit of it ticked) picks all its stages but the EX ones."""
+        if eid != "genesis" and eid not in self.live.get("events", {}):
+            return
+        self.set_off(eid, not on)
+        if on and eid != "genesis" and not self.planned(eid):
+            self.set_own(eid, {box_farm.quest_key(eid, q) for q in
+                               self.live["events"][eid]["quests"] if not live_data.is_ex(q)})
+        self.s.save()
+
+    def tick_stage(self, eid, key, on):
+        """One stage of an event ("*": all of them): from now on the event farms its own picks."""
+        if eid not in self.live.get("events", {}):
+            return
+        every = {box_farm.quest_key(eid, q) for q in self.live["events"][eid]["quests"]}
+        keys = {box_farm.quest_key(eid, q) for q in self.planned(eid)}
+        if key == "*":
+            keys = every if on else set()
+        elif key in every:
+            (keys.add if on else keys.discard)(key)
+        self.set_own(eid, keys)
+        if on:
+            self.set_off(eid, False)
+        self.s.save()
+
+    def follow_units(self, eid):
+        """Back from the event's own picks to what the ticked units need."""
+        self.set_own(eid, None)
+        self.s.save()
+
+    def teams(self):
+        t = self.s.get("box_teams")
+        return {k: v for k, v in t.items() if isinstance(v, str) and v} if isinstance(t, dict) else {}
+
+    def set_team(self, key, name):
+        """The party for one stage (its quest key) or a whole event (its id); blank: as the rest."""
+        t = self.teams()
+        if isinstance(name, str) and name:
+            t[str(key)] = name
+        else:
+            t.pop(str(key), None)
+        self.s["box_teams"] = t
+        self.s.save()
 
     def solo_now(self):
         return True if self.s.flag("box_solo") else frozenset(self.s.get("box_solo_events") or ())
@@ -191,14 +281,20 @@ class Box:
 
     def jobs(self):
         """[(kind, event id, units)] in the clearing order (as farm_ui_box.box_jobs)."""
-        picks, gpicks, ex = self.picks("box"), self.picks("hard"), set(self.picks("boxex"))
+        gpicks, ex = self.picks("hard"), set(self.picks("boxex"))
+        off, own = self.off(), self.own()
         jobs = []
         for eid, _ev in self.events_in_order():
-            here = [u for u in picks if any(q["event"] == eid for q in self.unit_quests(u))
-                    and not self.skipped(eid, u)]
+            if eid in off:
+                continue
+            if eid in own:   # its stages picked one by one: no units
+                if own[eid]:
+                    jobs.append(("box", eid, []))
+                continue
+            here = self.units_in(eid)
             if here or eid in ex:   # an event with only its EX stages ticked: units []
                 jobs.append(("box", eid, here))
-        if gpicks:
+        if gpicks and "genesis" not in off:
             jobs.append(("genesis", None, list(gpicks)))
         order = self.order()
         rank = lambda j: order.index("genesis" if j[0] == "genesis"
@@ -235,6 +331,7 @@ class Box:
         c = box_farm.DayCounter()
         picks, gpicks = set(self.picks("box")), set(self.picks("hard"))
         expicks = set(self.picks("boxex"))
+        off, own, teams = self.off(), self.own(), self.teams()
         groups, total_left = [], 0
         counts, gcounts = self.counts("box"), self.counts("hard")
         for kind in self.order():
@@ -248,13 +345,15 @@ class Box:
                     left = sum(1 for st in sts
                                if not c.finished(f"genesis|{st['stage']}", genesis_farm.SKIPS))
                     on = u in gpicks
-                    total_left += left if on else 0
+                    total_left += left if on and kind not in off else 0
                     rows.append({"mode": "hard", "unit": u, "title": u, "on": on,
                                  "count": gcounts.get(u), "most": len(self.gdata[u]["stages"]),
                                  "sub": "Hard " + ", ".join(st["stage"] for st in sts[:2])
                                  + (" …" if len(sts) > 2 else ""),
                                  "left": left, "of": len(sts), "pic": self.gpics.get(u)})
-                groups.append({"kind": kind, "name": "Genesis (Hard)", "rows": rows})
+                groups.append({"kind": kind, "name": "Genesis (Hard)", "rows": rows,
+                               "solo": self.s.flag("genesis_solo"), "party": teams.get(kind, ""), "off": kind in off,
+                               "on": bool(gpicks) and kind not in off})
                 continue
             for eid, ev in self.events_in_order():
                 if live_data.event_kind(ev) != kind:
@@ -268,7 +367,6 @@ class Box:
                     left = sum(1 for q in mine if not c.finished(box_farm.quest_key(eid, q),
                                                                  q.get("max") or 1))
                     on, skip = u in picks, self.skipped(eid, u)
-                    total_left += left if on and not skip else 0
                     rows.append({"mode": "box", "unit": u, "title": ev.get("name") or eid,
                                  "count": counts.get(u), "most": len(self.units[u]),
                                  "on": on, "left": left, "of": len(mine), "skip": skip,
@@ -280,16 +378,29 @@ class Box:
                     left = sum(1 for q in exq if not c.finished(box_farm.quest_key(eid, q),
                                                                 q.get("max") or 1))
                     on = eid in expicks
-                    total_left += left if on else 0
                     rows.append({"mode": "boxex", "unit": "EX stages", "key": eid,
                                  "title": ev.get("name") or eid, "on": on, "left": left,
                                  "of": len(exq), "skip": False, "sub": "skip tickets",
                                  "main": False, "pic": None})
                 if rows:
                     left, total = box_farm.left_today(self.live, c, eid)
+                    plan = {box_farm.quest_key(eid, q) for q in self.planned(eid, own)}
+                    stages = []
+                    for q in ev["quests"]:
+                        key, most = box_farm.quest_key(eid, q), q.get("max") or 1
+                        stages.append({"key": key, "title": q["title"], "tab": q.get("tab") or "",
+                                       "ap": q.get("ap"), "left": c.left(key, most), "max": most,
+                                       "ex": live_data.is_ex(q), "on": key in plan,
+                                       "units": live_data.quest_units(q),
+                                       "party": teams.get(key, "")})
+                    todo = sum(1 for s in stages if s["on"] and s["left"] > 0)
+                    total_left += 0 if eid in off else todo
                     groups.append({"kind": kind, "eid": eid, "name": ev.get("name") or eid,
                                    "group": KIND_NAMES[kind], "left": left, "total": total,
-                                   "solo": solo_here, "rows": rows})
+                                   "solo": solo_here, "rows": rows, "stages": stages,
+                                   "picked": len(plan), "todo": todo, "off": eid in off,
+                                   "on": bool(plan) and eid not in off, "own": eid in own,
+                                   "party": teams.get(eid, "")})
         return {"groups": groups, "left": total_left, "order": self.order(),
                 "order_text": self.order_text(), "mine": bool(self.s.get("box_order")),
                 "solo": self.s.flag("box_solo"), "main_only": self.main_only(),

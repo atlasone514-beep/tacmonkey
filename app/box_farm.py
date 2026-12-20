@@ -175,11 +175,14 @@ def unit_quests(data, unit, picks=(), solo=False, by_unit=None, owners=None):
     return [q for q in qs if q["event"] not in on or owners.get(key(q), {unit}) <= picked]
 
 
-def plan(data, units, counts=None, solo=False, ex=()):
+def plan(data, units, counts=None, solo=False, ex=(), own=None):
     """[(event id, quest)] for the picked units, each unit's first counts[unit] quests (all if
     no count), a quest shared by units once, in the live file's order (event by event).
     solo: leave out shared quests - in every event (True) or in the given events (see
-    unit_quests). ex: event ids whose EX stages are ticked (all of them, 2.2.1)."""
+    unit_quests). ex: event ids whose EX stages are ticked (all of them, 2.2.1).
+    own: {event id: {quest keys}} (2.7): the player picked these stages one by one - exactly
+    those are farmed there, whatever the ticked units, the counts or Solo stages only say."""
+    own = own or {}
     by_unit = live_data.units(data)
     owners = quest_owners(data) if solo else None
     wanted = set()
@@ -196,9 +199,19 @@ def plan(data, units, counts=None, solo=False, ex=()):
     out = []
     for eid, ev in data["events"].items():
         for q in ev["quests"]:
-            if (eid, q.get("tab"), q["title"]) in wanted:
+            if (quest_key(eid, q) in own[eid] if eid in own
+                    else (eid, q.get("tab"), q["title"]) in wanted):
                 out.append((eid, q))
     return out
+
+
+def solo_left_out(data, units, counts=None, solo=False, ex=(), own=None):
+    """The stages Solo stages only leaves out of this run: [(event id, quest)]."""
+    if not solo:
+        return []
+    kept = {quest_key(e, q) for e, q in plan(data, units, counts, solo, ex, own)}
+    return [(e, q) for e, q in plan(data, units, counts, False, ex, own)
+            if quest_key(e, q) not in kept]
 
 
 def unlock_reason(ev, units):
@@ -449,20 +462,24 @@ class BoxFarm(genesis_farm.GenesisFarm):
                       f"  {name}: can't skip - no attempt left, or not cleared by hand yet")
 
     # ---------- run ----------
-    def run(self, units, counts=None, solo=False, ex=()):
+    def run(self, units, counts=None, solo=False, ex=(), own=None):
         """units: the ticked units; ex: the event ids whose EX stages are ticked (skip-ticketed
-        even when playing on auto)."""
-        ex = set(ex or ())
-        order = plan(self.data, units, counts, solo, ex)
+        even when playing on auto); own: {event id: {quest keys}}, stages picked one by one."""
+        ex, own = set(ex or ()), own or {}
+        order = plan(self.data, units, counts, solo, ex, own)
         todo = [(e, q) for e, q in order
                 if not self.counter.finished(quest_key(e, q), q.get("max") or 1)]
         names = lambda lst: ", ".join(q["title"] for _, q in lst)
         unlock_on = self.mapper.free_unlock   # the page's "free archive unlocks" switch
-        who = list(units) + (["EX stages"] if ex else [])
+        who = list(units) + (["EX stages"] if ex else []) + (["your own stages"] if own else [])
         self.log(f"Box farm{' (playing on auto)' if self.autoplay else ''}: {', '.join(who)} -> "
                  f"{len(order)} quest{'s' if len(order) != 1 else ''}"
                  + (f", {len(order) - len(todo)} already done today" if len(todo) < len(order) else "")
                  + (f": {names(todo)}" if todo else ""))
+        out = solo_left_out(self.data, units, counts, solo, ex, own)
+        if out:   # 2.7: a friend saw "every stage skipped" with it on - say what it left out
+            self.log(f"  Solo stages only leaves out {len(out)} stage{'s' * (len(out) != 1)} that "
+                     f"also drop{'s' * (len(out) == 1)} units you haven't ticked: {names(out)}")
         off = {}   # events that can't be opened this run (ended / locked): their quests skipped
         try:
             for eid, q in todo:
@@ -472,8 +489,9 @@ class BoxFarm(genesis_farm.GenesisFarm):
                     self.here = None
                 st = {"stage": q["title"]}
                 self.source = self.data["events"].get(eid, {}).get("name") or eid
-                # ticking an event's EX stages lets its free unlock be used, as a main unit does
-                why = "" if eid in ex else unlock_reason(self.data["events"].get(eid, {}), units)
+                # ticking an event's EX stages (or its stages one by one) lets its free unlock be
+                # used, as a main unit does
+                why = "" if eid in ex or eid in own else unlock_reason(self.data["events"].get(eid, {}), units)
                 self.mapper.free_unlock = unlock_on and not why
                 self.mapper.no_unlock_note = why
                 while True:

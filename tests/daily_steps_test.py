@@ -302,7 +302,7 @@ class LongList(event_scan.EventScanner):
         for i in range(self.n):
             y = 0.25 + i * 0.245 - off
             if 0.2 < y < 0.92:
-                out[f"b{i:02d}"] = {"y": y, "text": f"banner {i}"}
+                out[f"b{i:02d}"] = {"x": 0.5, "y": y, "text": f"banner {i}"}
         return out
 
 
@@ -345,6 +345,97 @@ def t_runs_a_day_caps_a_stage():
     assert go(0, 7, 20)[0] == [7]
     assert go(0, None, 4)[0] == [4]
     assert go(0, 7, None)[0] == [7]
+
+
+def t_the_stages_own_list_comes_first():
+    """2.7: a Daily Quests stage after an Event Quest one used to search the whole open list
+    first (they look alike), then the right one."""
+    import types
+    f = daily_farm.DailyFarm.__new__(daily_farm.DailyFarm)
+    assert f.tries_for("daily", "event") == ["daily", "event"]
+    assert f.tries_for("daily", "daily") == [None, "event"]
+    assert f.tries_for("event", None) == ["event", "daily"]
+    assert f.tries_for(None, "event") == [None, "daily"] and f.tries_for(None, None) == ["daily", "event"]
+    f.rows, f.open_list = [{"id": "x1", "list": "event"}, {"id": "x2", "list": "daily"}], "daily"
+    shown = {"x1": {}}
+    f.scanner = types.SimpleNamespace(visible_events=lambda: shown)
+    f.on_chapter_list = lambda: True
+    assert f.list_now() == "event"          # what shows beats what was opened last
+    shown = {"unknown": {}}
+    assert f.list_now() == "daily"
+    f.on_chapter_list = lambda: False
+    assert f.list_now() is None
+    # a stage saved without its list (Spirit Forest, live 2026-12-20): the scan knows it
+    store = daily_model.empty()
+    daily_model.put_banner(store, daily_model.make_banner("forest", "event",
+                                                          [{"title": "Spirit Forest"}]))
+    real, daily_model.load = daily_model.load, lambda: store
+    try:
+        assert f.list_of({"id": "forest", "list": None}) == "event"
+        assert f.list_of({"id": "forest", "list": "daily"}) == "daily"
+        assert f.list_of({"id": "new", "list": None}) is None
+    finally:
+        daily_model.load = real
+
+
+class Rows:
+    """A chapter of "Featuring Soul Shards" rows, four on screen at a time, as the game's."""
+
+    def __init__(self, units, sub=True):
+        self.units, self.sub, self.top = units, sub, 0
+
+    def rows(self):
+        return [{"y": 0.3 + 0.16 * k, "unit": u,
+                 "text": "0 | / | 3 | Available | 7 | Featuring Soul Shards | "
+                         + (f"Featuring {u} Soul Shards | " if self.sub else "") + "32"}
+                for k, u in enumerate(self.units[self.top:self.top + 4])]
+
+    def find(self, path):
+        return True
+
+    def scroll_list(self, which, v):
+        self.top = round((1 - v) * (len(self.units) - 4))
+
+
+def t_a_stage_past_the_fourth_is_found_by_its_unit():
+    """2.7 (the user's own logs, 2026-12-18 and 19): Tamis (5th), Nimul (5th) and Andechs (6th)
+    were skipped - the nth row was counted among those on screen."""
+    units = ["Shahel", "Irene", "Caesar", "Benika", "Tanosuke", "Andechs", "Ryui", "Mikasa"]
+    for n, u in enumerate(units, 1):
+        f = daily_farm.DailyFarm.__new__(daily_farm.DailyFarm)
+        f.scanner = Rows(units)
+        f.stage_rows = f.scanner.rows
+        row = f.find_row("Featuring Soul Shards", n, f"Featuring {u} Soul Shards")
+        assert row and row["unit"] == u, (u, row)
+    assert f.find_row("Featuring Soul Shards", 1, "Featuring Nobody Soul Shards") is None
+    f.scanner = Rows(units, sub=False)       # rows that don't say whose: by its place, as before
+    f.stage_rows = f.scanner.rows
+    assert f.find_row("Featuring Soul Shards", 2, "Featuring Irene Soul Shards")["unit"] == "Irene"
+
+
+def t_open_event_has_no_gaps():
+    """2.7: opening a banner looked for it at eleven fixed stops, so on a long list some were
+    "not in Daily Quests or Event Quest" - it goes through the list as the scan does now."""
+    for i in (0, 7, 23, 44):
+        sc = LongList(45)
+        sc.back_to_event_list = lambda: None
+        at = [None]
+
+        def tap(p, sc=sc, at=at):
+            at[0] = next(n for n, e in sc.visible_events().items() if (e["x"], e["y"]) == p)
+        sc.settled_event = lambda name, sc=sc: sc.visible_events().get(name)
+        sc.tap, sc.wait_for, sc.sleep = tap, lambda fn, s: True, lambda s: None
+        sc.open_event(f"b{i:02d}")
+        assert at[0] == f"b{i:02d}"
+        first = len(sc.stops)
+        sc.scroll_list(None, 1.0)
+        sc.open_event(f"b{i:02d}")             # again: straight to where it was seen
+        assert len(sc.stops) - first <= 2, (i, first, len(sc.stops))
+    try:
+        sc.open_event("gone")
+        raise AssertionError("opened a banner that isn't there")
+    except RuntimeError as e:
+        assert "not in the event list" in str(e)
 
 
 def main():

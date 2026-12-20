@@ -23,6 +23,7 @@ Per step, set on the steps window:
   fail      when it doesn't work: stop (default), skip it, or wait for it once more (retry)
   allow     a Buy / Exchange-type button the player allowed by hand: pressed only after its
             popup was read and says nothing of gems (never set by recording or by a file)
+  delay     seconds to wait before the step, once its button is there (2.7)
 
 The guard (guard.py) runs on every press, as for the farms. On top of it:
 - a button the guard never allows (Buy, Summon, Exchange, Update ...) is recorded as a step that
@@ -32,7 +33,9 @@ The guard (guard.py) runs on every press, as for the farms. On top of it:
   that mentions gems is refused, even though it was recorded (Zeni, coins and items may be
   spent: 2.5.2).
 
-Played from the home screen (recording starts there too), with the standard interrupts (known
+Played from the home screen (recording starts there too) or, for a chore set to start where you
+are ("start": "here", 2.7 - upgrading the rune that's open, say), from the screen showing, which
+has to be the one its first step was recorded on. With the standard interrupts (known
 popups, menu dialogs, loading), so a Login Bonus in the way is closed and the chore goes on.
 """
 import json
@@ -54,6 +57,12 @@ AGAIN_MAX = 2             # at most this many times
 AGAIN = " (again)"
 SAME_GAP = 1.0            # s before pressing the same button twice in a row (the screen changes)
 HOLD_MIN, HOLD_MAX = 0.6, 10.0
+MAX_DELAY = 120.0         # s: the longest wait a step can be given
+STEADY = 0.8              # s a screen's buttons must stay put before a press by place (2.7)
+STEADY_MAX = 10.0         # s at most for that (a screen that never stops moving)
+STILL = 0.3               # s a button must stay in one place before it's pressed
+STARTS = ("home", "here")
+BAR = re.compile(r"scroll[ _]?bar|/Sliding[ _]Area", re.I)   # a list's scroll bar
 WALK_STEP, WALK_LEAST = 0.1, 0.0125   # a row search's stops through a list (halved on a gap)
 MOD_FOR = "1.3.4"         # holds, sliders, typing, rows by id
 
@@ -120,6 +129,8 @@ def describe(st):
 def options_text(st):
     """The step's own settings in a few words ("" for none): shown under it on the page."""
     out = []
+    if st.get("delay"):
+        out.append(f"waits {st['delay']:g} s first")
     if st.get("optional"):
         out.append("only if it shows")
     if st.get("repeat"):
@@ -283,7 +294,8 @@ class Recording:
             to = (0.0 if dy < 0 else 1.0) if abs(dy) >= abs(dx) else (1.0 if dx < 0 else 0.0)
             st = {"do": "scroll", "list": n.get("list") or "", "x": n.get("fx"), "y": n.get("fy"),
                   "to": to, "gap": gap, "screen": self.where, "_n": n["n"]}
-            if not st["list"]:
+            if not st["list"]:   # it moved no list (a scroll bar dragged, a map): can't be played
+                self.skipped.append((n["n"], "a drag that moved no list (drag the list itself)"))
                 return
             self.pos[st["list"]] = to
             if self._steps and self._steps[-1]["do"] == "scroll" and \
@@ -404,15 +416,17 @@ def _file(cid):
     return FOLDER / f"{cid}.json"
 
 
-def save(name, steps, cid=None, tried=None):
+def save(name, steps, cid=None, tried=None, start=None):
     """Save a chore; returns its id. tried: it has been played once with the player saying yes
-    to each press (None: as it was)."""
+    to each press (None: as it was). start: "home" or "here" (None: as it was)."""
     FOLDER.mkdir(parents=True, exist_ok=True)
     cid = cid or uuid.uuid4().hex[:8]
     old = load(cid) if _file(cid).exists() else {}
     data = {"v": 2, "name": guard.clean(name) or "Chore", "steps": list(steps),
             "made": old.get("made") or time.strftime("%Y-%m-%d %H:%M"),
             "tried": bool(old.get("tried")) if tried is None else bool(tried)}
+    if (start or old.get("start")) == "here":
+        data["start"] = "here"
     tmp = _file(cid).with_suffix(".tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(_file(cid))
@@ -420,8 +434,8 @@ def save(name, steps, cid=None, tried=None):
 
 
 # edits that change what is pressed: the chore has to be tried again before My Day plays it
-CHANGES_PLAY = {"remove", "move", "append", "set"}
-SETTABLE = ("find", "pick", "optional", "repeat", "fail", "allow")
+CHANGES_PLAY = {"remove", "move", "append", "set", "start"}
+SETTABLE = ("find", "pick", "optional", "repeat", "fail", "allow", "delay")
 
 
 def _set(st, key, value):
@@ -470,6 +484,18 @@ def _set(st, key, value):
             st.pop("fail", None)
         else:
             st["fail"] = value
+    elif key == "delay":
+        try:
+            n = float(value or 0)
+        except (TypeError, ValueError):
+            raise EditError("the wait is a number of seconds")
+        if not n >= 0:   # (not a number either)
+            raise EditError("the wait is a number of seconds")
+        n = round(min(MAX_DELAY, n), 1)
+        if n:
+            st["delay"] = n
+        else:
+            st.pop("delay", None)
     elif key == "allow":
         if not st.get("spends"):
             raise EditError("that step doesn't spend anything")
@@ -489,7 +515,9 @@ def edit(cid, op, i=None, value=None, key=None):
       move    step i moves by value (-1 up, +1 down)
       append  value = more steps (recorded with "Record more"), added at the end
       set     step i's setting `key` (SETTABLE) becomes value
-    remove / move / append / set make it untried: Try it again before My Day plays it."""
+      start   where it starts: value "home" or "here"
+    remove / move / append / set / start make it untried: Try it again before My Day plays it
+    (not a step's wait: that changes nothing it presses)."""
     d = load(cid)
     steps = [dict(s) for s in d["steps"]]
 
@@ -502,8 +530,12 @@ def edit(cid, op, i=None, value=None, key=None):
             raise EditError(f"no step {i + 1}")
         return i
 
-    name = d["name"]
-    if op == "rename":
+    name, start = d["name"], None
+    if op == "start":
+        if value not in STARTS:
+            raise EditError(f"unknown start {value!r}")
+        start = value
+    elif op == "rename":
         name = guard.clean(value)[:40]
         if not name:
             raise EditError("a chore needs a name")
@@ -532,7 +564,8 @@ def edit(cid, op, i=None, value=None, key=None):
         _set(steps[step(i)], key, value)
     else:
         raise EditError(f"unknown edit {op!r}")
-    save(name, steps, cid, tried=False if op in CHANGES_PLAY else None)
+    save(name, steps, cid, start=start,
+         tried=False if op in CHANGES_PLAY and not (op == "set" and key == "delay") else None)
     return load(cid)
 
 
@@ -556,7 +589,7 @@ def delete(cid):
 
 
 def all_chores():
-    """[{id, name, steps (count), tried}] by name."""
+    """[{id, name, steps (count), tried, here (starts where you are)}] by name."""
     out = []
     if FOLDER.is_dir():
         for f in FOLDER.glob("*.json"):
@@ -565,7 +598,7 @@ def all_chores():
             except (OSError, ValueError):
                 continue
             out.append({"id": d["id"], "name": d["name"], "steps": len(d["steps"]),
-                        "tried": bool(d.get("tried"))})
+                        "tried": bool(d.get("tried")), "here": d.get("start") == "here"})
     return sorted(out, key=lambda c: c["name"].lower())
 
 
@@ -586,6 +619,8 @@ def export(cid, path):
     d = load(cid)
     steps = [{k: v for k, v in s.items() if k != "allow"} for s in d["steps"]]
     data = {"tacmonkey_chore": 2, "name": d["name"], "steps": steps}
+    if d.get("start") == "here":
+        data["start"] = "here"
     with open(path, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=1)
 
@@ -649,7 +684,7 @@ def clean_steps(steps):
         name = guard.clean(st.get("name"))[:40]
         if name:
             p["name"] = name
-        for key in ("find", "pick", "optional", "repeat", "fail"):
+        for key in ("find", "pick", "optional", "repeat", "fail", "delay"):
             if key in st:
                 try:
                     _set(p, key, st[key])
@@ -684,7 +719,8 @@ def import_file(path):
     base, n = name, 2
     while name.lower() in have:
         name, n = f"{base[:35]} ({n})", n + 1
-    return save(name, steps, tried=False), name, left
+    start = "here" if d.get("start") == "here" else None
+    return save(name, steps, tried=False, start=start), name, left
 
 
 def file_name(name):
@@ -936,6 +972,65 @@ def _check(st):
     return lambda s: _matches(s, st) or None
 
 
+def _steady(run, st):
+    """2.7: before a press by its place - wait until the screen has stopped changing (the same
+    buttons in the same places for STEADY s) and, when the button that was there while recording
+    is known, until it's up. A page still loading has its frame already, so the screen's name
+    alone came too soon. Gives up waiting after STEADY_MAX s and presses anyway, unless nothing
+    at all can be pressed (a loading screen)."""
+    began = since = run.now()
+    last = None
+    end = began + STEADY_MAX * max(1.0, run.lag())
+    while True:
+        els = run.read().usable()
+        seen = {(e["path"], round(e["x"], 2), round(e["y"], 2)) for e in els}
+        if seen != last:
+            last, since = seen, run.now()
+        there = not st.get("path") or any(e["path"] == st["path"] for e in els)
+        if els and there and run.now() - since >= STEADY:
+            return
+        if run.now() > end:
+            if not els:
+                run.fail(f"couldn't {describe(st)}: the screen was still loading", run.current,
+                         "missing")
+            return
+        run.sleep(0.2)
+
+
+def _still(run, st, m):
+    """2.7: the step's buttons once the one to press has stayed in one place for STILL s (a page
+    sliding in takes the press with it). The last ones seen if it never stops."""
+    spot, since = None, run.now()
+    end = since + 4.0 * max(1.0, run.lag())
+    while run.now() < end:
+        e = _nearest(m, st)
+        here = (round(e["x"], 3), round(e["y"], 3))
+        if here != spot:
+            spot, since = here, run.now()
+        elif run.now() - since >= STILL:
+            break
+        run.sleep(0.15)
+        m = _matches(run.read(), st) or m
+    return m
+
+
+def _waited(run, st, m):
+    """The step's own wait, then a fresh look: what it matched may have moved or gone."""
+    if not st.get("delay"):
+        return m
+    run.sleep(float(st["delay"]))
+    check = _check(st)
+    end = run.now() + 5.0 * max(1.0, run.lag())
+    while True:
+        m = check(run.read())
+        if m:
+            return m
+        if run.now() > end:
+            run.fail(f"couldn't {describe(st)}: it was gone after the {st['delay']:g} s wait",
+                     run.current, "missing")
+        run.sleep(0.3)
+
+
 def _ask(ask, st):
     if ask and not ask(describe(st), st):
         from mod_client import Stop
@@ -956,6 +1051,7 @@ def _spot(run, st):
 def _action(st, ask, again=None):
     def act(run, m):
         do = st.get("do")
+        m = _waited(run, st, m)
         if do == "scroll":
             _ask(ask, st)
             r = _send_until(run, st, f"scroll {st['x']:.4f} {st['y']:.4f} {st['to']}")
@@ -980,10 +1076,12 @@ def _action(st, ask, again=None):
             _ask(ask, st)
             run.press(m, run.current, "Back")
             return
-        if st.get("find") == "spot":
+        if st.get("find") == "spot" or _on_bar(st):
+            _steady(run, st)
             _ask(ask, st)
             run.tap_at((st["x"], st["y"]), run.current, describe(st))
             return
+        m = _still(run, st, m)
         if st.get("pick") and isinstance(m, list):
             e = _picked(m, st)
         elif st.get("row"):
@@ -1014,6 +1112,33 @@ def _action(st, ask, again=None):
             again.update(run=run, at=run.now(), n=0, path=e["path"], x=e["x"], y=e["y"],
                          screen=screen_of(run.screen.els if run.screen else []))
     return act
+
+
+def _on_bar(st):
+    """A press on a list's scroll bar: pressed where the player pressed it - the middle of the
+    bar is another place in the list (2.7)."""
+    return (st.get("do") == "press" and bool(BAR.search(str(st.get("path") or "")))
+            and st.get("x") is not None and st.get("y") is not None)
+
+
+def start_screen(chore):
+    """The screen a "start where you are" chore has to be started on ("" if not known)."""
+    return next((st["screen"] for st in chore["steps"][:1] if st.get("screen")), "")
+
+
+def here_problem(chore, els):
+    """Why a "start where you are" chore can't start on this screen, or ""."""
+    st = chore["steps"][0]
+    screen = flow.Screen(els)
+    if st.get("find") != "spot" and st.get("do") in ("press", "hold") and _matches(screen, st):
+        return ""
+    want, got = start_screen(chore), screen_of(els)
+    if want and got == want:
+        return ""
+    if not want and st.get("do") not in ("press", "hold"):
+        return ""   # nothing to go by
+    return (f"it starts from {want or 'the screen with ' + describe(st)[6:]}"
+            + (f", the game shows {got}" if got else "") + ": open that first")
 
 
 def _can_again(steps, i):

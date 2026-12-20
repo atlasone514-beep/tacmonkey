@@ -283,6 +283,7 @@ class Api(EditorMixin, DevMixin):
         self._q_report = None    # 2.5: the last end report (day_report), read from disk once
         self._rec = None         # 2.5: the chore being recorded (chores.Recording), till saved
         self._rec_live = False   # still recording (the player is playing)
+        self._rec_here = False   # the recording started on the screen showing, not on home
         self._rec_into = None    # Record more: the chore the new steps go on the end of
         self._ask = None         # a chore's first try: the press it's asking about, or None
         self._ask_got = threading.Event()
@@ -429,12 +430,16 @@ class Api(EditorMixin, DevMixin):
             import updater
             updater.launch(arg)
         elif what == "classic":
-            if getattr(sys, "frozen", False):
-                subprocess.Popen([sys.executable, "--classic"], cwd=str(app_config.APP_DIR))
-            else:
-                exe = sys.executable.replace("python.exe", "pythonw.exe")
-                subprocess.Popen([exe, str(app_config.RES_DIR / "farm_ui.pyw"), "--classic"],
-                                 cwd=str(app_config.RES_DIR))
+            try:
+                if getattr(sys, "frozen", False):
+                    subprocess.Popen([sys.executable, "--classic"], cwd=str(app_config.APP_DIR))
+                else:
+                    exe = sys.executable.replace("python.exe", "pythonw.exe")
+                    subprocess.Popen([exe, str(app_config.RES_DIR / "farm_ui.pyw"), "--classic"],
+                                     cwd=str(app_config.RES_DIR))
+            except OSError:   # (blocked by an antivirus, say)
+                app_config.log_error("TACMonkey, starting the old window")
+                raise
 
     def _task_now(self):
         """The queue task running now and how long it has run, for the Today page's clock."""
@@ -499,8 +504,7 @@ class Api(EditorMixin, DevMixin):
                 self._s.save()
             return
         tasks = [{"id": "daily", "kind": "daily", "on": bool(self._daily.rows())},
-                 {"id": "box", "kind": "box", "on": bool(self._box.picks("box")
-                                                         or self._box.picks("hard"))},
+                 {"id": "box", "kind": "box", "on": bool(self._box.jobs())},
                  {"id": "ex", "kind": "ex", "on": False},
                  {"id": "shops", "kind": "shops", "on": False},
                  {"id": "wishlist", "kind": "wishlist", "on": False}]
@@ -539,6 +543,7 @@ class Api(EditorMixin, DevMixin):
             if not c:
                 return "its recording is gone"
             return f"{c['steps']} step{'' if c['steps'] == 1 else 's'}" + \
+                (" · starts where you are" if c["here"] else "") + \
                 ("" if c["tried"] else " · try it once first (Try)")
         if k == "wishlist":
             if not self._s.flag("shop_buy"):
@@ -574,7 +579,8 @@ class Api(EditorMixin, DevMixin):
         for t in self.queue_tasks():
             if t["id"] == tid:
                 if field == "on":
-                    t["on"] = bool(value)
+                    c = self._chore_info(t.get("chore")) if t["kind"] == "chore" else None
+                    t["on"] = bool(value) and not (c and c["here"])   # 2.7: only its ▶ plays it
                 elif field == "runs":
                     t["runs"] = max(0, int(value or 0))
                 elif field == "mins":   # 2.5: the task's time limit; 0 = the default
@@ -602,7 +608,8 @@ class Api(EditorMixin, DevMixin):
             if self._chore_info(script) and not any(t.get("chore") == script
                                                     for t in self.queue_tasks()):
                 self._s["queue"]["tasks"].append({"id": uuid.uuid4().hex[:8], "kind": "chore",
-                                                  "chore": script, "on": True})
+                                                  "chore": script,
+                                                  "on": not self._chore_info(script)["here"]})
                 self._s.save()
             return self.today()
         if kind != "script" and any(t["kind"] == kind for t in self.queue_tasks()):
@@ -871,7 +878,7 @@ class Api(EditorMixin, DevMixin):
         if k == "wishlist":
             return self._wishlist_work
         if k == "chore":
-            return lambda r: self._chore_work(r, t.get("chore"))
+            return lambda r: self._chore_work(r, t.get("chore"), day=True)
         script, runs = t.get("script"), t.get("runs") or None
         return lambda r: self._script_work(r, script, runs)
 
@@ -890,7 +897,7 @@ class Api(EditorMixin, DevMixin):
                 "spends": bool(s.get("spends")), "allow": bool(s.get("allow")),
                 "find": s.get("find") or "auto", "pick": s.get("pick") or "",
                 "optional": bool(s.get("optional")), "repeat": int(s.get("repeat") or 0),
-                "fail": s.get("fail") or "stop", "n": s.get("_n"),
+                "fail": s.get("fail") or "stop", "n": s.get("_n"), "delay": s.get("delay") or 0,
                 "can": {"find": press, "id": bool(s.get("rowid")),
                         "spot": press and not s.get("answer") and not s.get("spends"),
                         "pick": plain and bool(s.get("row") or s.get("list")),
@@ -900,7 +907,7 @@ class Api(EditorMixin, DevMixin):
         if not self._rec:
             return None
         into = self._chore_info(self._rec_into) if self._rec_into else None
-        return {"live": self._rec_live,
+        return {"live": self._rec_live, "here": self._rec_here,
                 "steps": [self._step_view(s) for s in self._rec.steps(keep_n=True)],
                 "skipped": self._rec.skipped_text(), "into": into["name"] if into else None}
 
@@ -924,22 +931,26 @@ class Api(EditorMixin, DevMixin):
             return {"error": str(e)}
         return self.today()
 
-    def chore_record(self, into=None):
+    def chore_record(self, into=None, here=False):
         """Start recording: the game goes to the home screen, then every press the player makes
         is noted (mod 1.3.3) until chore_record_stop. into: a chore's id - Record more, the new
         steps go on its end (record from where its last step leaves the game: home first all
-        the same, so play the start again if it needs it)."""
+        the same, so play the start again if it needs it). here (2.7): record from the screen the
+        game is on, for a chore that starts where you are."""
         if self._runner.busy():
             return {"error": "something is running: stop it first"}
         if into and not self._chore_info(into):
             return {"error": "that chore is gone"}
+        here = bool(here) or bool(into and self._chore_info(into)["here"])
         self._rec, self._rec_live, self._rec_into = self._new_recording(), True, into or None
+        self._rec_here = here
 
         def work(r):
             try:
                 self._rec.start()   # NoMod before going anywhere
-                r.set_status("going to the home screen")
-                self._go_home(r)
+                if not here:
+                    r.set_status("going to the home screen")
+                    self._go_home(r)
                 self._rec.start()   # presses made on the way home aren't part of it
                 r.log("Recording: do the chore in the game now, then press Stop recording.")
                 r.set_status("recording your presses")
@@ -974,6 +985,18 @@ class Api(EditorMixin, DevMixin):
     def _go_home(self, r):
         genesis_farm.GenesisFarm(**self._common(r)).navigator.go("home")
 
+    def _here_problem(self, d, r):
+        """Why the chore can't start on the screen showing, or "" (looked at for a few s: the
+        game may be between two screens)."""
+        f = genesis_farm.GenesisFarm(**self._common(r))
+        for n in range(4):
+            why = chores.here_problem(d, f.elements())
+            if not why:
+                return ""
+            if n < 3:
+                f.sleep(1.0)
+        return why
+
     def _chore_play(self, d, r, ask, on_fail=None):
         chores.play(d, genesis_farm.GenesisFarm(**self._common(r)), ask=ask, on_fail=on_fail)
 
@@ -998,7 +1021,7 @@ class Api(EditorMixin, DevMixin):
                 return {"error": str(e)}
             self._rec = self._rec_into = None
             return {**self.today(), "saved": cid, "chore": self.chore_steps(cid)}
-        cid = chores.save(name, steps)
+        cid = chores.save(name, steps, start="here" if self._rec_here else None)
         self._rec = None
         self.queue_add("chore", cid)
         return {**self.today(), "saved": cid}
@@ -1014,12 +1037,13 @@ class Api(EditorMixin, DevMixin):
         except (OSError, ValueError):
             return {"error": "that chore is gone"}
         return {"id": cid, "name": d["name"], "tried": bool(d.get("tried")),
+                "here": d.get("start") == "here", "from": chores.start_screen(d),
                 "steps": [self._step_view(s) for s in d["steps"]]}
 
     def chore_edit(self, cid, op, i=None, value=None, key=None):
         """Edit a saved chore (chores.edit): rename, label, remove, move, set (a step's own
         setting: key in chores.SETTABLE). Returns the chore's steps view and My Day."""
-        if op not in ("rename", "label", "remove", "move", "set"):
+        if op not in ("rename", "label", "remove", "move", "set", "start"):
             return {"error": f"unknown edit {op!r}"}
         if self._q_running or (self._runner.busy() and self._runner.kind == "chore"):
             return {"error": "wait until it has finished running"}
@@ -1029,7 +1053,16 @@ class Api(EditorMixin, DevMixin):
             return {"error": "that chore is gone"}
         except (OSError, ValueError) as e:
             return {"error": str(e)}
+        if op == "start" and value == "here":
+            self._untick_chore(cid)
         return {"chore": self.chore_steps(cid), "today": self.today()}
+
+    def _untick_chore(self, cid):
+        """A chore that starts where you are isn't part of the whole day's run: its ▶ plays it."""
+        for t in self.queue_tasks():
+            if t["kind"] == "chore" and t.get("chore") == cid:
+                t["on"] = False
+        self._s.save()
 
     def chore_delete(self, cid):
         if self._q_running:
@@ -1140,9 +1173,10 @@ class Api(EditorMixin, DevMixin):
         self._ask_got.set()
         return True
 
-    def _chore_work(self, r, cid, ask=None, on_fail=None):
-        """Play a chore from the home screen. Without ask (the routine), only a chore that has
-        been tried once. on_fail: a failed step is asked about on the page (you're there)."""
+    def _chore_work(self, r, cid, ask=None, on_fail=None, day=False):
+        """Play a chore from the home screen, or from the one showing for a chore that starts
+        where you are (never in the whole day's run: day). Without ask (the routine), only a chore
+        that has been tried once. on_fail: a failed step is asked about on the page (you're there)."""
         import flow
         try:
             d = chores.load(cid)
@@ -1150,8 +1184,15 @@ class Api(EditorMixin, DevMixin):
             raise Failed("its recording is gone")
         if ask is None and not d.get("tried"):
             raise Failed(f"{d['name']} hasn't been tried yet: press Try on My Day first")
-        r.set_status("going to the home screen")
-        self._go_home(r)
+        if d.get("start") == "here":
+            if day:
+                raise Failed(f"{d['name']} starts where you are: play it with its ▶")
+            why = self._here_problem(d, r)
+            if why:
+                raise Failed(f"{d['name']}: {why}")
+        else:
+            r.set_status("going to the home screen")
+            self._go_home(r)
         r.set_status(d["name"])
         skipped = []
         if on_fail:
@@ -1211,7 +1252,7 @@ class Api(EditorMixin, DevMixin):
             return "Nothing ticked on Box events."
         live = self._box.live
         counts, gcounts = self._box.counts("box"), self._box.counts("hard")
-        ex = set(self._box.picks("boxex"))
+        ex, own, memo = set(self._box.picks("boxex")), self._box.own(), {}
         common = self._common(r)
         used, failed = 0, []
         play = self._s.flag("box_play")
@@ -1220,13 +1261,16 @@ class Api(EditorMixin, DevMixin):
         extra = dict(play=play, party=self._box.party_for, on_parties=self._got_parties)
         known = [p for p in self._s.get("parties") or [] if isinstance(p, str)]
         if play:
-            r.log("Playing on auto: " + self._box.party_text(), "info")
+            r.log("Playing on auto: " + self._box.party_text()
+                  + (", except the events and stages with a team of their own"
+                     if self._box.teams() else ""), "info")
         mini = 0
         for kind, eid, units in jobs:
             if r.stop.is_set():
                 return "Stopped."
             title = (live["events"][eid].get("name") or eid) if kind == "box" else "Genesis"
-            who = list(units) + (["EX stages"] if kind == "box" and eid in ex else [])
+            who = ["your own stages"] if eid in own else \
+                list(units) + (["EX stages"] if kind == "box" and eid in ex else [])
             r.log(f"=== {title}: {', '.join(who)} ===", "info")
             r.put("box", eid=eid or "genesis", st="run")
             f = None
@@ -1236,14 +1280,17 @@ class Api(EditorMixin, DevMixin):
                     f = box_farm.BoxFarm(data=data, counter=box_farm.DayCounter(),
                                          **extra, **common)
                     f.leaves_used, f.mini_used, f.parties_known = used, mini, known
+                    f.party_memo = memo
                     f.mapper.free_unlock = self._s.flag("archive_unlock", True)
                     f.mapper.spend = self._archive_spend()
                     reason = f.run(units, counts, self._box.solo_now(),
-                                   ex={eid} if eid in ex else ())
+                                   ex={eid} if eid in ex and eid not in own else (),
+                                   own={eid: own[eid]} if eid in own else None)
                 else:
                     f = genesis_farm.GenesisFarm(mode="hard", counter=box_farm.DayCounter(),
                                                  record=True, **extra, **common)
                     f.leaves_used, f.mini_used, f.parties_known = used, mini, known
+                    f.party_memo = memo
                     reason = f.run(units, gcounts, self._s.flag("genesis_solo"))
             except RuntimeError as e:
                 failed.append(title)
@@ -1763,6 +1810,30 @@ class Api(EditorMixin, DevMixin):
             self._box.set_solo(str(eid), bool(on))
         return self.box_view()
 
+    def box_event(self, eid, on):
+        """2.7: an event's box in the clear order list ("genesis": Genesis Hard)."""
+        if not self._runner.busy():
+            self._box.tick_event(str(eid), bool(on))
+        return self.box_view()
+
+    def box_stage(self, eid, key, on):
+        """2.7: one stage of an event ("*": all). The event then farms its own picks."""
+        if not self._runner.busy():
+            self._box.tick_stage(str(eid), str(key), bool(on))
+        return self.box_view()
+
+    def box_follow(self, eid):
+        """2.7: the event goes back to the stages its ticked units need."""
+        if not self._runner.busy():
+            self._box.follow_units(str(eid))
+        return self.box_view()
+
+    def box_team(self, key, name):
+        """2.7: the party for one stage (its key) or a whole event (its id); "" = as the rest."""
+        if not self._runner.busy():
+            self._box.set_team(key, name)
+        return self.box_view()
+
     def box_order(self, key):
         if not self._runner.busy():
             o = key.split(",") if key else []
@@ -1861,7 +1932,9 @@ class Api(EditorMixin, DevMixin):
         script = self._s.get("script") or app_config.DEFAULT_SCRIPT
         goals = {g["name"]: g for g in item_goal.load_goals(script) if g.get("name")}
         rows = shop_model.shops_view(self._shops, sort, self._s.get("shop_desc", True), goals)
-        key = key or self._s.get("web_shop") or (rows[0]["key"] if rows else None)
+        key = key or self._s.get("web_shop")
+        if rows and not shop_model.find(self._shops, key):   # none open yet, or it was deleted
+            key = next((r for r in rows if not r["hidden"]), rows[0])["key"]
         one = shop_model.shop_view(self._shops, key, show) if key else None
         if key and one:
             self._s["web_shop"] = key
@@ -1911,6 +1984,13 @@ class Api(EditorMixin, DevMixin):
     def shop_hide(self, key, on):
         shop_model.hide(self._shops, key, bool(on))
         return self._shops_saved(key)
+
+    def shop_remove(self, key):
+        """2.7: delete a shop from the page (a read that went wrong, a shop that's gone)."""
+        if self._runner.busy():
+            return {"error": "something is running: stop it first"}
+        shop_model.remove(self._shops, key)
+        return self._shops_saved(None)
 
     def shop_goal_all(self):
         """One item goal per shop with something ticked, on the current script."""

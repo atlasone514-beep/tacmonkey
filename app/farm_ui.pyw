@@ -1254,12 +1254,17 @@ if __name__ == "__main__":
             app_config.log_error("TACMonkey 2.0 window (opened the old window instead)")
     elif why:
         app_config.log_error(f"TACMonkey 2.0 window: {why} - opened the old window instead")
-    root = tk.Tk()
-    try:   # the TACMonkey icon, for this window and every window it opens
-        root.iconphoto(True, tk.PhotoImage(file=str(app_config.RES_DIR / "icon.png")))
-    except tk.TclError:
-        pass
-    app = App(root)
+    try:
+        root = tk.Tk()
+        try:   # the TACMonkey icon, for this window and every window it opens
+            root.iconphoto(True, tk.PhotoImage(file=str(app_config.RES_DIR / "icon.png")))
+        except tk.TclError:
+            pass
+        app = App(root)
+    except Exception as e:   # 2.7: a friend's old window never opened, and nothing said why
+        app_config.log_error("TACMonkey, opening the old window")
+        web_main.old_window_failed(e)
+        sys.exit(1)
     if why:   # 2.0 couldn't open here: say why in this window's log
         app.log(f"The new 2.0 window can't open on this PC: {why}. This is the old window - "
                 "everything works the same here.", "warn")

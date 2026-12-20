@@ -146,12 +146,31 @@ class EventScanner(ModClient):
                 step /= 2   # too far: the same stop again, half as far from the one before
                 v = min(1.0, last[0] - step)
                 continue
+            for name in here:
+                self.noted()[name] = v
             yield v, here
             if v <= 0:
                 break
             last = (v, here) if here else last
             v = max(0.0, v - step)
         self.scroll_list(EVENT_LIST, 1)
+
+    def noted(self):
+        """{event id: the scroll value it was last seen at} (2.7)."""
+        if "seen_at" not in self.__dict__:
+            self.seen_at = {}
+        return self.seen_at
+
+    def stops_for(self, name):
+        """Where to look for an event, the quickest first: what shows already, where it was seen
+        last (each stage of the Daily run used to walk the ~30 banners again, 30 s a time), then
+        the whole list."""
+        yield None, self.visible_events()
+        v = self.noted().get(name)
+        if v is not None:
+            self.scroll_list(EVENT_LIST, v)
+            yield v, self.visible_events()
+        yield from self.walk_events()
 
     def list_events(self):
         """Every event id in the list, top to bottom (the list is scrolled through)."""
@@ -178,12 +197,14 @@ class EventScanner(ModClient):
 
     def open_event(self, name, tries=3):
         self.back_to_event_list()
-        for step in range(11):
-            self.scroll_list(EVENT_LIST, 1 - step / 10)
-            if not self.visible_events().get(name):
+        for v, here in self.stops_for(name):   # 2.7: without gaps, as the scan (2.5.3)
+            if name not in here:
+                continue
+            e = self.settled_event(name)
+            if not e and v is None:   # it was sliding past as the list opened: look for it
                 continue
             for _ in range(tries):
-                e = self.settled_event(name)
+                e = e or self.settled_event(name)
                 if not e:
                     break
                 self.tap((e["x"], e["y"]))
@@ -192,6 +213,7 @@ class EventScanner(ModClient):
                     return
                 if not self.on_event_list():   # something else opened: not ours to retry
                     break
+                e = None
             raise RuntimeError(f"{name}: the event's quest list didn't open")
         raise RuntimeError(f"{name}: not in the event list")
 

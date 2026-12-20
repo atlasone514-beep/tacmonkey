@@ -360,6 +360,51 @@ def t_genesis_searches_a_moved_node():
         map_scan.MapScanner.node_spots = real_spots
 
 
+def t_own_stages_and_teams():
+    """2.7: exactly the stages picked by hand are farmed (whatever the units say), each with its
+    own party; a stage that keeps the game's party gets the one from before the first switch."""
+    import box_play
+    loot = lambda *us: [{"name": f"{u}'s Soul Shard", "type": "UnitPiece", "iname": u} for u in us]  # noqa: E731
+    data = {"format": 1, "events": {"ev1": {"name": "Box Event", "quests": [
+        {"title": t, "max": 3, "ap": 10, "loot": loot(*us)} for t, us in
+        (("A", ["Eins"]), ("B", ["Eins", "Zwei"]), ("C", ["Zwei"]))]}}}
+    key = {q["title"]: box_farm.quest_key("ev1", q) for q in data["events"]["ev1"]["quests"]}
+    titles = lambda *a, **k: [q["title"] for _e, q in box_farm.plan(data, *a, **k)]  # noqa: E731
+    assert titles(["Eins"]) == ["A", "B"] and titles(["Eins"], solo=True) == ["A"]
+    assert titles(["Eins"], solo=True, own={"ev1": {key["C"], key["B"]}}) == ["B", "C"]
+    out = box_farm.solo_left_out(data, ["Eins"], solo=True)
+    assert [q["title"] for _e, q in out] == ["B"], out
+    assert not box_farm.solo_left_out(data, ["Eins"])
+
+    f, g = farm()
+    now, used = ["General"], []
+    p = box_play.BoxPlayer(f)
+    p.party_now = lambda: now[0]
+
+    def play(name, runs, party):
+        used.append((name, party))
+        if party != "Keep current":
+            now[0] = party
+    p.play = play
+    for name, party in (("A", "Keep current"), ("B", "Boss"), ("C", "Keep current"), ("D", "VCR"),
+                        ("E", None)):
+        p.play_stage(name, 1, lambda: True, party)
+    assert used == [("A", "Keep current"), ("B", "Boss"), ("C", "General"), ("D", "VCR"),
+                    ("E", "General")], used
+
+
+def t_solo_says_what_it_leaves_out():
+    """2.7: a friend saw "every stage skipped": the log names the stages Solo leaves out."""
+    f, g = farm()
+    f.data = {"format": 1, "events": {"ev1": {"name": "Box Event", "quests": [
+        {"title": "Both", "max": 3, "ap": 10, "loot": [
+            {"name": f"{u}'s Soul Shard", "type": "UnitPiece", "iname": u} for u in ("Eins", "Zwei")]},
+        {"title": "Box Quest", "max": 3, "ap": 10, "loot": [
+            {"name": "Eins's Soul Shard", "type": "UnitPiece", "iname": "Eins"}]}]}}}
+    f.run(["Eins"], solo=True)
+    assert any("leaves out 1 stage that also drops" in m and "Both" in m for m in f.logs), f.logs
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

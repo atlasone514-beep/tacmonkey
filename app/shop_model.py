@@ -324,6 +324,15 @@ def hide(store, key, on=True):
         hidden.remove(key)
 
 
+def remove(store, key):
+    """2.7: take a shop off the page, with its ticks, amounts, name and hidden mark. A scan that
+    finds it in the game adds it again."""
+    store["shops"] = [s for s in store["shops"] if s["key"] != key]
+    for part in ("ticks", "want", "names"):
+        store.setdefault(part, {}).pop(key, None)
+    hide(store, key, False)
+
+
 def sold_in(store, iname):
     """The keys of the shops that sell this item (sold out or not)."""
     return [s["key"] for s in store["shops"] if any(i["iname"] == iname for i in s["items"])]
