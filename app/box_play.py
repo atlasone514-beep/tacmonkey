@@ -193,6 +193,13 @@ class BoxPlayer(daily_farm.DailyFarm):
         self.lag, self.leaves_used, self.leaves_left = f.lag, f.leaves_used, f.leaves_left
         self.mini_used = f.mini_used
         self.log(f"  {name}: playing {runs}x on auto")
+        # 2.7: a stage can have its own party. The choice is one setting in the game, so a stage
+        # after it that keeps "the party the game has" gets the one from before the first switch
+        memo = f.party_memo
+        if (party or KEEP) == KEEP:
+            party = memo.get("first") or KEEP
+        elif not memo.get("first"):
+            memo["first"] = self.party_now()   # None on a stage with a fixed party: next time
         try:
             self.play(name, runs, party or KEEP)
         finally:

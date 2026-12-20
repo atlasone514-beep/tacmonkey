@@ -476,7 +476,7 @@ def t_box_trims_parties_and_shards():
     v = a.box_party("Boss")
     assert v["party"] == "Boss" and box.party_for(f"{eid}|Hard|x") == "Boss"
     assert box.party_for("genesis|19-1") == "Boss" and "Boss" in box.party_text()
-    assert "party" not in next(g for g in v["groups"] if g.get("eid"))
+    assert next(g for g in v["groups"] if g.get("eid"))["party"] == ""   # 2.7: an event's own
     a.box_party("Keep current")
     assert a._s.get("box_party") is None and box.party_for("genesis|1-1") == "Keep current"
     assert a.box_shards()["sources"] == [] and a.box_view()["shards_today"] == 0
@@ -1081,6 +1081,125 @@ def t_a_refusal_is_not_a_crash():
     assert after == before, "a refusal went into errors.log"
     assert any("mentions 'Gems'" in m["text"] for m in a._runner.messages()), a._runner.messages()[-3:]
 
+
+
+def t_box_events_opened_and_ticked():
+    """2.7: the clear order list - an event unticked is left out with its units kept, its stages
+    can be picked one by one, with a team for the event or for one stage."""
+    shard = lambda u: {"name": f"{u}'s Soul Shard", "type": "UnitPiece", "iname": "IT_" + u}  # noqa: E731
+    quest = lambda t, *us, tab="Hard": {"title": t, "tab": tab, "max": 3, "ap": 10,  # noqa: E731
+                                        "loot": [shard(u) for u in us]}
+    live = {"format": 1, "events": {
+        "e1": {"name": "One", "list": "boss battle list", "quests": [
+            quest("A", "Orion"), quest("B", "Orion", "Mira"), quest("X", "Orion", tab="Extra")]},
+        "e2": {"name": "Two", "list": "boss battle list", "quests": [quest("C", "Vettel")]}}}
+    a = fresh()
+    a._box.reload(live)
+    grp = lambda v, e: next(g for g in v["groups"] if g.get("eid") == e)  # noqa: E731
+    on = lambda g: [s["title"] for s in g["stages"] if s["on"]]  # noqa: E731
+    g = grp(a.box_tick("box", "Orion", True), "e1")
+    assert on(g) == ["A", "B"] and g["on"] and not g["own"] and g["todo"] == 2, g
+    assert a._box.jobs() == [("box", "e1", ["Orion"])]
+    v = a.box_event("e1", False)
+    assert a._box.jobs() == [] and v["left"] == 0 and not grp(v, "e1")["on"]
+    assert a._s["box_units"] == ["Orion"]                        # the units' ticks are kept
+    assert a.box_event("e1", True)["left"] == 2
+    # an event without a ticked unit: ticking it picks its stages (not the EX ones)
+    assert on(grp(a.box_event("e2", True), "e2")) == ["C"]
+    assert ("box", "e2", []) in a._box.jobs()
+    # one stage at a time
+    key = {s["title"]: s["key"] for s in g["stages"]}
+    g = grp(a.box_stage("e1", key["A"], False), "e1")
+    assert g["own"] and on(g) == ["B"] and g["picked"] == 1, g
+    g = grp(a.box_stage("e1", key["X"], True), "e1")
+    assert on(g) == ["B", "X"] and a._box.own()["e1"] == {key["B"], key["X"]}
+    assert on(grp(a.box_stage("e1", "*", True), "e1")) == ["A", "B", "X"]
+    assert on(grp(a.box_stage("e1", "*", False), "e1")) == [] and a._box.jobs() == [("box", "e2", [])]
+    g = grp(a.box_follow("e1"), "e1")
+    assert on(g) == ["A", "B"] and not g["own"]
+    # teams: the stage's, else its event's, else the one for all
+    a.box_party("General")
+    a.box_team("e1", "Boss")
+    v = a.box_team(key["A"], "Team 4")
+    assert [s["party"] for s in grp(v, "e1")["stages"]] == ["Team 4", "", ""]
+    pf = a._box.party_for
+    e2 = grp(v, "e2")["stages"][0]["key"]
+    assert (pf(key["A"]), pf(key["B"]), pf(e2)) == ("Team 4", "Boss", "General")
+    a.box_team("e1", "")
+    assert pf(key["B"]) == "General"
+    a.box_team("genesis", "VCR")
+    assert pf("genesis|19-1") == "VCR"
+    # what's saved about an event that's over does no harm
+    a._s["box_own"] = {"gone": ["x"], "e1": "bad"}
+    a._s["box_teams"] = {"gone": 3}
+    assert a._box.own() == {} and a._box.teams() == {} and a.box_view()
+    a._box.reload()
+
+
+def t_genesis_solo_switch_is_in_the_view():
+    a = fresh()
+    g = next(g for g in a.box_view()["groups"] if g["kind"] == "genesis")
+    assert g["solo"] is False
+    a.set("genesis_solo", True)
+    assert next(g for g in a.box_view()["groups"] if g["kind"] == "genesis")["solo"] is True
+
+
+def t_shop_delete():
+    import shop_model
+    a = fresh()
+    wish_shops(a, ["s1", "s2"])
+    keep = [s["key"] for s in a._shops["shops"]]
+    key = keep.pop(0)
+    shop_model.hide(a._shops, key, True)
+    v = a.shop_remove(key)
+    assert [s["key"] for s in a._shops["shops"]] == keep and key not in json.dumps(v["shops"])
+    assert v["shop"] and v["key"] in keep, v["key"]              # the next one opens
+    assert key not in a._shops["ticks"] and key not in a._shops.get("hidden", [])
+    a.shop_remove("not there")
+
+
+def t_chore_that_starts_where_you_are():
+    """2.7: recorded and played without going home, with its own button - never in the day's run."""
+    import chores
+    import shutil
+    shutil.rmtree(chores.FOLDER, ignore_errors=True)
+    a = fresh(ChoreFake)
+    homes, problem = [], [""]
+    a._go_home = lambda r: homes.append(1)
+    a._here_problem = lambda d, r: problem[0]
+    a.notes = []
+    assert a.chore_record(None, True)["rec"]["here"] is True
+    for _ in range(100):
+        if a._runner.status.startswith("recording"):
+            break
+        time.sleep(0.02)
+    a.notes = [{"n": 1, "kind": "down", "path": "Rune(Clone)/btn_up", "text": "Upgrade"}]
+    for _ in range(100):
+        if len(a._rec.steps()) == 1:
+            break
+        time.sleep(0.02)
+    a.chore_record_stop()
+    wait_idle(a)
+    assert a.chore_save("Upgrade rune")["saved"] and homes == []
+    t = next(t for t in a.today()["tasks"] if t["kind"] == "chore")
+    assert not t["on"] and "starts where you are" in t["detail"], t
+    assert not next(x for x in a.queue_set(t["id"], "on", True)["tasks"] if x["id"] == t["id"])["on"]
+    chores.mark_tried(t["chore"])
+    a.played = []
+    assert a.queue_run_one(t["id"])
+    wait_idle(a)
+    assert a.played == ["press Upgrade"] and homes == [], (a.played, homes)
+    problem[0] = "it starts from Rune: open that first"
+    a.played = []
+    assert a.queue_run_one(t["id"])
+    wait_idle(a)
+    t = next(t for t in a.today()["tasks"] if t["kind"] == "chore")
+    assert a.played == [] and "open that first" in t["note"], t
+    # set back to the home screen, it can be in the day again
+    r = a.chore_edit(t["chore"], "start", None, "home")
+    assert not r["chore"]["here"], r
+    assert next(x for x in a.queue_set(t["id"], "on", True)["tasks"] if x["id"] == t["id"])["on"]
+    a.chore_delete(t["chore"])
 
 
 def main():

@@ -114,7 +114,8 @@ def t_save_load_list_delete():
     chores.mark_tried(cid)
     assert chores.load(cid)["tried"] is True
     chores.save("Claim gifts", steps + steps, cid)                   # re-saved: still tried
-    assert chores.all_chores() == [{"id": cid, "name": "Claim gifts", "steps": 2, "tried": True}]
+    assert chores.all_chores() == [{"id": cid, "name": "Claim gifts", "steps": 2, "tried": True,
+                                   "here": False}]
     chores.delete(cid)
     assert chores.all_chores() == []
     try:

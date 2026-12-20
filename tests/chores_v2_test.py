@@ -486,6 +486,112 @@ def t_row_text_ignores_how_long_ago():
     assert chores.row_key(a) != chores.row_key("Claim | Relief Selector×1pcs | 1h ago")
 
 
+# ---------- 2.7: presses that came too early, waits, starting where you are ----------
+class Slow(Game):
+    """The gift box's buttons slide in for a while after it opens."""
+    slide = 1.5
+
+    def elements(self):
+        els = super().elements()
+        if self.at == "box":
+            self.since = getattr(self, "since", self.clock)
+            left = max(0.0, self.slide - (self.clock - self.since))
+            for e in els:
+                e["y"] = round(e["y"] - 0.2 * left, 4)
+        return els
+
+
+def t_a_button_still_moving_is_waited_for():
+    g = Slow()
+    chores.play({"name": "x", "steps": [press(GIFT), press(ALL, "Claim All")]}, g, interrupts=[])
+    assert g.taps == [GIFT, ALL] and g.clock - g.since >= Slow.slide, (g.taps, g.clock - g.since)
+
+
+def t_a_press_by_place_waits_for_the_screen():
+    g = Slow()
+    g.slide = 3.0
+    spot = press(ALL, "Claim All", x=0.5, y=0.9)     # where it was while recording
+    spot["find"] = "spot"
+    chores.play({"name": "x", "steps": [press(GIFT), spot]}, g, interrupts=[])
+    assert g.taps == [GIFT, ALL] and g.clock - g.since >= 3.0, (g.taps, g.clock)
+
+
+def t_a_scroll_bar_is_pressed_where_you_pressed_it():
+    bar = "ModalCanvas/Mailbox2(Clone)/CanvasBoundsPanel/window/Scrollbar_Vertical/handle"
+    g = Big()
+    g.extra = [el(bar, "", 0.95, 0.5)]               # its middle
+    taps = []
+    g.tap = lambda p: (taps.append(tuple(p)), setattr(g, "at", "box"))
+    chores.play({"name": "x", "steps": [press(GIFT), press(bar, x=0.95, y=0.8)]}, g, interrupts=[])
+    assert taps == [(0.03, 0.3), (0.95, 0.8)], taps
+
+
+def t_a_drag_that_moves_no_list_is_said():
+    c = Clicks()
+    rec = chores.Recording(c)
+    rec.start()
+    c.notes += [down(1, GIFT), down(2, "Scrollbar/handle"), drag(3, "", 0.7, 0.4)]
+    assert len(rec.poll()) == 1
+    assert any("no list" in str(s) for s in rec.skipped), rec.skipped
+
+
+def t_wait_first():
+    cid = chores.save("Waits", [press(GIFT), press(ALL, "Claim All")])
+    chores.mark_tried(cid)
+    d = chores.edit(cid, "set", 1, "7,5".replace(",", "."), key="delay")
+    assert d["tried"] and d["steps"][1]["delay"] == 7.5       # what it presses didn't change
+    assert chores.options_text(d["steps"][1]) == "waits 7.5 s first"
+    g = Game()
+    chores.play(d, g, interrupts=[])
+    assert g.taps == [GIFT, ALL] and g.clock >= 7.5, g.clock
+    f = pathlib.Path(tempfile.mkdtemp()) / "w.tacchore"
+    chores.export(cid, f)
+    cid2, _name, _left = chores.import_file(f)
+    assert chores.load(cid2)["steps"][1]["delay"] == 7.5
+    for bad in ("soon", -1, float("nan")):
+        try:
+            chores.edit(cid, "set", 0, bad, key="delay")
+            raise AssertionError(bad)
+        except chores.EditError:
+            pass
+    assert chores.edit(cid, "set", 1, 9999, key="delay")["steps"][1]["delay"] == chores.MAX_DELAY
+    assert "delay" not in chores.edit(cid, "set", 1, 0, key="delay")["steps"][1]
+    # a button gone after the wait is not pressed blind
+    st = press(ALL, "Claim All")
+    st["delay"] = 5
+    g = Game()
+    real = g.elements
+    g.elements = lambda: [e for e in real() if not (g.clock > 4 and e["path"] == ALL)]
+    try:
+        chores.play({"name": "x", "steps": [press(GIFT), st]}, g, interrupts=[])
+        raise AssertionError("pressed a button that was gone")
+    except FlowError as e:
+        assert "gone after the 5 s wait" in str(e), e
+    chores.delete(cid)
+    chores.delete(cid2)
+
+
+def t_starts_where_you_are():
+    cid = chores.save("Upgrade", [press(ALL, "Claim All")], start="here")
+    chores.mark_tried(cid)
+    assert chores.load(cid)["start"] == "here" and chores.all_chores()[0]["here"]
+    chores.save("Upgrade", [press(ALL, "Claim All"), press(OK, "OK", answer=True)], cid)
+    assert chores.load(cid)["start"] == "here"                # kept when re-saved
+    f = pathlib.Path(tempfile.mkdtemp()) / "u.tacchore"
+    chores.export(cid, f)
+    cid2, _n, _l = chores.import_file(f)
+    assert chores.load(cid2)["start"] == "here"
+    d = chores.load(cid)
+    g = Game()
+    assert "open that first" in chores.here_problem(d, g.elements())
+    g.at = "box"
+    assert chores.here_problem(d, g.elements()) == ""
+    d = chores.edit(cid, "start", None, "home")
+    assert not d["tried"] and d.get("start") != "here"
+    chores.delete(cid)
+    chores.delete(cid2)
+
+
 def main():
     tests = [(n, f) for n, f in globals().items() if n.startswith("t_") and callable(f)]
     bad = 0

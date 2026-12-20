@@ -197,6 +197,7 @@ class GenesisFarm(ModClient):
         self.autoplay = bool(play) and mode == "hard"   # not "play": DailyFarm.play is a method
         self._player = None
         self.party = party
+        self.party_memo = {}      # "first": the party the game had before a stage switched it
         self.parties_known = ()   # the game's party names (saved by the window), for the picker
         self.on_parties = on_parties
         self.record = bool(record)

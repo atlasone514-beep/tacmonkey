@@ -43,6 +43,25 @@ def classic_wanted():
         return False
 
 
+def old_window_failed(e):
+    """The old window crashed while opening: say so, and turn "Start in the old window" off, or
+    TACMonkey could never open again."""
+    import ctypes
+    more = ""
+    try:
+        f = app_config.APP_DIR / "ui_settings.json"
+        s = json.loads(f.read_text(encoding="utf-8"))
+        if s.get("classic_window"):
+            s["classic_window"] = False
+            f.write_text(json.dumps(s, indent=2), encoding="utf-8")
+            more = " \"Start in the old window\" is now off, so TACMonkey opens the new window."
+    except (OSError, ValueError, AttributeError):
+        pass
+    ctypes.windll.user32.MessageBoxW(
+        0, f"The old window couldn't open: {e!r}\n\nThe details are in errors.log in "
+           f"{app_config.APP_DIR}.{more}", "TACMonkey", 0x10)
+
+
 def can_run():
     """(True, "") if the 2.0 window should open, else (False, why)."""
     if classic_wanted():

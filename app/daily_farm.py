@@ -201,6 +201,7 @@ class DailyFarm(VcrFarm):
         self.result_buttons_logged = False
         self.party_stage = None   # the last stage seen with a party button
         self.rows_logged = set()  # stages whose raw row text was logged
+        self.open_list = None     # the list go_list opened last ("daily" / "event")
         self.open_banner = None   # the banner whose stage list this farm opened last
 
     # ---------- lists and stages ----------
@@ -219,22 +220,67 @@ class DailyFarm(VcrFarm):
             raise RuntimeError(f"couldn't open the {kind} list")
         if not self.wait_for(self.on_chapter_list, 10):
             raise RuntimeError(f"the {kind} list didn't open")
+        self.open_list = kind
         self.sleep(0.5)
+
+    def known_lists(self):
+        """{banner id: the list it sits in} - the built-in stages, this run's, the saved scan's.
+        An id seen in both lists is left out."""
+        out = {}
+        for bid, kind in ([(s[0], s[1]) for s in STAGES]
+                          + [(r["id"], r.get("list")) for r in self.rows]
+                          + [(b["id"], b.get("list")) for b in daily_model.load()["banners"]]):
+            if kind in LIST_BUTTON:
+                out.setdefault(bid, set()).add(kind)
+        return {bid: next(iter(kinds)) for bid, kinds in out.items() if len(kinds) == 1}
+
+    def list_of(self, spec):
+        """The list the stage's banner sits in. A stage saved without one (Spirit Forest, added
+        in an older version) gets it from the saved scan; None if that doesn't know it either."""
+        kind = spec.get("list")
+        return kind if kind in LIST_BUTTON else self.known_lists().get(spec["id"])
+
+    def list_now(self):
+        """The list on screen, "daily" or "event" (they look alike): by the banners showing, else
+        the one opened last. None: neither is open, or it can't be told."""
+        if not self.on_chapter_list():
+            return None
+        known = self.known_lists()
+        kinds = [known[b] for b in self.scanner.visible_events() if b in known]
+        if kinds:
+            return max(set(kinds), key=kinds.count)
+        return self.open_list
+
+    def tries_for(self, own, now):
+        """The lists to look for a stage in, in order (None: the one already open). own: the
+        stage's list, now: the one on screen. 2.7: its own list always comes first - the one that
+        happened to be open used to be searched to its end before going to the right one."""
+        both = list(LIST_BUTTON)
+        if own not in LIST_BUTTON:
+            return [None] + [k for k in both if k != now] if now else ["daily", "event"]
+        other = next(k for k in both if k != own)
+        return [None if now == own else own, other]
 
     def stage_rows(self):
         """The stage rows on screen (the open chapter's list)."""
         return [e for e in self.elements() if e["top"] and ROW_PART in e["path"]
                 and e["path"].endswith("(Clone)") and e["text"]]
 
-    def find_row(self, title, nth=1):
+    def find_row(self, title, nth=1, sub=None):
         """The open chapter's row titled `title` (the nth of that title), scrolled into view
-        (most chapters have one)."""
-        want = norm(title)
+        (most chapters have one). sub: the stage's own name under a title its neighbours share
+        ("Featuring Nimul Soul Shards") - 2.7: looked for by that, as the nth counted only the
+        rows on screen (about four), so the 5th of a longer list was never found."""
+        want, own = norm(title), norm(sub)
         for step in range(11):
             rows = sorted(self.stage_rows(), key=lambda r: r["y"])
             same = [r for r in rows if want in (norm(row_info(r["text"]).get("title")),
                                                 norm(row_info(r["text"]).get("tag")))]
-            hit = same[nth - 1] if len(same) >= nth else None
+            subs = [norm(row_info(r["text"]).get("sub")) for r in same]
+            if own and any(subs):
+                hit = same[subs.index(own)] if own in subs else None
+            else:
+                hit = same[nth - 1] if len(same) >= nth else None
             if hit and 0.2 < hit["y"] < 0.92:
                 return hit
             if step == 0 and len(rows) <= 1 and \
@@ -247,18 +293,13 @@ class DailyFarm(VcrFarm):
         """Open the stage's chapter from wherever the game is: its stage row. A stage of the
         banner already open (the one before it in a group) is found right there."""
         if self.open_banner == spec["id"] and self.on_stage_list():
-            row = self.find_row(spec["title"], spec.get("nth") or 1)
+            row = self.find_row(spec["title"], spec.get("nth") or 1, spec.get("sub"))
             if row:
                 return row
         self.open_banner = None
-        lists = [spec["list"]] if spec.get("list") in LIST_BUTTON else []
-        lists += [k for k in ("daily", "event") if k not in lists]
         if self.on_stage_list():
             self.scanner.back_to_event_list()
-        # the list already open first (Daily Quests and Event Quest look alike), then its own
-        # list, then the other one
-        tries = ([None] if self.on_chapter_list() else []) + lists
-        for kind in tries:
+        for kind in self.tries_for(self.list_of(spec), self.list_now()):
             if self.on_stage_list():
                 self.scanner.back_to_event_list()
             if kind:
@@ -271,7 +312,7 @@ class DailyFarm(VcrFarm):
                 raise
             self.wait_for(self.stage_rows, 8)
             self.open_banner = spec["id"]
-            row = self.find_row(spec["title"], spec.get("nth") or 1)
+            row = self.find_row(spec["title"], spec.get("nth") or 1, spec.get("sub"))
             if row:
                 return row
             raise RuntimeError(f"{spec['name']}: its chapter is there, but not this stage")
@@ -675,6 +716,11 @@ class DailyFarm(VcrFarm):
                  f"up to {total} AP" + ("" if self.use_leaves else " (no leaves)"))
         reason = "Finished."
         failed = []
+        # 2.7: one list at a time, so the run changes lists once at most (the order within each
+        # stays as on the page)
+        lists = [self.list_of(r) for r in self.rows]
+        self.rows = [r for _i, r in sorted(enumerate(self.rows),
+                                           key=lambda x: (lists.index(lists[x[0]]), x[0]))]
         try:
             for r in self.rows:
                 try:
