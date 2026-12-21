@@ -242,9 +242,12 @@ internal static class UiChore
             ped.pointerCurrentRaycast = results[0];
             ped.pointerPressRaycast = results[0];
             pressed = ExecuteEvents.ExecuteHierarchy(results[0].gameObject, ped, ExecuteEvents.pointerDownHandler);
+            // 1.3.5: a button that only takes clicks is pressed too (as Unity's input module does)
+            if (pressed == null) pressed = ExecuteEvents.GetEventHandler<IPointerClickHandler>(results[0].gameObject);
             if (pressed == null) { req.Reply = $"nohandler {TapRunner.PathOfPublic(results[0].gameObject)} takes no presses"; req.Done.Set(); yield break; }
             ped.pointerPress = pressed;
             ped.rawPointerPress = results[0].gameObject;
+            ped.eligibleForClick = true;
         }
         catch (Exception e)
         {
@@ -257,7 +260,24 @@ internal static class UiChore
         try
         {
             ExecuteEvents.Execute(pressed, ped, ExecuteEvents.pointerUpHandler);
-            req.Reply = $"ok {TapRunner.PathOfPublic(pressed)}";
+            // 1.3.5: letting go clicks, as a finger does (Unity's input module: up, then a click
+            // when the click handler under the finger is still the one pressed). A Confirm held
+            // for 0.7 s while recording never went through without it.
+            var clicked = false;
+            var now = new Il2CppSystem.Collections.Generic.List<RaycastResult>();
+            EventSystem.current?.RaycastAll(ped, now);
+            if (now.Count > 0 && ped.eligibleForClick)
+            {
+                var click = ExecuteEvents.GetEventHandler<IPointerClickHandler>(now[0].gameObject);
+                if (click != null && click.Pointer == pressed.Pointer)
+                {
+                    ped.clickCount = 1;
+                    ped.clickTime = Time.unscaledTime;
+                    ExecuteEvents.Execute(click, ped, ExecuteEvents.pointerClickHandler);
+                    clicked = true;
+                }
+            }
+            req.Reply = $"ok {TapRunner.PathOfPublic(pressed)}" + (clicked ? " clicked" : "");
         }
         catch (Exception e)
         {
