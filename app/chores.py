@@ -5,10 +5,11 @@ Recording: the mod notes everything the player does (gamewin.mod_clicks). Record
 notes into steps:
   press   a button, found again by its path (then text, then nearest to where it was); in a list
           row, by the row: its game id (mod 1.3.4) or its text, the list searched without gaps
-  hold    a press held down for a while (a long press, a + that counts while held; 1.3.4)
+  hold    a press held down for a while (a long press, a + that counts while held; 1.3.4);
+          letting go clicks, as a finger does (mod 1.3.5)
   scroll  a list moved: to where it came to rest (mid-list too), unless it only brought the row
           of the next press on screen (playback looks for that row itself)
-  slide   a slider set to a value (1.3.4)
+  slide   a slider set to a value (1.3.4); one in a list row keeps that row (2.7.1)
   type    text typed into a field (1.3.4)
   back    the game's Back key (Escape): played as the Back / close button on top
 A drag always comes after the press it started with: the two are one scroll, not a press.
@@ -110,7 +111,8 @@ def describe(st):
     if do == "back":
         return guard.clean(st.get("name")) or "press Back"
     if do == "slide":
-        return f"set {_what(st)} to {_pct(st.get('v') or 0)}"
+        where = f" in the row '{row_name(st['row'])}'" if st.get("row") else ""
+        return f"set {_what(st)}{where} to {_pct(st.get('v') or 0)}"
     if do == "type":
         field = guard.clean(st.get("name")) or button_name(st.get("path")) or "the field"
         return f"type '{str(st.get('text') or '')[:30]}' in {field}"
@@ -319,9 +321,16 @@ class Recording:
                 gap = prev.get("gap")
             else:
                 gap = self._gap(n)
-            self._steps.append({"do": "slide", "path": n.get("path") or "", "x": n.get("x"),
-                                "y": n.get("y"), "v": round(float(n.get("v") or 0), 3),
-                                "gap": gap, "screen": self.where, "_n": n["n"]})
+            st = {"do": "slide", "path": n.get("path") or "", "x": n.get("x"),
+                  "y": n.get("y"), "v": round(float(n.get("v") or 0), 3),
+                  "gap": gap, "screen": self.where, "_n": n["n"]}
+            # 2.7.1: a slider in a list row (one per row, all with the same path) keeps its row
+            d = getattr(self, "_down", None)
+            if d and d.get("n") == n["n"] - 1 and d.get("row"):
+                st.update(list=d.get("list") or "", row=d["row"])
+                if d.get("rowid"):
+                    st["rowid"] = str(d["rowid"])
+            self._steps.append(st)
             return
         if kind == "key":
             if n.get("key") == "back":
@@ -338,6 +347,7 @@ class Recording:
             return
         if kind != "down":
             return
+        self._down = n                   # a slide takes its list row from here (2.7.1)
         gap = self._gap(n)
         path, text = n.get("path") or "", n.get("text") or ""
         if not path:
@@ -669,6 +679,10 @@ def clean_steps(steps):
         elif do == "slide" and (s("path") or _num(st.get("x")) is not None):
             p = {"do": "slide", "path": s("path"), "x": _num(st.get("x")), "y": _num(st.get("y")),
                  "v": _frac(st.get("v")) or 0.0}
+            if s("row"):
+                p.update(list=s("list"), row=s("row"))
+                if s("rowid", 120):
+                    p["rowid"] = s("rowid", 120)
         elif do == "type" and (s("path") or _num(st.get("x")) is not None):
             p = {"do": "type", "path": s("path"), "x": _num(st.get("x")), "y": _num(st.get("y")),
                  "text": s("text", 200)}
@@ -1037,15 +1051,48 @@ def _ask(ask, st):
         raise Stop()
 
 
+def _slider_row(run, st, on):
+    """The slider / field (of several with one path) in the step's recorded row. Rows the same
+    but for a number ("Hard Stage 2" / "Hard Stage 3") are told apart: the row's game id or its
+    exact text first, then its text without numbers (nearest the recorded spot), else the list
+    is searched for it as for a press."""
+    want = st["row"]
+    x, y = st.get("x"), st.get("y")
+    if st.get("rowid") and x is not None and y is not None:
+        listed = list_rows(run.c, x, y)
+        mine = next((r for r in (listed or {}).get("rows", []) if r.get("id") == st["rowid"]),
+                    None)
+        if mine and mine.get("text"):
+            want = mine["text"]
+    got = [(e, (row_at(run.c, e) or {}).get("row") or "") for e in on]
+    exact = [e for e, r in got if guard.clean(r) == guard.clean(want)]
+    if len(exact) == 1:
+        return exact[0]
+    like = exact or [e for e, r in got if row_key(r) == row_key(want)]
+    if like:
+        return _nearest(like, {"x": x, "y": y}) if x is not None and y is not None else like[0]
+    return _find_row(run, st, on)
+
+
 def _spot(run, st):
-    """Where a slider / text field is: its element in the list by path when there, else the
-    recorded spot."""
-    if st.get("path"):
-        e = next((e for e in (run.screen.els if run.screen else []) if e["path"] == st["path"]),
-                 None)
-        if e:
-            return e["x"], e["y"]
-    return st["x"], st["y"]
+    """(x, y, note) of a slider / text field: its element by path, else the recorded spot.
+    2.7.1: when several share the path (a slider in every row of a list), the one in the
+    recorded row, else the one nearest the recorded spot. note says which, for the log."""
+    es = [e for e in (run.screen.els if run.screen else []) if st.get("path") and
+          e["path"] == st["path"]]
+    if len(es) > 1 or (es and st.get("row")):
+        on = [e for e in es if e.get("on", True)] or es
+        if st.get("row"):
+            e = _slider_row(run, st, on)
+            return e["x"], e["y"], f"the one in the row '{row_name(st['row'])}'"
+        if st.get("x") is not None and st.get("y") is not None:
+            e = _nearest(on, {"x": st["x"], "y": st["y"]})
+            k = sorted(on, key=lambda e: (e["y"], e["x"])).index(e) + 1
+            return e["x"], e["y"], f"no. {k} of {len(on)} on screen, the nearest to where it was set"
+        return on[0]["x"], on[0]["y"], f"the first of {len(on)} on screen"
+    if es:
+        return es[0]["x"], es[0]["y"], ""
+    return st["x"], st["y"], ""
 
 
 def _action(st, ask, again=None):
@@ -1061,7 +1108,9 @@ def _action(st, ask, again=None):
             return
         if do in ("slide", "type"):
             _ask(ask, st)
-            x, y = _spot(run, st)
+            x, y, which = _spot(run, st)
+            if which:
+                run.log(f"    ({'slider' if do == 'slide' else 'field'}: {which})")
             if do == "slide":
                 r = _send_until(run, st, f"slide {x:.4f} {y:.4f} {float(st.get('v') or 0):.4f}")
             else:
@@ -1105,6 +1154,8 @@ def _action(st, ask, again=None):
                 run.fail(f"refused to {describe(st)} - {why}", run.current, "refused")
             r = run.c.send(f"hold {e['x']:.4f} {e['y']:.4f} {float(st.get('secs') or 1):.2f}")
             _needs_mod(run, st, r)
+            if not str(r).startswith("ok"):        # 2.7.1: a hold that missed fails the step
+                run.fail(f"couldn't {describe(st)} ({str(r)[:60]})", run.current, "missing")
             run.presses += 1
             return
         run.press(e, run.current, describe(st), spend_ok=spend)

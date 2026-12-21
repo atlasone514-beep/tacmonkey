@@ -400,6 +400,95 @@ def t_hold_slide_type_and_back_play():
         assert "1.3.4" in str(e) and e.kind == "missing", e
 
 
+# ---------- 2.7.1: a slider in every row of a list (the hard quest skips window) ----------
+HQROW = "QuestBookmarkBulkSkipWindow(Clone)/window/list/content/item(Clone)/body/slider_use/select/slider/slider_area"
+HQLIST = "QuestBookmarkBulkSkipWindow(Clone)/window/list"
+QUESTS = ["Hard 1 | Wild Card HERO", "Hard 2 | Wild Card HERO", "Hard 3 | Wild Card HERO"]
+
+
+class Rows(Big):
+    """Big, with a slider on each of three quest rows (all with the same path)."""
+
+    def __init__(self, order=QUESTS, **kw):
+        super().__init__(gifts=3, **kw)
+        self.order = list(order)
+        self.extra = [el(HQROW, "", 0.48, 0.484 + 0.1 * k) for k in range(3)]
+
+    def send(self, cmd):
+        word, *rest = cmd.split(" ", 1)
+        if word == "rowat":
+            x, y = (float(v) for v in rest[0].split())
+            for k, e in enumerate(self.extra):
+                if abs(e["x"] - x) < 1e-3 and abs(e["y"] - y) < 1e-3:
+                    return "ok " + json.dumps({"list": HQLIST, "row": self.order[k]})
+        if word == "rows":
+            self.sent.append(cmd)
+            return "ok " + json.dumps({"list": HQLIST, "h": False, "pos": 1, "rows": [
+                {"i": i, "id": f"q{QUESTS.index(t)}", "name": "item(Clone)", "text": t}
+                for i, t in enumerate(self.order)]})
+        return super().send(cmd)
+
+
+def t_slider_in_a_list_row_records_its_row():
+    c = Clicks()
+    screens = iter([[]] + [[]] * 50)
+    rec = chores.Recording(c, screen=lambda: next(screens))
+    rec.start()
+    # the press on a slider isn't on a button (no path), but the mod still names its row
+    c.notes += [{**down(1, "", row=QUESTS[2], lst=HQLIST, x=0.48, y=0.684), "rowid": "q2"},
+                note(2, "slide", path=HQROW, x=0.48, y=0.684, v=1.0)]
+    steps = rec.poll()
+    assert [s["do"] for s in steps] == ["slide"], steps
+    st = steps[0]
+    assert st["row"] == QUESTS[2] and st["list"] == HQLIST and st["rowid"] == "q2", st
+    assert chores.describe(st) == f"set slider area in the row '{chores.row_name(QUESTS[2])}' to 100%"
+    kept = chores.clean_steps([st])[0][0] if isinstance(chores.clean_steps([st]), tuple) \
+        else chores.clean_steps([st])[0]
+    assert kept["row"] == QUESTS[2] and kept["rowid"] == "q2", kept
+
+
+def t_slider_sets_the_recorded_row_not_the_first():
+    st = {"do": "slide", "path": HQROW, "x": 0.48, "y": 0.684, "v": 1.0,
+          "list": HQLIST, "row": QUESTS[2], "rowid": "q2"}
+    g = Rows()
+    chores.play({"name": "hq", "steps": [press(GIFT), st]}, g, interrupts=[])
+    assert g.slid == ["0.4800 0.6840 1.0000"], g.slid
+    # the rows came back in another order: still Hard 3's slider, now on top
+    g = Rows(order=[QUESTS[2], QUESTS[0], QUESTS[1]])
+    chores.play({"name": "hq", "steps": [press(GIFT), st]}, g, interrupts=[])
+    assert g.slid == ["0.4800 0.4840 1.0000"], g.slid
+    assert any("in the row" in m for m in g.logs), g.logs
+
+
+def t_slider_without_a_row_takes_the_nearest():
+    """A chore recorded before 2.7.1 (no row): the slider nearest where it was set, not the
+    first one with that path."""
+    st = {"do": "slide", "path": HQROW, "x": 0.4832, "y": 0.684, "v": 1.0}
+    g = Rows()
+    chores.play({"name": "hq", "steps": [press(GIFT), st]}, g, interrupts=[])
+    assert g.slid == ["0.4800 0.6840 1.0000"], g.slid
+    assert any("no. 3 of 3" in m for m in g.logs), g.logs
+
+
+def t_a_hold_that_misses_fails():
+    """2.7.1: the mod's reply to a hold is checked - a hold on nothing pressable isn't a step done."""
+    class Miss(Big):
+        def send(self, cmd):
+            if cmd.startswith("hold "):
+                self.sent.append(cmd)
+                return "nohandler QuestBookmarkBulkSkipWindow(Clone)/bg takes no presses"
+            return super().send(cmd)
+    g = Miss(gifts=3)
+    g.extra = [el(PLUS, "", 0.7, 0.5)]
+    hold = press(PLUS, x=0.7, y=0.5)
+    hold.update(do="hold", secs=0.7, fail="stop")
+    try:
+        chores.play({"name": "x", "steps": [press(GIFT), hold]}, g, interrupts=[])
+        raise AssertionError("a missed hold passed")
+    except FlowError as e:
+        assert "couldn't hold" in str(e) and e.kind == "missing", e
+
+
 # ---------- saved and shared ----------
 def t_settings_edits_and_files_keep_the_new_kinds():
     hold = press(PLUS, x=0.7, y=0.5)

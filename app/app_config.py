@@ -33,7 +33,7 @@ def _numpy():
 cv2 = _Lazy(_cv2)
 np = _Lazy(_numpy)
 VERSION = "2.7.0"     # TACMonkey release (the setup and the window show it)
-MOD_VERSION = "1.3.4"  # TAC Auto Tap version shipped with this release (release/build.py checks it)
+MOD_VERSION = "1.3.5"  # TAC Auto Tap version shipped with this release (release/build.py checks it)
 WINDOW_TITLE = "The Alchemist Code"
 
 

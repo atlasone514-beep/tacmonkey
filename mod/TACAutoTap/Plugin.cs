@@ -28,7 +28,8 @@
 //                    window), as "ok <JSON string>" joined by " | ": what a popup says.
 //   rows FX FY    -> (1.3.4) every row of the list under the point, with its game id and text
 //   showrow FX FY I -> (1.3.4) scroll that list so its row I shows
-//   hold FX FY S  -> (1.3.4) press and hold what's at the point for S seconds (no click at the end)
+//   hold FX FY S  -> (1.3.4) press and hold what's at the point for S seconds; 1.3.5: letting go
+//                    clicks, as a finger does ("ok PATH clicked")
 //   slide FX FY V -> (1.3.4) the slider under the point to V (0..1)
 //   type FX FY "T" -> (1.3.4) the text field under the point gets the JSON string T
 //                    (UiChore.cs has all five)
@@ -64,7 +65,7 @@ namespace TACAutoTap;
 public class Plugin : BasePlugin
 {
     public const string Guid = "tac.autotap";
-    public const string Version = "1.3.4";
+    public const string Version = "1.3.5";
     public const int Port = 47613;
     private const int MaxLine = 512;
     private static readonly string[] Commands =
