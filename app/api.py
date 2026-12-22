@@ -16,6 +16,7 @@ import base64
 import collections
 import itertools
 import os
+import json
 import re
 import threading
 import time
@@ -42,6 +43,7 @@ from web_models import Box, Daily, Settings, fmt_wait, leaf_settings
 # "Add to queue", and queue_start / queue_retry do nothing.
 QUEUE = True
 LOG_DIR = app_config.APP_DIR / "logs"
+DAY_FILE = app_config.APP_DIR / "my_day.json"   # 2.7.2: how today's tasks went, kept when closed
 KEEP_EVENTS = 600
 TASK_NAMES = {"daily": "Daily stages", "box": "Box events", "ex": "Ex Genesis",
               "shops": "Shop scan", "wishlist": "Shops wish list",   # 2.5.3: VCR is gone
@@ -50,6 +52,9 @@ DAY_NAME = "My day"
 END_ACTIONS = {"idle": "Stay where it is", "home": "Go to the home screen"}
 POPUPS = [("Peddler Shop", "View Later"), ("Vision Clear Reward", "OK"),
           ("Login Bonus", "Close"), ("Level Up", "Close")]
+
+
+STAMPED = re.compile(r"^\d\d:\d\d:\d\d (?=\S)")
 
 
 def now_hm(ts=None):
@@ -105,7 +110,7 @@ class Runner:
             self.last = n
 
     def log(self, text, tag=None):
-        text = str(text)
+        text = STAMPED.sub("", str(text), count=1)   # 2.7.2: the script farm stamps its own lines
         self.put("log", text=text, tag=tag or tag_of(text))
         try:
             LOG_DIR.mkdir(exist_ok=True)
@@ -280,6 +285,8 @@ class Api(EditorMixin, DevMixin):
         self._q_state = {}       # task id -> {"st", "start", "end", "note", "runs"}
         self._q_running = False
         self._q_started = None
+        self._q_day = box_farm.game_day()   # the game day _q_state is about
+        self._day_load()
         self._q_report = None    # 2.5: the last end report (day_report), read from disk once
         self._rec = None         # 2.5: the chore being recorded (chores.Recording), till saved
         self._rec_live = False   # still recording (the player is playing)
@@ -474,6 +481,42 @@ class Api(EditorMixin, DevMixin):
                 "later": len([t for t in self.queue_tasks() if t.get("on")]) - len(st)
                 + st.count("later")}
 
+    # 2.7.2: My Day's progress stays for the game's day, also when TACMonkey is opened again
+    def _day_load(self):
+        try:
+            d = json.loads(DAY_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if not isinstance(d, dict) or d.get("day") != self._q_day or \
+                not isinstance(d.get("tasks"), dict):
+            return
+        num = lambda v: v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+        for tid, st in d["tasks"].items():
+            if not isinstance(st, dict) or st.get("st") not in ("run", "done", "out", "stopped"):
+                continue                     # still to go: as the page shows any task
+            st = {**st, "start": num(st.get("start")), "end": num(st.get("end"))}
+            if st["st"] == "run":            # closed in the middle of it
+                st.update(st="stopped", why="you", note="TACMonkey was closed",
+                          end=num(d.get("at")) or st["start"])
+            self._q_state[tid] = st
+        self._q_started = num(d.get("started"))
+
+    def _day_save(self):
+        self._q_day = box_farm.game_day()
+        tmp = DAY_FILE.with_suffix(".tmp")
+        try:
+            tmp.write_text(json.dumps({"day": self._q_day, "at": time.time(),
+                                       "started": self._q_started, "tasks": self._q_state},
+                                      ensure_ascii=False, indent=1), encoding="utf-8")
+            tmp.replace(DAY_FILE)
+        except (OSError, TypeError, ValueError):
+            pass
+
+    def _day_roll(self):
+        """A new game day with nothing running: today hasn't been started."""
+        if self._q_day != box_farm.game_day() and not self._q_running and not self._runner.busy():
+            self._q_day, self._q_state, self._q_started = box_farm.game_day(), {}, None
+
     # ----- queue (Today) -----
     def _queue_defaults(self):
         q = self._s.get("queue")
@@ -555,6 +598,7 @@ class Api(EditorMixin, DevMixin):
             f"up to {round(self._q_limit(t) / 60)} min"
 
     def today(self):
+        self._day_roll()
         tasks = []
         for t in self.queue_tasks():
             q = self._q_state.get(t["id"], {})
@@ -657,6 +701,7 @@ class Api(EditorMixin, DevMixin):
             return False
         self._q_state = {t["id"]: {"st": "later"} for t in tasks}
         self._q_running, self._q_started = True, time.time()
+        self._day_save()
         name = self._s["queue"].get("name") or DAY_NAME
 
         def work(r):
@@ -671,6 +716,7 @@ class Api(EditorMixin, DevMixin):
                         break
                     st = self._q_state[t["id"]]
                     st.update(st="run", start=time.time())
+                    self._day_save()
                     r.put("task", id=t["id"], st="run")
                     r.log(f"=== Task: {self._task_title(t)} ===", "info")
                     r.runs = 0   # each task's own runs, for the report (and _q_left)
@@ -686,6 +732,7 @@ class Api(EditorMixin, DevMixin):
                               runs=int(r.runs or 0) if t.get("kind") == "script" else 0,
                               st="done" if why == "done" else
                               "stopped" if why == "you" else "out")
+                    self._day_save()
                     done += st["st"] == "done"
                     out += st["st"] == "out"
                     r.put("task", id=t["id"], st=st["st"], note=str(reason), why=why)
@@ -828,6 +875,7 @@ class Api(EditorMixin, DevMixin):
             return False
         st = self._q_state.setdefault(tid, {})
         st.update(st="run", start=time.time(), end=None, note="", why=None)
+        self._day_save()
         work = self._task_work(t)
         if t["kind"] == "chore":   # 2.6: you're there - an untried one asks before each press,
             cid = t.get("chore")   # and a failed step asks what to do
@@ -846,6 +894,7 @@ class Api(EditorMixin, DevMixin):
                 stop = type(e).__name__ == "Stop"
                 st.update(end=time.time(), note="Stopped." if stop else f"error: {e!r}",
                           why="you" if stop else "error", st="stopped" if stop else "out")
+                self._day_save()
                 r.put("task", id=tid, st=st["st"])
                 raise
             if r.stop.is_set():
@@ -854,12 +903,14 @@ class Api(EditorMixin, DevMixin):
                 why = "failed"
             st.update(end=time.time(), note=str(reason), why=why,
                       st="done" if why == "done" else "stopped" if why == "you" else "out")
+            self._day_save()
             r.put("task", id=tid, st=st["st"])
             return reason
 
         if not self._runner.start(t["kind"], self._task_title(t), one,
                                   keys=t["kind"] != "script"):
             st.update(st="later" if t.get("on") else "off")
+            self._day_save()
             return False
         return True
 
@@ -1984,6 +2035,11 @@ class Api(EditorMixin, DevMixin):
     def shop_hide(self, key, on):
         shop_model.hide(self._shops, key, bool(on))
         return self._shops_saved(key)
+
+    def shop_fav(self, key, on):
+        """2.7.2: a shop in the Favourites at the top of the list."""
+        shop_model.favourite(self._shops, key, bool(on))
+        return self._shops_saved(self._s.get("web_shop"))   # the open shop stays open
 
     def shop_remove(self, key):
         """2.7: delete a shop from the page (a read that went wrong, a shop that's gone)."""

@@ -188,7 +188,8 @@ class LogPanel:
         try:
             LOG_DIR.mkdir(exist_ok=True)
             with (LOG_DIR / f"{time.strftime('%Y-%m-%d')}.txt").open("a", encoding="utf-8") as f:
-                f.write(f"{time.strftime('%H:%M:%S')} {text}\n")
+                own = re.match(r"\d\d:\d\d:\d\d \S", str(text))   # a farm's line has its time already
+                f.write(f"{text}\n" if own else f"{time.strftime('%H:%M:%S')} {text}\n")
         except OSError:
             pass
 

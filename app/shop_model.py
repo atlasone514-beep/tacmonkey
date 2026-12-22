@@ -324,6 +324,15 @@ def hide(store, key, on=True):
         hidden.remove(key)
 
 
+def favourite(store, key, on=True):
+    """2.7.2: put a shop in the page's Favourites, or take it out."""
+    favs = store.setdefault("favs", [])
+    if on and find(store, key) and key not in favs:
+        favs.append(key)
+    elif not on and key in favs:
+        favs.remove(key)
+
+
 def remove(store, key):
     """2.7: take a shop off the page, with its ticks, amounts, name and hidden mark. A scan that
     finds it in the game adds it again."""
@@ -331,6 +340,7 @@ def remove(store, key):
     for part in ("ticks", "want", "names"):
         store.setdefault(part, {}).pop(key, None)
     hide(store, key, False)
+    favourite(store, key, False)
 
 
 def sold_in(store, iname):
@@ -429,7 +439,7 @@ def shops_view(store, sort="left", desc=True, goals=None):
     a goal go last."""
     goals = goals or {}
     out = []
-    hidden = set(store.get("hidden") or [])
+    hidden, favs = set(store.get("hidden") or []), set(store.get("favs") or [])
     for s in store["shops"]:
         tot = shop_totals(s)
         coins = s.get("coins") or 0
@@ -438,6 +448,7 @@ def shops_view(store, sort="left", desc=True, goals=None):
                     "coins": s.get("coins"), "share": share,
                     "to_farm": max(0, tot["left_total"] - coins),
                     "read_at": s.get("read_at") or 0, "hidden": s["key"] in hidden,
+                    "fav": s["key"] in favs,
                     "ticked_cost": ticked_cost(store, s["key"], s), **tot})
         g = goals.get(s["coin_name"])
         out[-1]["goal"] = (g or {}).get("count") or None
