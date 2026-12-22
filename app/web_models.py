@@ -9,6 +9,7 @@ import re
 import app_config
 import box_farm
 import daily_farm
+import daily_log
 import daily_model
 import genesis_farm
 import live_data
@@ -537,15 +538,30 @@ class Daily:
         self.s.save()
 
     def view(self):
-        on, c = self.ticked(), self.counts()
+        on, c, log = self.ticked(), self.counts(), daily_log.RunLog()
         rows, ap_day, runs_day, left = [], 0, 0, 0
         for spec in self.specs():
             k, ap = spec["key"], spec.get("ap") or 0
             used, limit = c.get(k, (None, spec.get("per_day")))
-            runs = self.runs(k)
-            goal = daily_farm.goal_of(limit, runs)
-            a = goal or 1
-            full = bool(goal) and used is not None and used >= goal
+            runs, seen = self.runs(k), log.seen(k)
+            total = None
+            if seen:
+                limit = seen.get("limit")      # what its row really has (a scan before 2.7.2 took
+                #                                the stars for a daily limit)
+                if not seen.get("daily"):
+                    total = seen["used"] if limit else None
+            if runs and seen and not (seen.get("daily") and limit):
+                # 2.7.2: not a daily count: Runs a day goes by the runs played here today
+                used, a, more = daily_farm.plan_runs(runs, total, limit, False, log.mine(k))
+                full = not more
+            else:
+                a = daily_farm.goal_of(limit, runs)
+                full = bool(a) and used is not None and used >= a
+                a = a or 1
+            if log.closed(k):                  # the game: "No attempts left for today."
+                full = True
+                if runs or not used:
+                    used = max(log.mine(k), a)
             if k in on:
                 ap_day += ap * a
                 runs_day += a
@@ -555,6 +571,7 @@ class Daily:
             rows.append({"key": k, "title": (spec.get("name") if spec.get("custom") else None) or spec.get("title") or k, "ap": ap, "a": a,
                          "runs": runs, "limit": limit, "custom": bool(spec.get("custom")),
                          "used": used, "on": k in on, "full": full, "group": group,
+                         "total": total, "out": total is not None and total >= limit,
                          "party": self.party(k)})
         d = self._d()
         return {"rows": rows, "ticked": len(on), "ap": ap_day, "runs": runs_day, "left": left,

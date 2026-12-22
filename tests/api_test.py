@@ -59,6 +59,7 @@ def fresh(cls=Fake):
     p = DATA / "ui_settings.json"
     if p.exists():
         p.unlink()
+    (DATA / "my_day.json").unlink(missing_ok=True)
     return cls(web_models.Settings(p))
 
 
@@ -92,6 +93,57 @@ def t_queue_failure_goes_on():
     assert foot["done"] == 2 and foot["out"] == 1, foot
     last = [e for e in a._runner.events if e["kind"] == "done"][-1]
     assert last["reason"].startswith("Finished: 2 done, 1 stopped"), last
+
+
+def t_my_day_is_still_there_after_reopening():
+    """2.7.2: "reopening the app will unregister the daily progress"."""
+    import box_farm
+    a = fresh()
+    for tid in ("daily", "shops", "ex"):
+        a.queue_set(tid, "on", True)
+    a.queue_set("box", "on", False)
+    assert a.queue_start()
+    wait_idle(a)
+    was = {t["id"]: (t["st"], t["note"], t["took"]) for t in a.today()["tasks"]}
+    again = lambda: Fake(web_models.Settings(DATA / "ui_settings.json"))
+    b = again()
+    v = b.today()
+    assert {t["id"]: (t["st"], t["note"], t["took"]) for t in v["tasks"]} == was
+    assert v["started"] and v["started"] == a.today()["started"]
+    assert b.poll()["foot"]["done"] == 2
+    b.queue_run_one("shops")                       # one task again: kept too
+    wait_idle(b)
+    assert {t["id"]: t["st"] for t in again().today()["tasks"]}["daily"] == "done"
+    # closed in the middle of a task: stopped, not running for ever
+    b._q_state["ex"] = {"st": "run", "start": time.time() - 60}
+    b._q_state["daily"] = {"st": "later"}
+    b._day_save()
+    st = {t["id"]: t for t in again().today()["tasks"]}
+    assert st["ex"]["st"] == "stopped" and "closed" in st["ex"]["note"] and 55 < st["ex"]["took"] < 70
+    assert st["daily"]["st"] == "later"
+    # the next game day starts empty, in an open window and a new one
+    real = box_farm.game_day
+    box_farm.game_day = lambda now=None: "2099-01-01"
+    try:
+        for x in (b, again()):
+            v = x.today()
+            assert v["started"] is None and all(t["st"] in ("later", "off") for t in v["tasks"]), v
+    finally:
+        box_farm.game_day = real
+    (DATA / "my_day.json").write_text("[1, 2", encoding="utf-8")   # a broken file: just empty
+    assert again().today()["started"] is None
+    (DATA / "my_day.json").unlink()
+
+
+def t_one_time_per_log_line():
+    """2.7.2: the script farm puts the time in its lines; the log had it twice."""
+    r = api.Runner()
+    r.log("13:34:06 nothing recognised for 30s")
+    r.log("Uses 12:30:00 as is")
+    texts = [e["text"] for e in r.events if e["kind"] == "log"]
+    assert texts == ["nothing recognised for 30s", "Uses 12:30:00 as is"], texts
+    last = sorted(api.LOG_DIR.glob("*.txt"))[-1].read_text(encoding="utf-8").splitlines()[-2]
+    assert last[8:] == " nothing recognised for 30s" and last[2] == ":", last
 
 
 def t_queue_stop_ends_it():
@@ -212,6 +264,40 @@ def t_daily_runs_per_stage():
     a.daily_runs(key, 500)
     assert row()["runs"] == 99
     a.daily_runs(key, None)
+
+
+def t_daily_event_counts_and_stars():
+    """2.7.2: a count over the whole event, or none: the window goes by the runs played today."""
+    import daily_log
+    daily_log.FILE.unlink(missing_ok=True)
+    a = fresh()
+    key = a._daily.specs()[0]["key"]
+    a.daily_tick(key, True)
+    a.daily_runs(key, 1)
+    row = lambda: next(r for r in a.daily_view()["rows"] if r["key"] == key)
+    log = daily_log.RunLog()
+    log.note(key, 2, 7, False)                  # "Available 2/7", the same for days
+    a._daily.set_counts({key: (2, 7)})
+    r = row()
+    assert (r["used"], r["a"], r["full"], r["total"], r["limit"]) == (0, 1, False, 2, 7), r
+    log.add(key)
+    log.note(key, 3, 7, False)
+    r = row()
+    assert (r["used"], r["full"], r["total"], r["out"]) == (1, True, 3, False), r
+    log.note(key, 7, 7, False)
+    assert row()["out"] and row()["full"], row()
+    a.daily_runs(key, None)
+    log.note(key, 3, 7, False)
+    log.close(key)                              # "No attempts left for today."
+    r = row()
+    assert r["full"] and not r["out"] and r["total"] == 3 and r["limit"] == 7, r
+    log._closed = []
+    a.daily_runs(key, 1)
+    log.note(key, 0, None, False)               # stars only: no count in the game
+    r = row()
+    assert r["limit"] is None and r["total"] is None and not r["out"] and r["full"], r
+    a.daily_runs(key, None)
+    daily_log.FILE.unlink(missing_ok=True)
 
 
 def t_box_ticks_and_order():
@@ -1142,6 +1228,22 @@ def t_genesis_solo_switch_is_in_the_view():
     assert g["solo"] is False
     a.set("genesis_solo", True)
     assert next(g for g in a.box_view()["groups"] if g["kind"] == "genesis")["solo"] is True
+
+
+def t_shop_favourites():
+    a = fresh()
+    wish_shops(a, ["s1", "s2"])
+    keys = [s["key"] for s in a._shops["shops"]]
+    a.shops_view(keys[0])
+    v = a.shop_fav(keys[1], True)
+    assert {s["key"]: s["fav"] for s in v["shops"]}[keys[1]] is True and v["key"] == keys[0]
+    import shop_model
+    assert shop_model.load()["favs"] == [keys[1]]                # saved
+    assert not any(s["fav"] for s in a.shop_fav(keys[1], False)["shops"])
+    a.shop_fav("not there", True)
+    a.shop_fav(keys[1], True)
+    a.shop_remove(keys[1])                                       # deleted: out of there too
+    assert a._shops["favs"] == []
 
 
 def t_shop_delete():

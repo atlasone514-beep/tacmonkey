@@ -16,12 +16,13 @@ import re
 import time
 
 import app_config
+import daily_log
 import daily_model
 import engine
 import event_scan
 import flow as F
 from event_scan import QUEST_LIST
-from genesis_farm import LeafLimit, Stop
+from genesis_farm import BattleLost, LeafLimit, Stop
 from party import KEEP
 from vcr_farm import VcrFarm, GO_END, RETRY_END, EMPTY
 
@@ -31,7 +32,7 @@ from vcr_farm import VcrFarm, GO_END, RETRY_END, EMPTY
 STAGES = (
     ("quest_ev_rune_personal_get_mon_01", "daily", "Seal Named Material Acquisition Quest",
      "刻印銘名 素材獲得クエスト", 10, 1),
-    ("quest_material_super_01", "daily", "Treasure Chamber", "財宝の間", 30, 1),
+    ("quest_material_super_01", "daily", "Treasure Chamber", "財宝の間", 30, 3),
     ("quest_uexp_super_cp_02", "daily", "Road to the Top", "頂点への道", 50, 3),
     ("quest_ev_vision_clear_cp_14", "daily", "Super Vision Clear Quest",
      "超ビジョンクリアクエスト", 10, 1),
@@ -87,7 +88,7 @@ BATTLE_MAX = 30 * 60
 
 
 def parse_row(text):
-    """A limited stage row -> {"title", "ap", "used", "limit", "options"} (missing parts left
+    """A limited stage row -> {"title", "ap", "daily", "stars0", "choices"} (missing parts left
     out).
 
     "Available x/y" is the count: x runs done today out of y (1.9.1 - Road to the Top shows
@@ -95,10 +96,13 @@ def parse_row(text):
     has no "Available".
 
     The mod's row text drops repeats, so "3/3 stars · Available 0/1" reads
-    "3 | / | Available | 0 | 1 | [1/Day] | Name | 10". When y is missing it repeated a number
-    shown before (or x itself): those are its "options", and read_count picks one with what it
-    knows of the stage. When x is missing too, both repeated earlier numbers: the stage is taken
-    as done, never run past its limit."""
+    "3 | / | Available | 0 | 1 | [1/Day] | Name | 10". A missing x or y repeated a number shown
+    before it: "choices" has every (x, y) that reads like this row, and pick_count takes one with
+    what's known of the stage (2.7.2: x can be the missing one - "0/3 stars · Available 0/7" is
+    "0 | / | 3 | Available | 7", and was taken as 7 done).
+
+    "daily": the row says "[N/Day]", so its count starts again each day. Without it the count is
+    over the whole event (Featuring Soul Shards: 7 in all)."""
     parts = [event_scan.clean(p) for p in text.split("|")]
     out = {}
     lim = next((m for m in (re.match(r"\[(\d+)/Day", p) for p in parts) if m), None)
@@ -110,6 +114,8 @@ def parse_row(text):
         # 2.5.3: "Featuring Soul Shards | Featuring Bell Cranel Soul Shards": the banner's
         # name, then the stage's own - the same as row_info's rows without "Available"
         out["sub"] = titles[1]
+    if lim:
+        out["daily"] = True
     if "Available" not in parts:
         if lim:
             out["limit"] = int(lim.group(1))
@@ -124,26 +130,64 @@ def parse_row(text):
     rest = [int(p) for p in parts[i + 1 + len(after):] if p.isdigit()]
     if rest:
         out["ap"] = rest[-1]
+    shown = set(before)     # the stars: "got / of"
     if len(after) >= 2 and after[1] > 0:
-        out["used"], out["limit"] = after[0], after[1]
-    elif len(after) == 1:   # y repeated an earlier number, or x itself ("Available 1/1")
-        out["used"] = after[0]
-        out["options"] = sorted({v for v in before + after if v >= after[0] and v > 0})
-    elif before:            # x and y both repeated earlier numbers: done
-        out["used"] = out["limit"] = max(before)
+        found = {(after[0], after[1])}
+    elif len(after) == 1:
+        v = after[0]
+        found = {(v, y) for y in shown | {v} if y >= v and y > 0} | {(x, v) for x in shown if x < v}
+    else:                   # x and y both repeated the stars' numbers
+        found = {(x, y) for x in shown for y in shown if x <= y and y > 0}
+    if found:
+        out["choices"] = sorted(found)
+        out["stars0"] = bool(before) and before[0] == 0     # never cleared
+        out["both"] = not after
     return out
 
 
 def pick_limit(info, known=None):
-    """The limit from a parsed row: its own y, else the one of its options that matches what's
+    """The limit from a parsed row: its own y, else the one of its choices that matches what's
     known of the stage (the built-in list, or what was read before), else the smallest that
-    fits - so a stage is taken as done rather than run past its limit."""
+    fits. None: the row has no count (its "x / y" are the stars)."""
     if info.get("limit"):
         return info["limit"]
-    options = info.get("options") or []
-    if known and known in options:
+    ys = sorted({y for _x, y in info.get("choices") or []})
+    if not ys:
+        return None
+    if known and known in ys:
         return known
-    return options[0] if options else known
+    return ys[-1] if info.get("both") else ys[0]
+
+
+def pick_count(info, known=None, last=None):
+    """(runs done, limit, sure) of a parsed row (2.7.2); done is None when the row doesn't say.
+    When its text fits more than one count: 0 for a stage never cleared, else the first one not
+    below `last` (what it was when last read, runs since included), else the lowest - the game
+    itself doesn't start a stage with none left."""
+    limit = pick_limit(info, known)
+    xs = sorted({x for x, y in info.get("choices") or [] if y == limit})
+    if not xs:
+        return None, limit, True
+    if len(xs) == 1:
+        return xs[0], limit, True
+    if last is not None:
+        return next((x for x in xs if x >= last), xs[-1]), limit, False
+    return xs[0], limit, False       # never cleared: 0 is among them, and the lowest
+
+
+def plan_runs(runs, used, limit, daily, mine):
+    """(done, goal, left) for today. The player's Runs a day on a count that isn't a daily one
+    (or no count at all) goes by the runs played here today, never past what the game has left;
+    else the game's own count. goal None: no limit and no Runs, one run per Daily run."""
+    if runs and not (daily and limit):
+        left = max(0, runs - mine)
+        if limit:
+            left = min(left, max(0, limit - (used or 0)))
+        return mine, runs, left
+    goal = goal_of(limit, runs)
+    if not goal:
+        return mine, None, 1
+    return used or 0, goal, max(0, goal - (used or 0))
 
 
 def goal_of(limit, runs):
@@ -163,14 +207,14 @@ def row_info(text):
     rest = [p for p in parts if not event_scan.clean(p).startswith("[")]
     # "[Hard] | Phantom Soldier Manifestation ~Agatha~ | 10 | 0 | / | 4": the name is after the tag
     info = event_scan.parse_quest_text("|".join(rest) if tags and rest else text)
-    if "max" in info:
-        info["limit"] = info.pop("max")
+    # 2.7.2: a row without "Available" has no count - its "x / y" are the stars (seen on the game
+    # 2026-12-22: "10 | 2 | /" is 2/2 stars; "10 | 0 | / | 11" was once started for 11 runs)
+    info.pop("used", None)
+    info.pop("max", None)
     nums = [event_scan.clean(p) for p in rest]
     if nums and nums[-1] == "/" and len([n for n in nums if n.isdigit()]) >= 2:
-        # "AP | used | /" - the limit repeated a number shown before, so the mod dropped it
-        digits = [int(n) for n in nums if n.isdigit()]
-        info["ap"], info["used"] = digits[0], digits[-1]
-        info["options"] = sorted({v for v in digits if v >= digits[-1] and v > 0})
+        # "AP | stars | /" - the "of" repeated a number shown before, so the mod dropped it
+        info["ap"] = next(int(n) for n in nums if n.isdigit())
     words = [w for w in (event_scan.clean(p) for p in rest)
              if w and not w.isdigit() and w != "/"]
     if len(words) >= 2 and words[0] == info.get("title"):
@@ -181,6 +225,23 @@ def row_info(text):
         info["tag"] = tags[0]
         info.setdefault("title", tags[0])   # "[Hell] | 10 | 0 | / | 4": the tag is all it has   # 1.9.0 saved "[Hard]" as the title; find_row still matches it
     return info
+
+
+class StageGone(RuntimeError):
+    """The stage's banner is in neither list."""
+
+
+class StageDone(RuntimeError):
+    """The game says the stage's banner has no attempts left today."""
+
+
+# what it says (seen on Orc Disaster 2026-12-22: "No attempts left for today."). Its list has a
+# count of its own above the rows ("Attempts 0/1"); played by hand counts too
+NO_ATTEMPTS = re.compile(r"no (more )?attempts|attempts? (are |is |were )?(all )?used|挑戦", re.I)
+
+
+class StageLost(RuntimeError):
+    """The stage's battle ended without a results screen: lost, or left by hand."""
 
 
 class DailyFarm(VcrFarm):
@@ -197,9 +258,11 @@ class DailyFarm(VcrFarm):
         self.on_scan = on_scan or (lambda found: None)
         self.scanner = event_scan.EventScanner(log=self.log, stop=self.stop)
         self.counts = {}
+        self.runlog = daily_log.RunLog()   # 2.7.2: runs played here today, the last counts read
+        self.reads = {}                    # {stage key: {"daily", "sure"}} of the rows read
         self.done_runs = 0
         self.result_buttons_logged = False
-        self.party_stage = None   # the last stage seen with a party button
+        self.party_stages = []    # the stages seen with a party button, the last one last
         self.rows_logged = set()  # stages whose raw row text was logged
         self.open_list = None     # the list go_list opened last ("daily" / "event")
         self.open_banner = None   # the banner whose stage list this farm opened last
@@ -246,7 +309,7 @@ class DailyFarm(VcrFarm):
         if not self.on_chapter_list():
             return None
         known = self.known_lists()
-        kinds = [known[b] for b in self.scanner.visible_events() if b in known]
+        kinds = [known[b] for b in self.scanner.wait_banners() if b in known]
         if kinds:
             return max(set(kinds), key=kinds.count)
         return self.open_list
@@ -254,12 +317,13 @@ class DailyFarm(VcrFarm):
     def tries_for(self, own, now):
         """The lists to look for a stage in, in order (None: the one already open). own: the
         stage's list, now: the one on screen. 2.7: its own list always comes first - the one that
-        happened to be open used to be searched to its end before going to the right one."""
+        happened to be open used to be searched to its end before going to the right one.
+        2.7.2: not in the open list: that list is opened afresh before trying the other."""
         both = list(LIST_BUTTON)
         if own not in LIST_BUTTON:
-            return [None] + [k for k in both if k != now] if now else ["daily", "event"]
+            return [None, now] + [k for k in both if k != now] if now else ["daily", "event"]
         other = next(k for k in both if k != own)
-        return [None if now == own else own, other]
+        return ([None] if now == own else []) + [own, other]
 
     def stage_rows(self):
         """The stage rows on screen (the open chapter's list)."""
@@ -307,26 +371,43 @@ class DailyFarm(VcrFarm):
             try:
                 self.scanner.open_event(spec["id"])
             except RuntimeError as e:
+                if NO_ATTEMPTS.search(getattr(e, "text", "")):
+                    raise StageDone(f"{spec['name']}: no attempts left today") from e
                 if "not in the event list" in str(e):
                     continue   # the other list was open, or it's gone
-                raise
+                # 2.7.2: pressed, but its stages didn't come up (a popup over it, a slow PC):
+                # close what's there, open the list afresh and press it once more
+                self.close_popups()
+                self.go_list(kind or self.list_of(spec) or self.open_list or "daily")
+                self.scanner.open_event(spec["id"])
             self.wait_for(self.stage_rows, 8)
             self.open_banner = spec["id"]
             row = self.find_row(spec["title"], spec.get("nth") or 1, spec.get("sub"))
             if row:
                 return row
             raise RuntimeError(f"{spec['name']}: its chapter is there, but not this stage")
-        raise RuntimeError(f"{spec['name']}: not in Daily Quests or Event Quest (has it ended?)")
+        raise StageGone(f"{spec['name']}: not in Daily Quests or Event Quest (has it ended?)")
 
     def read_count(self, spec, row=None):
-        row = row or self.open_stage(spec)
+        try:
+            row = row or self.open_stage(spec)
+        except StageDone:                          # 2.7.2: used up, also by hand
+            self.runlog.close(spec["key"])
+            self.on_counts(dict(self.counts))      # the page looks again
+            raise
         if spec["key"] not in self.rows_logged:   # the raw row once a run: what was read from
             self.rows_logged.add(spec["key"])
             self.log(f"  ({spec['name']} row: {event_scan.clean(row['text'])})", "muted")
         info = row_info(row["text"])
-        limit = pick_limit(info, spec.get("per_day"))
-        used = min(info.get("used", 0), limit) if limit else 0
-        self.counts[spec["key"]] = (used, limit)
+        key, seen = spec["key"], self.runlog.seen(spec["key"]) or {}
+        known = seen.get("limit") or spec.get("per_day")
+        used, limit, sure = pick_count(info, known, seen.get("used"))
+        daily = bool(info.get("daily"))
+        if used is None:                       # no count in the row: go by the runs played here
+            used = min(self.runlog.mine(key), limit) if limit else 0
+        self.reads[key] = {"daily": daily, "sure": sure}
+        self.runlog.note(key, used, limit, daily)
+        self.counts[key] = (used, limit)
         self.on_counts(dict(self.counts))
         return used, limit, row
 
@@ -559,49 +640,125 @@ class DailyFarm(VcrFarm):
     # ---------- one stage ----------
     def stage(self, spec):
         name, ap = spec["name"], spec.get("ap") or "?"
-        used, limit, row = self.read_count(spec)
-        goal = goal_of(limit, spec.get("runs"))
-        if goal and used >= goal:
-            self.log(f"{name}: already done today ({used}/{goal})")
+        try:
+            used, limit, row = self.read_count(spec)
+        except StageDone as e:
+            self.log(str(e))
             return
-        left = goal - used if goal else 1   # no daily limit: one run per Daily run
+        read = self.reads.get(spec["key"]) or {}
+        daily = read.get("daily", False)
+        done, goal, left = plan_runs(spec.get("runs"), used, limit, daily,
+                                     self.runlog.mine(spec["key"]))
+        in_all = f"{used}/{limit} in all" if limit and not daily else ""   # 2.7.2
+        if not left:
+            if limit and used >= limit and not daily:
+                self.log(f"{name}: no runs left ({in_all})")
+            else:
+                self.log(f"{name}: already done today ({done}/{goal})")
+            return
+        note = in_all or (f"the game allows {limit}" if limit and goal and goal < limit else "")
         self.log(f"{name}: {left} run{'s' * (left != 1)}"
-                 + (f" ({used}/{goal} done" + (f", the game allows {limit}"
-                                               if limit and goal < limit else "")
-                    if goal else " (no daily limit")
-                 + f", {ap} AP each)")
+                 + (f" ({done}/{goal} done today" if goal else " (no daily limit")
+                 + (f", {note}" if note else "") + f", {ap} AP each)")
         self.press(row, name)
         self.fixed_noted = False
         if not self.wait_for(lambda: self.state()[0] == "team", 10):
             # a popup over the way (Peddler Shop, Level Up, a notice): close it, look again
             self.close_popups()
             if not self.wait_for(lambda: self.state()[0] == "team", 6):
+                if limit and not read.get("sure", True):
+                    # the row's text fitted "none left" too, and that's what it was
+                    self.runlog.note(spec["key"], limit, limit, daily)
+                    self.counts[spec["key"]] = (limit, limit)
+                    self.on_counts(dict(self.counts))
+                    self.log(f"{name}: no runs left ({limit}/{limit})")
+                    return
                 raise RuntimeError(f"{name}: its team screen didn't open (out of attempts?)")
         if self.party_button():   # none: a fixed party (Road to the Top)
-            self.party_stage = spec   # where the party can be put back at the end
+            # where the party can be put back at the end
+            self.party_stages = [s for s in getattr(self, "party_stages", []) if s is not spec] + [spec]
             if self.first_party is None:
                 self.first_party = self.party_now()
             if not self.parties:
                 self.read_parties()
         self.live_count = (spec["key"], used, limit) if limit else None   # play() counts up
+        self.run_key = spec["key"]             # ... and notes each run played here (2.7.2)
+        # 2.7.2: the party is one choice for every stage, so "Keep current" after a stage that
+        # switched it is the party from before the run (as the box farm does)
+        party = spec.get("party") or KEEP
+        if party == KEEP and self.first_party and self.party_set not in (None, self.first_party):
+            party = self.first_party
         try:
-            self.play(name, left, spec.get("party"))
+            self.play(name, left, party)
         finally:
-            self.live_count = None
+            self.live_count = self.run_key = None
         if limit:
-            self.counts[spec["key"]] = (min(used + left, limit), limit)
+            ran = left if not self.runlog.closed(spec["key"]) else \
+                (self.runlog.seen(spec["key"]) or {}).get("used", used) - used
+            self.counts[spec["key"]] = (min(used + ran, limit), limit)
             self.on_counts(dict(self.counts))
+
+    NOTICE_LOST = True   # 2.7.2: a battle that ends without results is a lost one (not the box
+    #                      farm's: BoxPlayer has its own way)
+
+    def battle_over(self, name, fought, state, els, stuck_for):
+        """2.7.2: raises once a battle that was on is over without its results screen: the stage
+        list or the team screen is back for 3 s (Go is never pressed again: a lost stage would
+        be fought over and over). A Continue-for-Gems question ends the whole run: nothing on it
+        is ever pressed."""
+        if not fought or not self.NOTICE_LOST:
+            return
+        if state in ("battle", "other"):
+            import box_play
+            seen = box_play.lost_screen(els)
+            if "contin" in seen.lower() or "コンティニュー" in seen:
+                raise BattleLost(name, f"{name}: the party lost, and the game asks to continue "
+                                 "for Gems. Give up the battle in the game, then start Daily again")
+        if stuck_for >= 3 and (state == "team" or state == "other" and
+                               (self.on_stage_list() or self.on_chapter_list())):
+            raise StageLost(f"{name}: the battle ended without a result - lost, or left by hand. "
+                            "Pick a stronger party for it on Daily, or play it yourself")
+
+    AGAIN_WAIT = 25    # s Try Again! gets to start another run
+
+    def no_more(self, name, state, els, stuck_for):
+        """2.7.2: after a run the day's attempts can be over though the row has more left
+        (Featuring Soul Shards: one a day, 7 in all). True once the game says so, or Try Again!
+        keeps doing nothing: the stage is left with what it did."""
+        if not self.NOTICE_LOST:       # the box farm knows its attempts
+            return False
+        ok = event_scan.notice_button(els)
+        if ok:
+            text = self.notice() or ""
+            if not NO_ATTEMPTS.search(text):
+                return False
+            self.tap((ok["x"], ok["y"]))
+            self.wait_for(lambda: self.state()[0] == "result", 5)
+        elif state != "result" or stuck_for < self.AGAIN_WAIT:
+            return False
+        self.log(f"  {name}: no more runs today")
+        if getattr(self, "run_key", None):
+            self.runlog.close(self.run_key)
+        self.leave_result(self.state()[1])
+        return True
 
     def play(self, name, runs, party):
         """From the team screen: `runs` runs (Try Again! between them), then back to the list."""
-        done = 0
+        done, fought = 0, False
         last, since, nudged, read_at = None, time.time(), False, None
         while True:
             state, els = self.state()
             if state != last:
                 last, since, nudged = state, time.time(), False
             stuck_for = time.time() - since
+            self.battle_over(name, fought, state, els, stuck_for)
+            if done and self.no_more(name, state, els, stuck_for):
+                return
+            if fought and self.NOTICE_LOST and state == "team":
+                self.sleep(0.5)      # the team screen after a battle: lost, once it stays
+                continue
             if state == "battle":
+                fought = True
                 if stuck_for > BATTLE_MAX:
                     raise RuntimeError("the battle has been going for 30 minutes - is auto on?")
                 self.sleep(2.0)
@@ -611,6 +768,7 @@ class DailyFarm(VcrFarm):
             if state == "team":
                 if self.wait_if_paused():   # the game may have been used meanwhile: look again
                     self.after_pause()
+                    fought = False
                     continue
                 self.set_party(party)
                 self.status(f"{name}: run {done + 1} of {runs}")
@@ -630,12 +788,18 @@ class DailyFarm(VcrFarm):
             elif state == "confirm":
                 self.confirm_open_slots(els)
             elif state == "result":
+                fought = False
                 if read_at != since:
                     read_at = since
                     done += 1
                     self.done_runs += 1
                     self.log(f"  {name}: run {done} of {runs} done")
                     live = getattr(self, "live_count", None)
+                    if getattr(self, "run_key", None):
+                        self.runlog.add(self.run_key)
+                        if live:
+                            self.runlog.note(live[0], min(live[1] + done, live[2]), live[2],
+                                             (self.reads.get(live[0]) or {}).get("daily"))
                     if live:   # the page's count goes up with each run, not at the stage's end
                         key, used, limit = live
                         self.counts[key] = (min(used + done, limit), limit)
@@ -715,7 +879,7 @@ class DailyFarm(VcrFarm):
         self.log(f"Daily run: {len(self.rows)} stage{'s' * (len(self.rows) != 1)}, "
                  f"up to {total} AP" + ("" if self.use_leaves else " (no leaves)"))
         reason = "Finished."
-        failed = []
+        failed, again = [], []
         # 2.7: one list at a time, so the run changes lists once at most (the order within each
         # stays as on the page)
         lists = [self.list_of(r) for r in self.rows]
@@ -723,13 +887,16 @@ class DailyFarm(VcrFarm):
                                            key=lambda x: (lists.index(lists[x[0]]), x[0]))]
         try:
             for r in self.rows:
-                try:
-                    self.stage(r)
-                except RuntimeError as e:   # this stage went wrong: say so, go on to the next
+                if not self.try_stage(r, again):
                     failed.append(r["name"])
-                    saved = app_config.log_error(f"Daily run: {r['name']}")
-                    self.say(f"{r['name']}: {e} - skipped (details saved in {saved})", "bad")
-                    self.recover()
+            if again:                       # 2.7.2: a second go at the end, from a fresh list
+                self.log("Trying again: " + ", ".join(r["name"] for r in again))
+                for r in again:
+                    if self.try_stage(r):
+                        failed.remove(r["name"])
+        except BattleLost as e:
+            self.say(str(e), "bad")
+            return "Stopped: the party lost a battle."
         except Stop:
             reason = "Stopped."
         except LeafLimit as e:
@@ -747,6 +914,28 @@ class DailyFarm(VcrFarm):
             self.log(f"Daily run stopped after {self.done_runs} run"
                      f"{'s' * (self.done_runs != 1)}.")
         return reason
+
+    def try_stage(self, r, again=None):
+        """One stage; False if it went wrong (said and logged, the game tidied up). One worth a
+        second go is put on `again`: not a lost battle, nor a banner that's in neither list, nor
+        a stage without a daily number that was already played."""
+        key = r.get("key")
+        before = self.runlog.mine(key)
+        try:
+            self.stage(r)
+            return True
+        except RuntimeError as e:   # this stage went wrong: say so, go on to the next
+            counted = r.get("runs") or (self.runlog.seen(key) or {}).get("limit")
+            retry = again is not None and not isinstance(e, (StageGone, StageLost)) and \
+                (counted or self.runlog.mine(key) == before)
+            saved = app_config.log_error(f"Daily run: {r['name']}")
+            text = str(e) if str(e).startswith(r["name"]) else f"{r['name']}: {e}"
+            self.say(f"{text} - " + ("tried again at the end" if retry else "skipped")
+                     + f" (details saved in {saved})", "bad")
+            if retry:
+                again.append(r)
+            self.recover()
+            return False
 
     def recover(self):
         """After a stage failed: close what's in the way and get back to a list, or home, so
@@ -776,9 +965,17 @@ class DailyFarm(VcrFarm):
         """The party is shared by every stage: open the last stage's team screen and pick the
         one the game had at the start, then back out. A used-up stage still opens its team
         screen, just without Go (seen 2026-11-30), so the last stage always works - the last
-        one with a party button (a fixed-party stage has none)."""
-        spec = self.party_stage or self.rows[-1]
-        row = self.open_stage(spec)
+        one with a party button (a fixed-party stage has none). 2.7.2: a banner with no
+        attempts left doesn't open at all (Orc Disaster): the stage before it, then."""
+        for spec in getattr(self, "party_stages", [])[::-1] or [self.rows[-1]]:
+            try:
+                row = self.open_stage(spec)
+                break
+            except StageDone:
+                continue
+        else:
+            self.log(f"  (no stage left to put the party back to {self.first_party} on)")
+            return
         self.press(row, spec["name"])
         if not self.wait_for(lambda: self.party_button() is not None, 8):
             self.log("  (couldn't open a team screen to put the party back)")
@@ -793,5 +990,5 @@ class DailyFarm(VcrFarm):
         self.wait_for(lambda: self.team_el() is None, 6)
 
 
-__all__ = ["DailyFarm", "STAGES", "builtin_specs", "custom_spec", "KEEP", "parse_row", "pick_limit", "goal_of",
+__all__ = ["DailyFarm", "STAGES", "builtin_specs", "custom_spec", "KEEP", "parse_row", "pick_limit", "pick_count", "plan_runs", "goal_of",
            "row_info", "LeafLimit", "Stop"]

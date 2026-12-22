@@ -23,6 +23,7 @@ import threading
 import time
 
 import app_config
+import event_scan
 import gamewin
 import notify
 import popup_watch
@@ -416,7 +417,8 @@ class GenesisFarm(ModClient):
                     return
                 continue
             elif "Win_Btn_Decide" in here:          # a game notice: its OK closes it
-                self.tap(NOTICE_OK)
+                ok = event_scan.notice_button(self.elements())   # 2.7.2: where this box has it
+                self.tap((ok["x"], ok["y"]) if ok else NOTICE_OK)
             elif "GenesisQuestConfirm" in here or "QuestDetail" in here:
                 self.tap(OUTSIDE)
             else:

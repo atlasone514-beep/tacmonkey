@@ -72,6 +72,7 @@ def shards_of(drops):
 
 
 class BoxPlayer(daily_farm.DailyFarm):
+    NOTICE_LOST = False    # state() below does
     """DailyFarm.play for the box farm: the game is reached through `farm` (its send / list /
     tap / sleep), so the mod is asked by one client and the tests fake one farm."""
 

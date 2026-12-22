@@ -68,6 +68,21 @@ def parse_loot(reply):
     return out
 
 
+class BannerNotice(RuntimeError):
+    """The game answered a banner with a message box (its OK pressed): .text is what it said."""
+
+    def __init__(self, name, text):
+        super().__init__(f'{name}: the game says "{text}"')
+        self.text = text
+
+
+def notice_button(els):
+    """The OK of a message box with that one button (Win_Btn_Decide...), or None. Its place
+    differs with the box: 0.67 of the way down, or 0.76 (seen 2026-12-22)."""
+    return next((e for e in els if e.get("top") and e.get("on") and "Win_Btn_Decide" in e["path"]
+                 and e["path"].endswith("/Btn_Decide")), None)
+
+
 class EventScanner(ModClient):
     def __init__(self, log=print, stop=None, status=None):
         super().__init__(log, stop)
@@ -132,13 +147,15 @@ class EventScanner(ModClient):
                 out.setdefault(m.group(1), e)
         return out
 
-    def walk_events(self, step=0.1, least=0.0125):
+    walk_at, walk_step = 1.0, 0.1   # where the last walk got to, and how far its stops were apart
+
+    def walk_events(self, step=0.1, least=0.0125, start=1.0, end=0.0):
         """Scroll the event list from top to bottom: (scroll value, visible_events()) at each
         stop. 2.5.3: a stop that shows none of the banners of the one before went too far - on a
         long list (Event Quest, ~30 banners) a tenth of it is more than the screen shows, and a
         banner between two stops was never seen (two of the Featuring Soul Shards banners) - so
-        it is made again half as far. Leaves the list at the top."""
-        v, last = 1.0, None
+        it is made again half as far. Leaves the list at the top. start / end: only that part."""
+        v, last = start, None
         while True:
             self.scroll_list(EVENT_LIST, v)
             here = self.visible_events()
@@ -148,11 +165,12 @@ class EventScanner(ModClient):
                 continue
             for name in here:
                 self.noted()[name] = v
+            self.walk_at, self.walk_step = v, step
             yield v, here
-            if v <= 0:
+            if v <= end:
                 break
             last = (v, here) if here else last
-            v = max(0.0, v - step)
+            v = max(end, v - step)
         self.scroll_list(EVENT_LIST, 1)
 
     def noted(self):
@@ -168,9 +186,19 @@ class EventScanner(ModClient):
         yield None, self.visible_events()
         v = self.noted().get(name)
         if v is not None:
-            self.scroll_list(EVENT_LIST, v)
-            yield v, self.visible_events()
-        yield from self.walk_events()
+            for _ in range(2):   # 2.7.2: a list that has just filled jumps back to its top once
+                self.scroll_list(EVENT_LIST, v)
+                here = self.visible_events()
+                if name in here:
+                    break
+                self.sleep(0.8)
+            yield v, here
+        # 2.7.2: on from where the last one was (the next stage's banner is usually just below it;
+        # from the top each time was ~40 scrolls, 25 s a stage), then the part above
+        at = self.walk_at
+        yield from self.walk_events(step=self.walk_step, start=at)
+        if at < 1:
+            yield from self.walk_events(step=self.walk_step, end=at)
 
     def list_events(self):
         """Every event id in the list, top to bottom (the list is scrolled through)."""
@@ -195,8 +223,36 @@ class EventScanner(ModClient):
             self.sleep(0.15)
         return self.visible_events().get(name)
 
+    SLOW_OPEN = 15.0    # s more for a banner's quest list once the banner list has gone
+    LIST_FILLS = 6.0    # s a list that has just come up gets to show its first banners
+
+    def wait_banners(self):
+        """The banners on screen once there are any. 2.7.2: back from a battle the list is open
+        a moment before its banners are - searched right then it has nothing to scroll, and the
+        stage was "not in the list" within a second (2026-12-21, after every stage played)."""
+        self.wait_for(self.visible_events, self.LIST_FILLS)
+        return self.visible_events()
+
+    def notice(self, name):
+        """2.7.2: a message box came up for the banner just pressed ("No attempts left for
+        today."): read it, press its OK and raise BannerNotice."""
+        ok = notice_button(self.elements())
+        if not ok:
+            return
+        root = next(p for p in ok["path"].split("/") if "Win_Btn_Decide" in p)
+        r = self.send(f"texts {root}") or ""
+        try:
+            text = clean(json.loads(r[3:])) if r.startswith("ok ") else ""
+        except ValueError:
+            text = ""
+        text = re.sub(r"\s*\|\s*OK$", "", text) or "?"
+        self.tap((ok["x"], ok["y"]))
+        self.wait_for(lambda: not notice_button(self.elements()), 5)
+        raise BannerNotice(name, text)
+
     def open_event(self, name, tries=3):
         self.back_to_event_list()
+        self.wait_banners()
         for v, here in self.stops_for(name):   # 2.7: without gaps, as the scan (2.5.3)
             if name not in here:
                 continue
@@ -208,11 +264,18 @@ class EventScanner(ModClient):
                 if not e:
                     break
                 self.tap((e["x"], e["y"]))
-                if self.wait_for(self.on_quest_list, 8):
+                self.wait_for(lambda: self.on_quest_list() or notice_button(self.elements()), 8)
+                self.notice(name)
+                if self.on_quest_list():
                     self.sleep(1.0)
                     return
-                if not self.on_event_list():   # something else opened: not ours to retry
-                    break
+                if not self.on_event_list():
+                    # 2.7.2: between the two lists on a slow PC: it gets longer to open
+                    if self.wait_for(self.on_quest_list, self.SLOW_OPEN):
+                        self.sleep(1.0)
+                        return
+                    self.notice(name)
+                    break   # something else opened: not ours to retry
                 e = None
             raise RuntimeError(f"{name}: the event's quest list didn't open")
         raise RuntimeError(f"{name}: not in the event list")
