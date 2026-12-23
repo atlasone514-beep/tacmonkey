@@ -557,7 +557,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.max_spin = self.spinbox(row, self.max_runs, from_=0, to=9999, increment=1)
         self.max_spin.pack(side="left", padx=6)
         self.label(row, "0 = never", color=MUTED).pack(side="left")
-        self.finish_home = tk.BooleanVar(value=True)
+        self.finish_home = tk.BooleanVar(value=False)
         home = self.check(opts, "Then finish the last quest and go to the home screen",
                           self.finish_home, self.save_settings)
         home.pack(anchor="w", padx=(52, 0), pady=(4, 0))
@@ -986,7 +986,7 @@ class App(farm_ui_box.BoxTab, farm_ui_box.ScriptOffers, farm_ui_box.DevPage,
         self.key_stop.set(s.get("key_stop") if s.get("key_stop") in gamewin.HOTKEYS else "F9")
         self.keys_prev = (self.key_pause.get(), self.key_stop.get())
         self.notify_done.set(s.get("notify_done", True))
-        self.finish_home.set(s.get("finish_home", True))
+        self.finish_home.set(s.get("finish_home", False))
         self.archive_unlock.set(s.get("archive_unlock", True))
         self.vcr_leaves.set(s.get("vcr_leaves", True))
         self.goal_open = bool(s.get("goal_open", False))

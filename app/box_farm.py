@@ -496,6 +496,8 @@ class BoxFarm(genesis_farm.GenesisFarm):
                 self.mapper.no_unlock_note = why
                 while True:
                     try:
+                        if self.mind_reset():
+                            self.here = None
                         self.farm_quest(eid, q)
                         break
                     except box_play.Moved as e:   # moved by hand while paused: from the top

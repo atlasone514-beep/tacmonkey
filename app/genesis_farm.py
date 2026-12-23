@@ -28,6 +28,7 @@ import gamewin
 import notify
 import popup_watch
 import unattended
+import way_back
 from mod_client import LAG_MAX, POLL, ModClient, Stop
 
 SHARDS_FILE = app_config.RES_DIR / "genesis_shards.json"
@@ -417,8 +418,14 @@ class GenesisFarm(ModClient):
                     return
                 continue
             elif "Win_Btn_Decide" in here:          # a game notice: its OK closes it
-                ok = event_scan.notice_button(self.elements())   # 2.7.2: where this box has it
-                self.tap((ok["x"], ok["y"]) if ok else NOTICE_OK)
+                els = self.elements()                   # its place differs with the box (2.7.2)
+                ok = event_scan.notice_button(els)
+                if not ok:      # 2.8: a question (Cancel / Confirm): only ever Cancel
+                    ok = popup_watch.safe_button(els, "Win_Btn_Decide")
+                    if not ok:
+                        return
+                    self.log("  A question was showing - Cancel")
+                self.tap((ok["x"], ok["y"]))
             elif "GenesisQuestConfirm" in here or "QuestDetail" in here:
                 self.tap(OUTSIDE)
             else:
@@ -985,6 +992,42 @@ class GenesisFarm(ModClient):
         if self.counter is not None:
             self.counter.note(self.day_key(st), most, most)
 
+    # ---------- 2.8: thrown out by the game (way_back) ----------
+    def mind_reset(self):
+        """Between two stages, near the daily reset: wait until the game's new day has begun and
+        walk back in from the title. True if it did - what was open isn't any more."""
+        if not way_back.reset_due():
+            return False
+        self.log("The game's day changes at 00:00 GMT - waiting for the reset, then going on.",
+                 "info")
+        self.status("Waiting for the daily reset")
+        while way_back.reset_due():
+            self.sleep(1.0)
+        self.status("Going back in after the reset")
+        self.back_on_track()
+        return True
+
+    def back_on_track(self, to="home"):
+        """From wherever the game is - a message, a popup, the title screen - to a screen of the
+        menu map. RuntimeError if it can't be reached."""
+        for _ in range(4):
+            if not (self.dismiss_popup() or self.message_box()):
+                break
+        self.close_popups()
+        self.navigator.go(to)
+
+    def message_box(self):
+        """A message with only an OK ("A new day has begun ..."): say what it says, close it."""
+        ok = way_back.message_ok(self.elements())
+        if not ok:
+            return False
+        says = way_back.message_text(ok, self.send)
+        self.log(f"  The game says \"{says}\" - OK" if says else "  Closed a message (OK)")
+        self.press(ok)
+        self.gone(ok, 4)
+        self.sleep(SETTLE)
+        return True
+
     def grace(self, st, err):
         """A stage got stuck: give the game GRACE_WAIT s, tidy up, and say whether to try it
         again (False once GRACE_TRIES are used). Call it inside the except block. A retry can't
@@ -1072,6 +1115,8 @@ class GenesisFarm(ModClient):
                     chapter = None   # reopen the chapter: the game may have moved meanwhile
                 while True:
                     try:
+                        if self.mind_reset():
+                            chapter = None
                         self.source = f"Genesis · {st['chapter_name']}"   # titled by the page
                         if st["chapter"] != chapter:
                             chapter = None

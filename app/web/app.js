@@ -362,10 +362,11 @@ R.scripts = d => {
   const bts = d.buttons.map((b, k) => `<div class="bt"><i style="background:var(--${b.counts ? "pur" : "off"})"></i><div class="pic">${b.pic ? `<img src="${b.pic}" alt="">` : DROP}</div>` +
     `<div class="c"><b>${k + 1}<em>${esc(b.name)}</em></b><small>${esc(b.from)}${b.counts ? " · counts runs" : ""}${b.opts.includes("spot") ? " · spot first" : ""}</small></div></div>`).join("");
   const lock = busy() ? "disabled" : "";
+  const glock = busy() && S.poll.state !== "paused" ? "disabled" : "";   // 2.8: its number can change while the script is paused
   const goals = d.goals.map(g => `<div class="gl"><span class="gp">${g.pic ? `<img src="${g.pic}" alt="">` : ""}</span>` +
     `<div class="gn"><b>${esc(g.name || "(a picture)")}</b><small class="${g.reached ? "done" : ""}">${esc(g.owned_text == null ? "read on the first results screen" : g.owned_text + (g.reached ? " · reached" : "") + (g.more_text ? " · " + g.more_text : ""))}</small>` +
     `<div class="fuel"><i style="width:${(g.share || 0) * 100}%;background:var(--${g.reached ? "grn" : "pur"})"></i></div></div>` +
-    `<span class="gs">Stop at<span class="step"><button data-act="gstep" data-k="${esc(g.id)}" data-d="-1" aria-label="Less" ${lock}>−</button><input data-in="goal" data-k="${esc(g.id)}" inputmode="numeric" value="${g.count || ""}" placeholder="–" aria-label="Stop at" ${lock}><button data-act="gstep" data-k="${esc(g.id)}" data-d="1" aria-label="More" ${lock}>+</button></span></span>` +
+    `<span class="gs">Stop at<span class="step"><button data-act="gstep" data-k="${esc(g.id)}" data-d="-1" aria-label="Less" ${glock}>−</button><input data-in="goal" data-k="${esc(g.id)}" inputmode="numeric" value="${g.count || ""}" placeholder="–" aria-label="Stop at" ${glock}><button data-act="gstep" data-k="${esc(g.id)}" data-d="1" aria-label="More" ${glock}>+</button></span></span>` +
     `<button class="x" data-act="grm" data-k="${esc(g.id)}" aria-label="Remove ${esc(g.name || "this goal")}" ${lock}>×</button></div>`).join("");
   const mine = S.poll.kind === "script" && S.poll.job === "Script: " + cur;
   // Time and Runs / hour (as the 1.9 window): live while it runs, the last session's after
@@ -382,7 +383,8 @@ R.scripts = d => {
     `<button class="btn sm" data-act="gpic" ${lock} title="A goal from the item's picture, for playing without the mod">Picture…</button>` +
     `<button class="btn sm" data-act="gmove" ${lock || (d.goals.length ? "" : "disabled")}>Copy / move…</button></span></div>` +
     `<div class="scroll">${goals || '<div class="empty">No item goals. Open a results screen in the game and press Pick from results: the script stops once you own the number you set.</div>'}</div></section><div class="grow"></div>` +
-    `<div class="ctl">Runs ${stepper("runs", d.runs || "", "∞")}<span>0 or blank: until you stop it</span>${tg("set", d.act_switch, "Go to the next act", 'data-k="act_switch"')}<span class="sp"></span>` +
+    `<div class="ctl">Runs ${stepper("runs", d.runs || "", "∞")}<span>0 or blank: until you stop it</span>${tg("set", d.act_switch, "Go to the next act", 'data-k="act_switch"')}` +
+    `<span class="way" title="At the daily reset or after a lost connection the game goes back to its title screen. A chore that walks from the home screen to this script's quest lets it carry on.">If thrown out <select class="inp" data-in="sway" aria-label="If the game goes back to its title screen" ${lock}><option value="">go home and stop</option>${d.ways.map(w => `<option value="${esc(w.id)}" ${w.id === d.way ? "selected" : ""} ${w.tried ? "" : "disabled"}>play ${esc(w.name)}${w.tried ? "" : " (not tried yet)"}</option>`).join("")}</select></span><span class="sp"></span>` +
     `<button class="btn" data-act="checkbtn" ${lock} title="Score every button picture on the game's screen now (into the messages)">Check buttons</button>` +
     `${qBtn('<button class="btn" data-act="qscript">Add to queue</button>')}${goBtn("runscript", "Run " + esc(cur))}</div></section>${msgs(d.messages)}</main>`;
 };
@@ -418,7 +420,7 @@ R.box = d => {
     const hidden = others.filter(r => !rows.includes(r));
     const fold = !others.length ? "" : `<button class="fold" data-act="fold" data-k="${esc(g.eid)}">` +
       (open ? "▾ Hide the other units" : `▸ ${hidden.length} other unit${hidden.length === 1 ? "" : "s"} <span>${esc(hidden.slice(0, 5).map(r => r.unit).join(", "))}${hidden.length > 5 ? " …" : ""}</span>`) + "</button>";
-    tiles += `<div class="grp"><span>${esc(g.name)}</span><span class="gr">${g.kind === "genesis" ? tg("set", g.solo, "Solo stages only", `data-k="genesis_solo" ${busy() ? "disabled" : ""}`) : (g.own ? `<button class="lnk" data-act="bopen" data-k="${esc(g.eid)}" title="This event farms the stages you picked, not the ticked units">your own stages</button>` : "") + tg("solo", g.solo, "Solo stages only", `data-k="${esc(g.eid)}" ${busy() ? "disabled" : ""}`)}${g.off ? "<span>left out of the run</span>" : ""}<span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></span></div>`;
+    tiles += `<div class="grp"><span>${esc(g.name)}</span><span class="gr">${g.kind === "genesis" ? `<button class="lnk" data-act="hardall" data-k="${g.rows.every(r => r.on) ? "" : "1"}" ${busy() ? "disabled" : ""}>${g.rows.every(r => r.on) ? "Untick all" : "Tick all"}</button>` + tg("set", g.solo, "Solo stages only", `data-k="genesis_solo" ${busy() ? "disabled" : ""}`) : (g.own ? `<button class="lnk" data-act="bopen" data-k="${esc(g.eid)}" title="This event farms the stages you picked, not the ticked units">your own stages</button>` : "") + tg("solo", g.solo, "Solo stages only", `data-k="${esc(g.eid)}" ${busy() ? "disabled" : ""}`)}${g.off ? "<span>left out of the run</span>" : ""}<span>${g.kind === "genesis" ? "Genesis" : esc(g.group)}</span></span></div>`;
     tiles += rows.map(r => `<div class="u ${r.on ? "" : "off"} ${r.skip ? "skip" : ""}" role="checkbox" tabindex="0" aria-checked="${r.on}" aria-label="${esc(r.unit)}" data-act="unit" data-mode="${r.mode}" data-k="${esc(r.key || r.unit)}" data-on="${r.on}">` +
       (r.pic && S.pics && S.pics[r.pic] ? `<img src="${S.pics[r.pic]}" alt="">` : `<span class="noimg">${r.mode === "boxex" ? "EX" : ""}</span>`) +
       `<b>${esc(r.unit)}</b><small class="${r.left === 0 ? "done" : ""}">${r.left === 0 ? "done for today" : r.left + " of " + r.of + " left"}${r.sub ? " · " + esc(r.sub) : ""}</small>` +
@@ -436,8 +438,8 @@ R.box = d => {
     `<button class="btn" data-act="bshards" title="The shards today's box farm got, by event and Genesis chapter">Shards today${d.shards_today ? " · " + d.shards_today : ""}</button>` +
     `<select class="inp" data-in="order" aria-label="Clear order" ${busy() ? "disabled" : ""}>${d.orders.map(o => `<option value="${o.key}" ${(o.key === "" && !d.mine) || (d.mine && o.key === d.order.join(",")) ? "selected" : ""}>${esc(o.text)}</option>`).join("")}</select>` +
     `</div><div style="display:flex;gap:22px;align-items:center;flex:none;padding:0 2px">${d.multi ? tg("set", d.main_only, "Main event only", 'data-k="box_main_only" title="A unit that is a main unit of an event is farmed only there, not in the other events it drops in"') : ""}` +
-    `${tg("solo", d.solo, "Solo stages only: all events", `data-k="*" ${busy() ? "disabled" : ""}`)}${d.play ? `<span class="sp"></span><span class="pty">Party on auto ${partySel(d, d.party)}</span>` : ""}</div>` +
-    `<div class="units">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
+    `${tg("solo", d.solo, "Solo stages only: all events", `data-k="*" ${busy() ? "disabled" : ""}`)}${d.play ? `<span class="sp"></span><span class="pty">Party on auto ${partySel(d, d.party)}</span>` : '<span class="sp"></span>'}<span class="pty">Pictures <span class="seg">${[["big", "Big"], ["small", "Small"], ["off", "Off"]].map(([v, l]) => `<button data-act="upics" data-k="${v}" aria-pressed="${(d.pics || "big") === v}">${l}</button>`).join("")}</span></span></div>` +
+    `<div class="units p-${d.pics || "big"}">${tiles || '<div class="empty">No unit matches.</div>'}</div>` +
     `<div class="ctl">${tg("set", d.play, "Play stages on auto (no skip tickets)", 'data-k="box_play" title="Each box event and Genesis stage is played on auto, as many times as attempts are left today. A lost battle stops the farm. EX stages are always skip-ticketed."')}${tg("set", d.archive_unlock, "Free archive unlocks for main units", 'data-k="archive_unlock"')}<span>Leaves: as set in Settings</span><span class="sp"></span>` +
     `${qBtn('<button class="btn" data-act="qadd" data-k="box">Add to queue</button>')}${goBtn("run", "Start box farm", 'data-k="box"')}</div></section>`) + `${msgs(d.messages)}</main>` + (S.bsh ? shardsPop() : "");
 };
@@ -455,7 +457,7 @@ function eventCol(d, only, tiles) {
   if (!g || g.kind === "genesis") {
     const name = g ? "Genesis Hard" : "Ex Genesis";
     return `<section class="col"><div class="hero"><div class="lbl"><span class="badge">GENESIS</span></div>${back}<h1>${name}</h1></div>` +
-      `<div class="units">${tiles || '<div class="empty">Nothing here.</div>'}</div>` +
+      `<div class="units p-${d.pics || "big"}">${tiles || '<div class="empty">Nothing here.</div>'}</div>` +
       (g ? `<div class="ctl">${bar}<span class="pty">Team ${teamSel(d, "genesis", g.party, "Same as all: " + d.party)}</span>${start}</div>` : "") + `</section>`;
   }
   // "A Roar and a Thunderclap - Hard (Hard Stage 1)" -> "Hard Stage 1": the event's name is above
@@ -577,7 +579,7 @@ R.shops = d => {
       `<td>${num(i.price)}${i.num > 1 ? ` <small style="color:var(--mut)">×${i.num}</small>` : ""}</td><td>${i.unlimited ? "∞" : num(i.left) + "/" + num(i.max)}</td><td>${i.sold_out ? "Sold out" : num(i.rest)}</td>` +
       `<td>${i.ticked && !i.sold_out ? `<input class="inp amt" data-in="shopwant" data-k="${esc(i.iname)}" inputmode="numeric" value="${i.capped ? esc(i.want) : ""}" placeholder="${i.unlimited ? "0" : "all " + num(i.left)}" aria-label="How many of ${esc(i.name)}" title="Stop after this many (blank: all that's left)">` : ""}</td></tr>`).join("");
     const segs = [["all", "All"], ["not_bought", "Not bought"], ["sold_out", "Sold out"]].concat(t.daily ? [["daily", "Daily"]] : []);
-    mid = `<div class="hero"><div class="lbl"><span class="badge">${d.shops.length} COIN SHOPS</span>${esc(d.scanned)} · ${d.buy_on ? "buying is on" : "reads only, never buys"}</div>` +
+    mid = `<div class="hero"><div class="lbl two"><span class="badge">${d.shops.length} COIN SHOPS</span><span class="cut" title="${esc(d.scanned)}">${esc(d.scanned)} · ${d.buy_on ? "buying is on" : "reads only, never buys"}</span></div>` +
       `<div class="acts"><button class="btn" data-act="shopmore" aria-label="More for this shop">⋯</button><button class="btn" data-act="run" data-k="shops" ${busy() ? "disabled" : ""}>Scan shops</button></div><div class="nm"><h1 title="${esc(sh.title)}">${esc(sh.name)}</h1><button class="lnk" data-act="shopren" aria-label="Rename this shop" title="Rename: your own name for this shop">✎</button></div>` +
       `<div class="clock"><b>${num(sh.coins)}</b><span>${esc(sh.coin_name)} owned · ${num(t.left_total)} worth left to buy<br>${t.items} items · ${t.not_bought} not bought · ${t.sold_out} sold out${t.daily ? ` · ${t.daily} daily` : ""}</span></div></div>` +
       `<div style="flex:none;display:flex;gap:8px;align-items:center"><span class="seg">${segs.map(([k, v]) => `<button data-act="show" data-k="${k}" aria-pressed="${S.shopShow === k}">${v}</button>`).join("")}</span></div>` +
@@ -668,7 +670,9 @@ async function updateClick() {
 }
 
 /* ---------- events ---------- */
+document.addEventListener("pointerdown", e => { S.down = e.target; }, true);
 document.addEventListener("click", async e => {
+  if (e.target.classList?.contains("ovl") && S.down && S.down !== e.target) return;   // a drag out of a window doesn't close it (2.8)
   const nb = e.target.closest("[data-page]");
   if (nb) return go(nb.dataset.page);
   if (e.target.closest("#openlog")) return openLog();
@@ -723,6 +727,8 @@ document.addEventListener("click", async e => {
       if (!await call("open_classic")) toast("Stop the farm first"); return;
     case "qadd": await call("queue_add", k); return toast("Added to My Day");
     case "run": if (await call("run", k)) toast("Started"); else toast("Something is running already"); return poll();
+    case "hardall": { const r = await call("box_tick_all", k === "1"); if (r) { S.data.box = r; draw(); } return; }
+    case "upics": { const r = await call("box_pic_size", k); if (r) { S.data.box = r; draw(); } return; }
     case "extick": { if (busy() || !d.ex) return; const r = k === "*" ? null : d.ex.rows.find(r => r.key === k); const v = await call("ex_tick", k, r ? !r.on : true); if (v) { d.ex = v; draw(); } return; }
     case "settab": S.setTab = k; return load("settings");
     case "fold": S.boxOpen.has(k) ? S.boxOpen.delete(k) : S.boxOpen.add(k); return draw();
@@ -790,6 +796,7 @@ document.addEventListener("change", async e => {
   if (k === "qend") { S.data.today = await call("queue_end", el.value); return draw(); }
   if (k === "bteam") return boxDo("box_team", el.dataset.k, el.value);
   if (k === "chwait") { const i = +el.dataset.i, v = el.value.trim().replace(",", "."); return el.dataset.src === "rec" ? recEdit("set", recStep(i).n, v || 0, "delay") : chEdit("set", i, v || 0, "delay"); }
+  if (k === "sway") { S.data.scripts = await call("script_way", el.value); return draw(); }
   if (k === "order") { S.data.box = await call("box_order", el.value); return draw(); }
   if (k === "shopsort") { S.data.shops = await call("shop_sort", el.value); return draw(); }
   if (k === "shopwant") { const d = S.data.shops, v = el.value.trim(); S.data.shops = await call("shop_want", d.key, el.dataset.k, v === "" ? null : Math.max(0, parseInt(v) || 0)); return draw(); }

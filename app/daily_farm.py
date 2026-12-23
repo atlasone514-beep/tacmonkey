@@ -22,7 +22,8 @@ import engine
 import event_scan
 import flow as F
 from event_scan import QUEST_LIST
-from genesis_farm import BattleLost, LeafLimit, Stop
+import way_back
+from genesis_farm import BattleLost, LeafLimit, Moved, Stop
 from party import KEEP
 from vcr_farm import VcrFarm, GO_END, RETRY_END, EMPTY
 
@@ -774,6 +775,7 @@ class DailyFarm(VcrFarm):
                     self.after_pause()
                     fought = went = False
                     continue
+                self.new_run(name)
                 self.set_party(party)
                 self.status(f"{name}: run {done + 1} of {runs}")
                 self.press_end(self.state()[1], GO_END, "Go")
@@ -814,6 +816,7 @@ class DailyFarm(VcrFarm):
                     if self.wait_if_paused():   # look again: Continue may find another screen
                         self.after_pause()
                         continue
+                    self.new_run(name)
                     self.press_end(els, RETRY_END, "Try Again!")
                     self.wait_for(lambda: self.state()[0] != "result", 10)
                 else:
@@ -892,12 +895,12 @@ class DailyFarm(VcrFarm):
                                            key=lambda x: (lists.index(lists[x[0]]), x[0]))]
         try:
             for r in self.rows:
-                if not self.try_stage(r, again):
+                if not self.through_reset(r, again):
                     failed.append(r["name"])
             if again:                       # 2.7.2: a second go at the end, from a fresh list
                 self.log("Trying again: " + ", ".join(r["name"] for r in again))
                 for r in again:
-                    if self.try_stage(r):
+                    if self.through_reset(r):
                         failed.remove(r["name"])
         except BattleLost as e:
             self.say(str(e), "bad")
@@ -922,6 +925,23 @@ class DailyFarm(VcrFarm):
             self.log(f"Daily run stopped after {self.done_runs} run"
                      f"{'s' * (self.done_runs != 1)}.")
         return reason
+
+    def through_reset(self, r, again=None):
+        """2.8: try_stage, with the daily reset waited out before it, or in the middle of its
+        runs (play() leaves the stage then: it is opened again)."""
+        while True:
+            if self.mind_reset():
+                self.open_banner = self.open_list = None
+            try:
+                return self.try_stage(r, again)
+            except Moved as e:
+                self.log(f"  {e}")
+                self.open_banner = None
+
+    def new_run(self, name):
+        """Before each Go / Try Again!: near the daily reset a battle would be thrown away."""
+        if way_back.reset_due():
+            raise Moved(f"{name}: the daily reset is close - no new run until it's over")
 
     def try_stage(self, r, again=None):
         """One stage; False if it went wrong (said and logged, the game tidied up). One worth a
@@ -954,7 +974,7 @@ class DailyFarm(VcrFarm):
             if self.on_stage_list():
                 self.scanner.back_to_event_list()
             elif not self.on_chapter_list():
-                self.navigator.go("home")
+                self.back_on_track()       # 2.8: also from a message or the title screen
         except RuntimeError as e:
             self.log(f"  (couldn't tidy up after it: {e})")
 

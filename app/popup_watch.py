@@ -15,6 +15,7 @@ import re
 import time
 
 import app_config
+import way_back
 
 POPUP_DIR = app_config.APP_DIR / "popups"
 WORDS = ("Window", "Win_", "Popup", "Dialog", "Message")
@@ -137,6 +138,12 @@ def handle(els, press, log, shot=mod_shot, known=None):
         log(f"  {d[0]} was showing - {clean(d[1].get('text')) or d[1]['path'].split('/')[-1]}")
         press(d[1])
         return "dialog"
+    ok = way_back.message_ok(els)      # 2.8: a message with only an OK: nothing to choose
+    if ok:
+        says = way_back.message_text(ok)
+        log(f"  The game says \"{says}\" - OK" if says else "  A message with only an OK - closed it")
+        press(ok)
+        return "closed"
     info = find(els, known)
     if not info:
         return None

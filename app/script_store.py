@@ -196,6 +196,22 @@ def script_settings(script=None):
     return settings if isinstance(settings, dict) else {}   # e.g. a hand-edited "[]"
 
 
+def way_back(script=None):
+    """2.8: the chore that brings the game back to this script's quest after the title screen
+    (its id), or None."""
+    v = script_settings(script).get("way_back")
+    return v if isinstance(v, str) and v else None
+
+
+def set_way_back(script, chore):
+    settings = script_settings(script)
+    if chore:
+        settings["way_back"] = str(chore)
+    else:
+        settings.pop("way_back", None)
+    _write_settings(script, settings)
+
+
 def new_script_settings(script):
     """A new script starts with nothing picked (a folder without script.json would use every
     Default image, the old behaviour kept for scripts made before the pool existed)."""
