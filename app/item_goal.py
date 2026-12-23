@@ -62,7 +62,7 @@ def _clean(script, g):
             "ref": ref if isinstance(ref, int) and 100 <= ref <= 10000 else None,
             "name": name if isinstance(name, str) and name else None,
             "img": img, "owned": num(g.get("owned")), "got": num(g.get("got")),
-            "seen": num(g.get("seen"))}
+            "seen": num(g.get("seen")), "runs": num(g.get("runs")), "sum": num(g.get("sum"))}
 
 
 def load_goals(script=None):
@@ -99,6 +99,13 @@ def goal_view(goals, now=None):
             if g["seen"]:
                 when, today = time.localtime(g["seen"]), time.localtime(now)
                 more.append(time.strftime("%H:%M" if when[:3] == today[:3] else "%d %b", when))
+            runs = int(g.get("runs") or 0)
+            if runs:                # 2.8: what a run gives on average, this session
+                avg = (g.get("sum") or 0) / runs
+                more.append(f"{avg:,.1f} a run".replace(".0 ", " "))
+                if count and owned < count and avg > 0:
+                    left = -(-(count - owned) // avg)
+                    more.append(f"about {int(left):,} run{'s' * (left != 1)} to go")
             row["more_text"] = " · ".join(more)
         out.append(row)
     return out
@@ -440,15 +447,43 @@ class GoalWatch:
     def __init__(self, script, status, say, find_button, on_goal=None):
         self.script, self.say, self.find, self.on_goal = script, say, find_button, on_goal
         self.status = status
-        goals = [g for g in load_goals(script) if g["count"]]
+        self.tally, self.here = {}, set()   # 2.8: {goal id: [runs, items]} since Start; those
+        #                                     read on the results screen showing
+        self.poll_at, self.last, self.read, self.absent = 0.0, 0.0, False, False
+        self.take([g for g in load_goals(script) if g["count"]])
+
+    def take(self, goals, before=()):
+        """The goals to watch. before: the ones watched so far, whose counts go on."""
+        status = self.status
         self.named = [g for g in goals if status and g["name"]]
         self.pictured = [g for g in goals if g not in self.named and g["img"] is not None]
         self.off = [g for g in goals if g not in self.named and g not in self.pictured]
+        kept = {g["id"]: g for g in before}
         for g in goals:
-            g["drops"], g["last"] = 0, 0.0
+            old = kept.get(g["id"], {})
+            g["drops"], g["last"] = old.get("drops", 0), old.get("last", 0.0)
         for g in self.pictured:
             g["tpl"] = [("goal item", goal_template(g), g["ref"])]
-        self.poll_at, self.last, self.read, self.absent = 0.0, 0.0, False, False
+
+    def reload(self):
+        """2.8: after a pause: the numbers may have been changed meanwhile. True if they were."""
+        before = self.named + self.pictured + self.off
+        goals = [g for g in load_goals(self.script) if g["count"]]
+        if {g["id"]: g["count"] for g in goals} == {g["id"]: g["count"] for g in before}:
+            return False
+        self.take(goals, before)
+        return True
+
+    def ran(self, readings):
+        """2.8: one more run for the average: what each listed item gave. An item seen earlier
+        this session that isn't in this run's drops gave 0 (known once the next run is read)."""
+        for g, _name, got, _owned in readings:
+            if got is None or g["id"] in self.here:
+                continue
+            t = self.tally.setdefault(g["id"], [0, 0])
+            t[0], t[1] = t[0] + 1, t[1] + got
+            self.here.add(g["id"])
+            update_goal(self.script, g["id"], runs=t[0], sum=t[1])
 
     def on(self):
         return bool(self.named or self.pictured)
@@ -480,6 +515,10 @@ class GoalWatch:
             if drops:   # a drop list with named entries is showing
                 if now - self.last > GOAL_GAP:   # a new results screen
                     self.read, self.absent = False, False
+                    if self.here or self.tally:
+                        for gid in set(self.tally) - self.here:
+                            self.tally[gid][0] += 1       # the last run gave none of it
+                    self.here = set()
                 self.last = now
                 if not self.read:
                     for g in self.named:
@@ -507,11 +546,13 @@ class GoalWatch:
             if res is None:   # a look-alike icon: not in this run's drops
                 self.say(f"Item goal: no {g['name'] or 'goal item'} in this run's drops")
                 continue
+            self.here.discard(g["id"])         # by its picture: every fresh sight is a new run
             readings.append((g, *res))
         return self.judge(readings) if readings else None
 
     def judge(self, readings):
         done_all, parts, saved = True, [], False
+        self.ran(readings)
         for g, name, got, owned in readings:
             if name and name != g["name"]:
                 g["name"] = name

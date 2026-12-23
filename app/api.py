@@ -14,6 +14,7 @@ waited out. Stop (F9) ends the whole queue.
 """
 import base64
 import collections
+import ctypes
 import itertools
 import os
 import json
@@ -82,6 +83,17 @@ def done_tag(reason):
 
 class Failed(Exception):
     """A task that ended without doing its job (the queue marks it stopped and goes on)."""
+
+
+def keep_awake(on):
+    """2.8: Windows doesn't put the PC to sleep while something runs (the screen may still go
+    off). Counts for the thread that asks, until it says otherwise or ends."""
+    try:
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+        ctypes.windll.kernel32.SetThreadExecutionState(
+            ES_CONTINUOUS | (ES_SYSTEM_REQUIRED if on else 0))
+    except (AttributeError, OSError):
+        pass
 
 
 # ---------- one farm at a time ----------
@@ -155,6 +167,7 @@ class Runner:
         self.put("start", name=name, job=kind)
 
         def job():
+            keep_awake(True)
             try:
                 reason = work(self)
             except Exception as e:
@@ -166,6 +179,8 @@ class Runner:
                     saved = app_config.log_error(name)
                     reason = f"{name} error: {e!r}"
                     self.log(reason + (f" (details saved in {saved})" if saved else ""), "bad")
+            finally:
+                keep_awake(False)
             self.log(f"{name}: {reason}", done_tag(reason))
             self.put("done", name=name, reason=str(reason))
             if self.on_done:
@@ -299,6 +314,9 @@ class Api(EditorMixin, DevMixin):
         self._window = None      # the pywebview window, when there is one
         self._lib = None
         self._queue_defaults()
+        if not self._s.get("finish_asked"):   # 2.8: off unless you turn it on (the old window's
+            self._s["finish_asked"] = True    # default was on, and it came along)
+            self._s["finish_home"] = False
         # updates: {"version", "page", "pct", "busy", "ready", "error"} once a newer release is found
         self._update = None
         self._update_info = None
@@ -729,6 +747,8 @@ class Api(EditorMixin, DevMixin):
                         if not r.stop.is_set():
                             r.log(f"Carrying on with {self._task_title(t)} after the reset.",
                                   "info")
+                            if t.get("kind") == "script":   # 2.8: first back to its quest
+                                self._script_way(r, t.get("script"))
                             reason, why = self._q_run(r, self._q_left(r, t))
                     st.update(end=time.time(), note=str(reason), why=why,
                               runs=int(r.runs or 0) if t.get("kind") == "script" else 0,
@@ -1294,9 +1314,34 @@ class Api(EditorMixin, DevMixin):
                             act_switch=self._s.flag("act_switch", True), skip_merc=skip,
                             script=script, leaves=leaf_settings(self._s),
                             finish_last=self._s.flag("finish_home"),
-                            on_goal=lambda: r.put("goal"))
+                            on_goal=lambda: r.put("goal"),
+                            way=lambda: self._script_way(r, script))
         except SystemExit as e:
             raise Failed(str(e))
+
+    def _script_way(self, r, script):
+        """2.8: the script's way back to its quest: its chore, from the home screen. False if it
+        has none or it didn't work."""
+        cid = script_store.way_back(script)
+        if not cid:
+            return False
+        try:
+            r.log(f"Going back to the quest with the chore {(self._chore_info(cid) or {}).get('name', '?')}",
+                  "info")
+            self._chore_work(r, cid)
+            return True
+        except Failed as e:
+            r.log(f"The way back didn't work: {e}", "bad")
+        except RuntimeError as e:
+            r.log(f"The way back didn't work: {e}", "bad")
+        return False
+
+    def script_way(self, cid):
+        """Pick the shown script's way back (a chore's id; blank: none, it goes home and stops)."""
+        cur = self._s.get("script")
+        if not cid or self._chore_info(cid):
+            script_store.set_way_back(cur, cid or None)
+        return self.scripts()
 
     def _box_work(self, r):
         """Every ticked box event, then Genesis Hard, in the clearing order (as run_queue)."""
@@ -1513,6 +1558,9 @@ class Api(EditorMixin, DevMixin):
                 "goals": self._goals(cur), "messages": self._runner.messages(),
                 "runs": int(self._s.get("web_runs") or 0),
                 "act_switch": self._s.flag("act_switch", True),
+                "way": script_store.way_back(cur) or "",
+                "ways": [{"id": c["id"], "name": c["name"], "tried": bool(c.get("tried"))}
+                         for c in chores.all_chores() if not c.get("here")],
                 "leaves": leaf_settings(self._s)}
 
     def _buttons(self, script):
@@ -1559,7 +1607,7 @@ class Api(EditorMixin, DevMixin):
             n = max(0, int(n or 0))
         except (TypeError, ValueError):
             n = 0
-        if not self._runner.busy():
+        if not self._runner.busy() or self._runner.state() == "paused":   # 2.8: also while paused
             item_goal.update_goal(self._s.get("script"), gid, count=n or None)
         return self.scripts()
 
@@ -1826,6 +1874,18 @@ class Api(EditorMixin, DevMixin):
         """Tick a unit ("box"), a Genesis unit ("hard") or an event's EX stages ("boxex", unit =
         the event id)."""
         self._box.set_pick(mode if mode in ("box", "boxex") else "hard", unit, bool(on))
+        return self.box_view()
+
+    def box_tick_all(self, on):
+        """2.8: every Genesis Hard unit ticked, or none."""
+        if not self._runner.busy():
+            self._box.set_hard_all(bool(on))
+        return self.box_view()
+
+    def box_pic_size(self, size):
+        """2.8: the unit tiles' pictures: "big", "small" or "off"."""
+        self._s["box_pics"] = size if size in ("big", "small", "off") else "big"
+        self._s.save()
         return self.box_view()
 
     def box_count(self, mode, unit, n):

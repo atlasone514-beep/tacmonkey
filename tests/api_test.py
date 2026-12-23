@@ -147,6 +147,22 @@ def t_daily_with_skipped_stages_is_yellow():
     assert next(t for t in a.today()["tasks"] if t["id"] == "daily")["part"] is False
 
 
+def t_the_pc_stays_awake_while_something_runs():
+    """2.8: asked for when a job starts and given back when it ends, whichever way it does."""
+    asked, real = [], api.keep_awake
+    api.keep_awake = asked.append
+    try:
+        r = api.Runner()
+        for work in (lambda r: "Finished.", lambda r: 1 / 0):
+            assert r.start("script", "x", work, keys=False)
+            r.worker.join(5)
+    finally:
+        api.keep_awake = real
+    assert asked == [True, False, True, False], asked
+    api.keep_awake(True)                     # Windows takes it
+    api.keep_awake(False)
+
+
 def t_one_time_per_log_line():
     """2.7.2: the script farm puts the time in its lines; the log had it twice."""
     r = api.Runner()
@@ -1240,6 +1256,99 @@ def t_genesis_solo_switch_is_in_the_view():
     assert g["solo"] is False
     a.set("genesis_solo", True)
     assert next(g for g in a.box_view()["groups"] if g["kind"] == "genesis")["solo"] is True
+
+
+def t_no_method_is_defined_twice():
+    """2.8: a second box_pics quietly replaced the one that loads the unit pictures."""
+    import ast
+    import collections
+    app = pathlib.Path(api.__file__).parent
+    for f in sorted(app.glob("*.py")) + sorted(app.glob("*.pyw")):
+        for c in [n for n in ast.walk(ast.parse(f.read_text(encoding="utf-8"))) if isinstance(n, ast.ClassDef)]:
+            names = collections.Counter(n.name for n in c.body if isinstance(n, ast.FunctionDef)
+                                        and not n.decorator_list)
+            twice = [k for k, v in names.items() if v > 1]
+            assert not twice, (f.name, c.name, twice)
+
+
+def t_genesis_tick_all_and_pictures():
+    a = fresh()
+    units = list(a._box.gdata)
+    v = a.box_tick_all(True)
+    rows = next(g for g in v["groups"] if g["kind"] == "genesis")["rows"]
+    assert units and all(r["on"] for r in rows) and len(rows) == len(units)
+    v = a.box_tick_all(False)
+    assert not any(r["on"] for r in next(g for g in v["groups"] if g["kind"] == "genesis")["rows"])
+    assert v["pics"] == "big" and a.box_pic_size("small")["pics"] == "small"
+    assert a.box_pic_size("rubbish")["pics"] == "big"
+
+
+def t_finish_home_is_off_once():
+    """2.8: off by default - also for one that came along from the old window - then as you set it."""
+    p = DATA / "ui_settings.json"
+    p.write_text(json.dumps({"finish_home": True}), encoding="utf-8")
+    a = Fake(web_models.Settings(p))
+    assert not a._s.flag("finish_home")
+    a.set("finish_home", True)
+    assert Fake(web_models.Settings(p))._s.flag("finish_home")
+    p.unlink()
+
+
+def _goal_script(script, **goal):
+    import item_goal
+    import script_store
+    script_store.script_dir(script).mkdir(parents=True, exist_ok=True)
+    for g in item_goal.load_goals(script):
+        item_goal.remove_goal(script, g["id"])
+    return item_goal, item_goal.add_goal(script, **goal)
+
+
+def t_goal_number_while_paused():
+    """2.8: a goal's number can be changed while the script is paused, and counts at once."""
+    a = fresh()
+    ig, gid = _goal_script("GoalPause", name="Apple", count=100)
+    a._s["script"] = "GoalPause"
+    w = ig.GoalWatch("GoalPause", "pong 1.3.5", lambda m: None, None)
+    assert [g["count"] for g in w.named] == [100] and w.reload() is False
+    state = ["live"]
+    a._runner.busy, a._runner.state = (lambda: True), (lambda: state[0])
+    a.goal_count(gid, 50)
+    assert ig.load_goals("GoalPause")[0]["count"] == 100          # running: not touched
+    state[0] = "paused"
+    a.goal_count(gid, 50)
+    assert w.reload() is True and [g["count"] for g in w.named] == [50]
+    a.goal_count(gid, 0)
+    assert w.reload() is True and not w.on()
+    a.goal_count(gid, 70)
+    assert w.reload() is True and [g["count"] for g in w.named] == [70]
+
+
+def t_average_a_run():
+    """2.8: what a run gives on average this session, runs without the item included."""
+    ig, gid = _goal_script("GoalAvg", name="Apple", count=100)
+    real, clock, drops = (ig.time, ig.results_drops), [1000.0], [None]
+    import types
+    ig.time = types.SimpleNamespace(time=lambda: clock[0], localtime=time.localtime, strftime=time.strftime)
+    ig.results_drops = lambda: drops[0]
+    try:
+        w = ig.GoalWatch("GoalAvg", "pong 1.3.5", lambda m: None, None)
+        owned = 10
+        for got in (4, 0, 6, 0, 0, 2):
+            owned += got
+            drops[0] = [{"name": "Zeni", "got": 1, "owned": 5}] + (
+                [{"name": "Apple", "got": got, "owned": owned}] if got else [])
+            for _ in range(4):                    # the same results screen, looked at again
+                clock[0] += ig.GOAL_POLL + 0.01
+                assert w.look(None, (0, 0, 1, 1)) is None
+            clock[0] += ig.GOAL_GAP + 5
+        g = ig.load_goals("GoalAvg")[0]
+        assert (g["runs"], g["sum"]) == (6, 12), g
+        text = ig.goal_view(ig.load_goals("GoalAvg"), clock[0])[0]["more_text"]
+        assert "2 a run" in text and "about 39 runs to go" in text, text    # 78 left, 2 a run
+        ig.GoalWatch("GoalAvg", "pong 1.3.5", lambda m: None, None)          # only a new reading
+        assert ig.load_goals("GoalAvg")[0]["runs"] == 6                      # starts it afresh
+    finally:
+        ig.time, ig.results_drops = real
 
 
 def t_shop_favourites():

@@ -16,7 +16,9 @@ function ask(o) {
     const key = e => { if (e.key === "Escape") { e.stopPropagation(); end(null); } };
     w.querySelector("form").onsubmit = e => { e.preventDefault(); end(o.input != null ? w.querySelector("#askin").value : true); };
     w.querySelector("[data-no]").onclick = () => end(null);
-    w.onclick = e => { if (e.target === w) end(null); };
+    let down = null;   // 2.8: a drag that starts in the box (selecting its text) and ends outside doesn't close it
+    w.onpointerdown = e => { down = e.target; };
+    w.onclick = e => { if (e.target === w && down === w) end(null); };
     document.addEventListener("keydown", key, true);
     $("#app").appendChild(w);
     (w.querySelector("#askin") || w.querySelector("[type=submit]")).focus();

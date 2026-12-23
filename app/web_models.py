@@ -103,6 +103,10 @@ class Box:
         self.s[key] = cur
         self.s.save()
 
+    def set_hard_all(self, on):
+        self.s["genesis_units"] = list(self.gdata) if on else []
+        self.s.save()
+
     def counts(self, mode="box"):
         """{pick: quests / stages to farm}: a saved count at its most (or none) means all."""
         have = self.units if mode == "box" else self.gdata
@@ -415,6 +419,7 @@ class Box:
                                                if isinstance(n, str)],
                 "shards_today": sum(sum(r.values()) for r in shard_day.load()["rows"].values()),
                 "archive_unlock": self.s.flag("archive_unlock", True),
+                "pics": self.s.get("box_pics") or "big",
                 "reset": fmt_wait(box_farm.until_reset()),
                 "events": len(self.live.get("events", {}))}
 

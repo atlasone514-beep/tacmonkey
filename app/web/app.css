@@ -496,3 +496,13 @@ button.chip.all.on{background:#174d31;color:#bff5d6}
 .find{padding:8px 10px;border-bottom:1px solid var(--line);flex:none}.find .inp{width:100%}
 .hero .nm{display:flex;align-items:center;gap:10px;min-width:0}.hero .nm h1{min-width:0}.hero .nm .lnk{font-size:20px;color:var(--mut)}.hero .nm .lnk:hover{color:var(--yel)}
 .chip.first{margin:0 6px 0 0}
+/* 2.8: lettering lights up under the mouse */
+.btn:hover:not(:disabled):not(.go):not(.on):not(.red){color:#fff}.btn:hover:not(:disabled):not(.go):not(.on) kbd{color:#fff}
+.btn.on:hover:not(:disabled) kbd{color:#000}.btn.red:hover:not(:disabled){color:#ff8a8a}
+.seg button:hover:not([aria-pressed="true"]),.step button:hover,.lnk.mut:hover{color:#fff}
+.lbl .cut{min-width:0;overflow:hidden;text-overflow:ellipsis}
+/* unit pictures: small or none */
+.units.p-small .u{grid-template-columns:28px minmax(0,1fr) 18px;min-height:46px;padding:5px 12px 5px 8px}.units.p-small .u img,.units.p-small .u .noimg{width:28px;height:28px;font-size:10px}
+.units.p-off .u{grid-template-columns:minmax(0,1fr) 18px;min-height:44px;padding:5px 12px}.units.p-off .u img,.units.p-off .u .noimg{display:none}.units.p-off .u .ck{grid-column:2}.units.p-off .u .uo{grid-column:1/3}
+.lbl.two{padding-right:165px}
+.way{display:inline-flex;align-items:center;gap:8px}.way select.inp{height:28px;max-width:230px}

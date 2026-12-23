@@ -19,6 +19,7 @@ import sys
 import time
 
 import app_config
+import way_back
 from mod_client import ModClient, Stop
 
 SCAN_FILE = app_config.APP_DIR / "event_scan.json"
@@ -78,9 +79,10 @@ class BannerNotice(RuntimeError):
 
 def notice_button(els):
     """The OK of a message box with that one button (Win_Btn_Decide...), or None. Its place
-    differs with the box: 0.67 of the way down, or 0.76 (seen 2026-12-22)."""
-    return next((e for e in els if e.get("top") and e.get("on") and "Win_Btn_Decide" in e["path"]
-                 and e["path"].endswith("/Btn_Decide")), None)
+    differs with the box: 0.67 of the way down, or 0.76 (seen 2026-12-22). 2.8: never the Confirm
+    of a question (Win_Btn_DecideCancel...: Cancel / Confirm - 2.7.2 took it for this one's OK)."""
+    ok = way_back.message_ok(els)
+    return ok if ok and "Win_Btn_Decide" in ok["path"] else None
 
 
 class EventScanner(ModClient):

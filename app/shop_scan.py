@@ -146,7 +146,13 @@ class ShopScanner(GenesisFarm):
             shop = self.read_open(kind, node["text"])
         except RuntimeError as e:
             self.say(f"  Shop {idx + 1}: {e} - skipped", "bad")
-            self.close_shop()
+            try:
+                self.close_shop()
+            except RuntimeError:
+                pass
+            if not self.nodes():       # 2.8: not on the shop list any more: back to it
+                self.back_on_track("coin shops")
+                self.settled(3.0)
             return None
         self.close_shop()
         shop["slot"] = idx   # its place in the Coin Exchange list (a buy opens it from there)

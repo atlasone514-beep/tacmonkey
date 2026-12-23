@@ -71,6 +71,7 @@ import app_config
 import gamewin
 import notify
 import unattended
+import way_back
 from run_count import RunCounter
 from app_config import (
     BACK_MARKER, CLICK_COOLDOWN, COLOR_TOL, DONE_MARKER, QUEST_BUTTON, RESULTS_REPEAT,
@@ -190,12 +191,68 @@ UNPRESSABLE_SAY = 15   # s a picture can show without the game taking the press 
 POPUP_CHECK_EVERY = 10   # s between stuck-popup checks once nothing is recognised
 
 
+MEMORY_WAIT, MEMORY_TRIES = 3.0, 100   # s between tries while the PC is out of memory; ~5 minutes
+
+
+def steady(fn):
+    """2.8: fn, but the PC being out of memory for a moment isn't the end of the script
+    (2026-12-03: a picture that couldn't be made ended it twice): wait and go on without."""
+    state = {"fails": 0}
+
+    def call(*args, **kw):
+        try:
+            got = fn(*args, **kw)
+        except (MemoryError, cv2.error) as e:
+            if isinstance(e, cv2.error) and "memory" not in str(e).lower():
+                raise
+            state["fails"] += 1
+            if state["fails"] == 1:
+                log_error("the PC is short of memory")
+            if state["fails"] >= MEMORY_TRIES:
+                raise
+            time.sleep(MEMORY_WAIT)
+            return None
+        state["fails"] = 0
+        return got
+    return call
+
+
+capture, game_frame, find_button = steady(capture), steady(game_frame), steady(find_button)
+
+WAYS_BACK = 5   # times a session a script is brought back to its quest
+
+
+def thrown_out(way, say, show, stop, pause):
+    """The game is at its title screen: wait out the daily reset, then the script's own way back
+    (way(), a chore). Returns why the script stops, or None: it can carry on."""
+    say("The game is back at its title screen")
+    if unattended.reset_window():
+        show("Waiting for the daily reset")
+        unattended.wait_reset(stop)
+    if stop.is_set():
+        return "Stopped."
+    if way:
+        show("Going back to the quest")
+        if way():
+            say("Back at the quest - carrying on")
+            return None
+        if stop.is_set():
+            return "Stopped."
+    gamewin.go_home(log=say, stop=stop)
+    notify.notify("TACMonkey stopped", "The game went back to its title screen")
+    return ("The game went back to its title screen, and this script can't find its quest again "
+            "by itself: pick a chore as its way back on Scripts.")
+
+
 def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_switch=True,
-        skip_merc=None, script=None, leaves=None, finish_last=False, on_goal=None):
+        skip_merc=None, script=None, leaves=None, finish_last=False, on_goal=None,
+        way=None):
     """Farm until stopped and return why it stopped.
     leaves: the AP refill action's leaf settings (genesis_farm.leaf_settings).
     finish_last: when max_runs is reached on a step that starts a run (Go), let that last quest
     finish and stop at the next step that would start another (Go / Try again), unpressed.
+    way: 2.8: called when the game is back at its title screen (the daily reset, a lost
+    connection): brings it to the script's quest again and returns True, or False if it can't.
     on_goal: called (no arguments) after the item goal's owned count is read and saved.
 
     The window (farm_ui.pyw) passes threading.Events for stop/pause/skip_merc, its own log
@@ -257,9 +314,10 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     else:
         log("TAC Auto Tap mod not running - using touch taps.")
     popup_checked = 0.0   # when the stuck-popup check last ran (popup_watch)
+    title_checked, backs = 0.0, 0   # 2.8: the title screen, and how often the way back was taken
     counting = RunCounter(script, bool(status), templates, gamewin.mod_send, say)
     log(counting.describe())
-    goals = GoalWatch(script, status, say, find_button, on_goal)
+    goals, held = GoalWatch(script, status, say, find_button, on_goal), False
     for line in goals.describe():
         log(line)
     refill = None  # the AP refill action, if this script uses it
@@ -312,8 +370,14 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
         f8_prev = f8
         if pause.is_set():
             show("Paused")
+            held = True
             time.sleep(SCAN_INTERVAL)
             continue
+        if held:                 # 2.8: a goal's number may have been changed while paused
+            held = False
+            if goals.reload():
+                for line in goals.describe():
+                    log(line)
 
         hwnd, region = find_window()
         if region and time.time() < game_picture_until:
@@ -550,6 +614,14 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                     stuck_popup(lambda m, tag=None: log(m)) in ("dialog", "closed"):
                 last_action = time.time()
                 warned = False
+            elif time.time() - last_action > STALL_WARNING and status and \
+                    time.time() - title_checked > POPUP_CHECK_EVERY and \
+                    (title_checked := time.time()) and way_back.at_title():
+                # 2.8: thrown out - no picture of the script's will ever come up here
+                backs += 1
+                reason = thrown_out(way if backs <= WAYS_BACK else None, say, show, stop, pause)
+                last_action = time.time()
+                repeat_button, warned = None, False
             elif time.time() - last_action > STALL_WARNING:
                 if not warned:
                     say(f"nothing recognised for {STALL_WARNING}s - unknown screen/popup? "
