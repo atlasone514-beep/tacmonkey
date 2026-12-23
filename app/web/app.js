@@ -163,13 +163,13 @@ R.today = d => {
   const tower = tasks.map(t => {
     const ticked = t.on || t.st !== "off";
     const pos = t.st === "out" ? "OUT" : ticked ? ++n : "–";
-    const c = {done: "grn", out: "red", run: "yel", stopped: "red"}[t.st] || "off";
+    const c = t.part ? "yel" : {done: "grn", out: "red", run: "yel", stopped: "red"}[t.st] || "off";
     const tm = t.st === "out" ? null : t.took != null ? clock(t.took) : t.st === "later" ? "" : "";
     const sm = t.st === "out" ? "" : t.start || (t.on ? "queued" : "off");
     const extra = t.st === "out" ? `<button class="btn sm red" data-act="retry" data-k="${t.id}" ${busy() ? "disabled" : ""}>Retry</button>`
       : d.running ? "" : `${t.kind === "chore" ? choreBtns(t) : ""}${oneBtn(t)}<span class="mv">${t.kind === "chore" ? `<button data-act="chsteps" data-k="${esc(t.chore)}" aria-label="Steps of ${esc(t.title)}" title="Its steps">≡</button>` : ""}${limBtn(t)}<button data-act="up" data-k="${t.id}" aria-label="Move up">↑</button><button data-act="down" data-k="${t.id}" aria-label="Move down">↓</button>${t.kind === "script" || t.kind === "chore" ? `<button data-act="rm" data-k="${t.id}" aria-label="Remove from My Day">×</button>` : ""}</span>`;
     return row({act: d.running ? null : t.kind === "daily" ? "qdaily" : "qtick", k: t.id, pos, t: esc(t.title),
-      d: esc(t.st === "out" || t.st === "stopped" ? t.note || t.detail : t.detail + (t.own_mins && !(t.kind === "script" && !t.runs) ? ` · stops after ${t.mins} min` : "")),
+      d: esc(t.st === "out" || t.st === "stopped" || t.part ? t.note || t.detail : t.detail + (t.own_mins && !(t.kind === "script" && !t.runs) ? ` · stops after ${t.mins} min` : "")),
       tm, sm, c, extra, cls: (t.st === "run" ? "run " : "") + (t.st === "out" ? "out " : "") + (!ticked ? "skip" : "")});
   }).join("");
   const i = run ? on.indexOf(run) : -1;

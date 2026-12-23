@@ -82,6 +82,15 @@ ROUTES = {
 # screens no route knows, met on the way (1.9.2): a results screen is left by its End Quest
 # (or the steps before it), a battle is waited out, a loading screen given a while
 RESULT_WINDOW = "/BattleResult(Clone)/"
+
+
+def battle_on(els):
+    """A battle is being played. 2.7.3: not one that's only still loaded behind the team screen,
+    where Try Again! leaves it (it was waited out for 15 minutes, 2026-12-23)."""
+    return any("BattleUI" in e["path"] and RESULT_WINDOW not in e["path"] for e in els) and \
+        not any(e.get("top") and "PartyEditor2" in e["path"] for e in els)
+
+
 RESULT_LEAVE = ("/CloseMissionDetail", "/expskip", "/btn_owaru")
 BATTLE_WAIT = 15 * 60
 LOADING_WAIT = 30
@@ -292,11 +301,9 @@ class Navigator:
                 self.f.press(btn, "leave the results")
                 self.f.sleep(1.5)
                 return True
-        if any("BattleUI" in p for p in paths):
+        if battle_on(els):
             self.log("  A battle is on - waiting for it to end")
-            if self.f.wait_for(lambda: not any("BattleUI" in e["path"] and RESULT_WINDOW not in
-                                               e["path"] for e in self.f.elements()),
-                               BATTLE_WAIT):
+            if self.f.wait_for(lambda: not battle_on(self.f.elements()), BATTLE_WAIT):
                 return True
             raise RuntimeError("a battle has been on for 15 minutes - is auto on?")
         if not on:   # nothing to press: still loading
@@ -481,8 +488,7 @@ class Navigator:
             run.press(m, RESULTS, "leave the results")
 
         def battle(s):
-            return True if any("BattleUI" in e["path"] and RESULT_WINDOW not in e["path"]
-                               for e in s.els) else None
+            return True if battle_on(s.els) else None
 
         def battle_act(run, m):
             if not seen.get("battle"):

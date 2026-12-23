@@ -76,7 +76,7 @@ def done_tag(reason):
     """The colour of a job's last line: finished green, finished with trouble yellow."""
     low = str(reason).lower()
     if low.startswith("finished"):
-        return "warn" if ("stopped" in low or "gave up" in low) else "good"
+        return "warn" if ("stopped" in low or "gave up" in low or "skipped" in low) else "good"
     return tag_of(low) or "muted"
 
 
@@ -608,6 +608,8 @@ class Api(EditorMixin, DevMixin):
                           "took": (int((q.get("end") or time.time()) - q["start"])
                                    if q.get("start") else None),
                           "note": q.get("note", ""), "why": q.get("why"),
+                          "part": q.get("st") == "done" and   # 2.7.3: done, with something left out
+                          str(q.get("note", "")).startswith("Finished, but"),
                           "mins": round(self._q_limit(t) / 60), "own_mins": bool(t.get("mins"))})
         q = self._s["queue"]
         return {"name": q.get("name") or DAY_NAME, "end": q.get("end", "idle"),

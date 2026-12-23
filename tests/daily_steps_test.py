@@ -524,6 +524,26 @@ def t_a_lost_battle_is_noticed():
         assert "Gems" in str(e) and f.go == ["Go"], (e, f.go)
 
 
+def t_try_again_is_not_a_lost_battle():
+    """2.7.3: Treasure Chamber and a friend's Vision Clear Quest, 2026-12-23 - after Try Again!
+    the won battle is still loaded behind the team screen, and 2.7.2 called it lost."""
+    one = [("other", 3), ("battle", 40), ("other", 3), ("result", 5), ("battle", 3), ("team", 9)]
+    f = _playing([("team", 2)] + one * 2 + one[:4] + [("result", 99)])
+    _play(f, runs=3)
+    assert f.done_runs == 3, (f.done_runs, f.go)
+    # a Go that has to be pressed again (refilled AP, a slow screen) isn't one either
+    f = _playing([("team", 2), ("battle", 4), ("team", 14), ("other", 3), ("battle", 40), ("result", 99)])
+    _play(f)
+    assert f.done_runs == 1 and f.go.count("Go") >= 2, f.go
+    # and a second run that really is lost still is
+    f = _playing([("team", 2)] + one + [("battle", 60), ("team", 9999)])
+    try:
+        _play(f, runs=3)
+        raise AssertionError("not noticed")
+    except daily_farm.StageLost:
+        assert f.done_runs == 1
+
+
 def t_one_a_day_though_the_row_has_more():
     """2.7.2: Soul Shards without a Runs number: 5 left in all, but the game gives 1 a day."""
     box = [{"path": OK_BOX, "text": "OK", "x": 0.5, "y": 0.7625, "top": True, "on": True}]
@@ -568,6 +588,7 @@ def t_a_skipped_stage_gets_a_second_go():
     assert not any("skipped" in m for m in f.said), f.said
     reason, f = go({"b": [RuntimeError(slow), RuntimeError(slow)]})
     assert f.tried == ["a", "b", "c", "b"] and "1 stage skipped - B" in " ".join(f.said), f.said
+    assert reason == "Finished, but 1 stage skipped: B.", reason
     for e in (daily_farm.StageLost("B: lost"), daily_farm.StageGone("B: not in Daily Quests")):
         reason, f = go({"b": [e]})
         assert f.tried == ["a", "b", "c"] and "1 stage skipped - B" in " ".join(f.said), f.said
