@@ -135,6 +135,18 @@ def t_my_day_is_still_there_after_reopening():
     (DATA / "my_day.json").unlink()
 
 
+def t_daily_with_skipped_stages_is_yellow():
+    """2.7.3 (Asha): the task was green though stages were left out."""
+    a = fresh()
+    a._q_state["daily"] = {"st": "done", "start": time.time() - 9, "end": time.time(), "why": "done",
+                           "note": "Finished, but 1 stage skipped: Vision Clear Quest."}
+    t = next(t for t in a.today()["tasks"] if t["id"] == "daily")
+    assert t["st"] == "done" and t["part"] is True, t
+    assert not api.Api.FAILED_WORDS.search(t["note"]) and api.done_tag(t["note"]) == "warn"
+    a._q_state["daily"]["note"] = "Finished."
+    assert next(t for t in a.today()["tasks"] if t["id"] == "daily")["part"] is False
+
+
 def t_one_time_per_log_line():
     """2.7.2: the script farm puts the time in its lines; the log had it twice."""
     r = api.Runner()

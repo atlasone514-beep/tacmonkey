@@ -202,6 +202,23 @@ def t_dead_back_goes_by_home():
     assert any("did nothing" in m for m in g.logs), g.logs
 
 
+def t_team_screen_over_an_old_battle():
+    """2.7.3: Try Again!'s team screen has the last battle loaded behind it (the paths as on the
+    game 2026-12-23): not a battle to wait for - by either way of walking."""
+    old = [el("BattleUI(Clone)/CanvasBoundsPanel/top/toggle_autobattle", top=False),
+           el(R + "btn_retry", "Try Again!", top=False)]
+    team = [el("PartyEditor2(Clone)/CanvasBoundsPanel/main/w/LB_Buttons/back", "Back")]
+    on = navigator.battle_on
+    assert not on(old + team) and on(old) and on(SCREENS["battle"])
+    assert not on(SCREENS["results"]) and not on(SCREENS["home"])
+    assert on(SCREENS["battle"] + [{**team[0], "top": False}])      # a team screen left below one
+    g = game("battle")
+    nav = navigator.Navigator(g, log=g.log)
+    g.screens = {**SCREENS, "battle": old + team}
+    nav.off_route(g.elements())
+    assert not any("battle is on" in m for m in g.logs) and g.now() < 30, g.logs
+
+
 def t_long_battle_says_so():
     g = game("battle")   # a battle that never ends
     try:

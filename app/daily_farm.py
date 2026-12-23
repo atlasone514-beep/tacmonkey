@@ -698,6 +698,7 @@ class DailyFarm(VcrFarm):
             self.counts[spec["key"]] = (min(used + ran, limit), limit)
             self.on_counts(dict(self.counts))
 
+    FOUGHT = 8.0         # s of battle without a break: no loading screen or flicker
     NOTICE_LOST = True   # 2.7.2: a battle that ends without results is a lost one (not the box
     #                      farm's: BoxPlayer has its own way)
 
@@ -744,7 +745,10 @@ class DailyFarm(VcrFarm):
 
     def play(self, name, runs, party):
         """From the team screen: `runs` runs (Try Again! between them), then back to the list."""
-        done, fought = 0, False
+        # 2.7.3: a battle counts as fought once it has gone on for FOUGHT s after our Go. Try
+        # Again! goes to the team screen with the won battle still loaded behind it, which read
+        # as "battle, then the team screen": 2.7.2 took every second run for a lost one
+        done, fought, went = 0, False, False
         last, since, nudged, read_at = None, time.time(), False, None
         while True:
             state, els = self.state()
@@ -758,7 +762,7 @@ class DailyFarm(VcrFarm):
                 self.sleep(0.5)      # the team screen after a battle: lost, once it stays
                 continue
             if state == "battle":
-                fought = True
+                fought = fought or went and stuck_for >= self.FOUGHT
                 if stuck_for > BATTLE_MAX:
                     raise RuntimeError("the battle has been going for 30 minutes - is auto on?")
                 self.sleep(2.0)
@@ -768,11 +772,12 @@ class DailyFarm(VcrFarm):
             if state == "team":
                 if self.wait_if_paused():   # the game may have been used meanwhile: look again
                     self.after_pause()
-                    fought = False
+                    fought = went = False
                     continue
                 self.set_party(party)
                 self.status(f"{name}: run {done + 1} of {runs}")
                 self.press_end(self.state()[1], GO_END, "Go")
+                went = True
                 self.wait_for(lambda: self.state()[0] != "team", 10)
             elif state == "apwindow":
                 self.refill()
@@ -788,7 +793,7 @@ class DailyFarm(VcrFarm):
             elif state == "confirm":
                 self.confirm_open_slots(els)
             elif state == "result":
-                fought = False
+                fought = went = False
                 if read_at != since:
                     read_at = since
                     done += 1
@@ -905,10 +910,13 @@ class DailyFarm(VcrFarm):
         finally:
             if reason != "Stopped.":
                 self.wrap_up()
+        if failed and reason == "Finished.":   # 2.7.3: My Day shows it yellow, not all done
+            n = len(failed)
+            reason = f"Finished, but {n} stage{'s' * (n != 1)} skipped: {', '.join(failed)}."
         if failed:
             self.say(f"Daily run: {len(failed)} stage{'s' * (len(failed) != 1)} skipped - "
                      + ", ".join(failed), "bad")
-        if reason == "Finished.":
+        if reason.startswith("Finished"):
             self.log(f"Daily run finished: {self.done_runs} run{'s' * (self.done_runs != 1)}.")
         else:
             self.log(f"Daily run stopped after {self.done_runs} run"
