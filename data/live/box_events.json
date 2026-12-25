@@ -11086,6 +11086,955 @@
    ],
    "id": "ADVANCE_ALSO_SPRACH_03",
    "added": "2026-12-25"
+  },
+  "ADVANCE_TS_02": {
+   "name": "At Dawn",
+   "quests": [
+    {
+     "title": "At Dawn (Hard Stage 1)",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_MARACAS",
+       "name": "Maracas",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AX",
+       "name": "Great Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_TS_GOUSERU",
+       "name": "Gowther Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.12,
+      0.48
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Hard Stage 2)",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_EARRING",
+       "name": "Earrings Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_LUK_TRUMP",
+       "name": "Arcana Card",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_CHIKUONKI",
+       "name": "Gramophone Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_TS_DIANE",
+       "name": "Diane Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.285,
+      0.54
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Hard Stage 3)",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_CRI_DAGGER",
+       "name": "Dagger",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURO",
+       "name": "Stamp of Certain Delivery Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_TS_MERLIN",
+       "name": "Merlin Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Hard Stage 4)",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_MND_CHARM",
+       "name": "Charm",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_HOURGLASS",
+       "name": "Rainbow Hourglass Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_PARKA",
+       "name": "Magus Hood Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_TS_KING",
+       "name": "King Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Hard Stage 5)",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_GETA",
+       "name": "Single-Tooth Geta Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_CAPE",
+       "name": "Magic Cape Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_TS_ESCANOR",
+       "name": "Escanor Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.63,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Hard Stage 6)",
+     "name": "Hard Stage 6",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_06",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_SPOON",
+       "name": "Silver Spoon",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROD",
+       "name": "Skull Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_TS_BAN",
+       "name": "Ban Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.59,
+      0.5333
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Hard Stage 7)",
+     "name": "Hard Stage 7",
+     "iname": "QE_EV_ADVANCE_TS_02_HA_07",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ELIZ01",
+       "name": "Elizabeth's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_MERL01",
+       "name": "Merlin's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ESCA01",
+       "name": "Escanor's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_TS_ZELD01",
+       "name": "Zeldris' Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DEF_BANGLE",
+       "name": "Copper Bangle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_JACKET",
+       "name": "Cloth Jacket Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_TS_MELYODAS",
+       "name": "Meliodas Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_TS_ZELDRIS",
+       "name": "Zeldris Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NECRO",
+       "name": "Necronomicon Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ORB",
+       "name": "Stellar Orb Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.78,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "At Dawn (Extra Stage 1)",
+     "name": "Extra Stage 1",
+     "iname": "QE_EV_ADVANCE_TS_02_EX_01",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ]
+    },
+    {
+     "title": "At Dawn (Extra Stage 2)",
+     "name": "Extra Stage 2",
+     "iname": "QE_EV_ADVANCE_TS_02_EX_02",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ]
+    },
+    {
+     "title": "At Dawn (Extra Stage 3)",
+     "name": "Extra Stage 3",
+     "iname": "QE_EV_ADVANCE_TS_02_EX_03",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ]
+    },
+    {
+     "title": "At Dawn (Extra Stage 4)",
+     "name": "Extra Stage 4",
+     "iname": "QE_EV_ADVANCE_TS_02_EX_04",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ]
+    },
+    {
+     "title": "At Dawn (Extra Stage 5)",
+     "name": "Extra Stage 5",
+     "iname": "QE_EV_ADVANCE_TS_02_EX_05",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_TS_02_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ]
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_TS_02",
+   "list": "archive",
+   "archive_name": "At Dawn, We Trust",
+   "main": [
+    "Meliodas",
+    "Gowther",
+    "Diane",
+    "Merlin",
+    "King",
+    "Escanor",
+    "Ban",
+    "Zeldris"
+   ],
+   "id": "ADVANCE_TS_02",
+   "added": "2026-12-25"
   }
  },
  "scripts": {},
