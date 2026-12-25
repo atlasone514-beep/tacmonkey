@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-13 23:50",
+ "updated": "2026-12-25 21:25",
  "events": {
   "ADVANCE_ORION_CC": {
    "quests": [
@@ -9907,6 +9907,667 @@
    ],
    "id": "ADVANCE_ALSO_SPRACH_02",
    "added": "2026-12-09"
+  },
+  "ADVANCE_KOF_01": {
+   "name": "What Dwells in the Fist Is for Whom",
+   "quests": [
+    {
+     "title": "What Dwells in the Fist Is for Whom - Hard 1",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_KOF_01_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_IORI01",
+       "name": "Iori's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_MARACAS",
+       "name": "Maracas",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AX",
+       "name": "Great Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_KOF_IORI",
+       "name": "Iori Yagami's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_WOR_AX",
+       "name": "Gigant Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BERS",
+       "name": "Surya Gauntlet Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Hard 2",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_KOF_01_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_TERRY01",
+       "name": "Terry's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_EARRING",
+       "name": "Earrings Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_LUK_TRUMP",
+       "name": "Arcana Card",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_CHIKUONKI",
+       "name": "Gramophone Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_KOF_TERRY",
+       "name": "Terry Bogard's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_STRB",
+       "name": "Rakshasa's Faulds Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Hard 3",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_KOF_01_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_MAI01",
+       "name": "Mai's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_CRI_DAGGER",
+       "name": "Dagger",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURO",
+       "name": "Stamp of Certain Delivery Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_KOF_MAI",
+       "name": "Mai Shiranui's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MAGICALLAMP",
+       "name": "Magical Lamp Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ZUKIN",
+       "name": "Master Ninja's Hood Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Hard 4",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_KOF_01_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_KULA01",
+       "name": "Kula's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_MND_CHARM",
+       "name": "Charm",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_LOUPE",
+       "name": "Magnifying Glass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_KOF_KULA",
+       "name": "Kula Diamond's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_JAMADHAR",
+       "name": "Jamadhar Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_DARKKABUTO",
+       "name": "Sinister Helmet Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Hard 5",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_KOF_01_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_IORI01",
+       "name": "Iori's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_TERRY01",
+       "name": "Terry's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_MAI01",
+       "name": "Mai's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KOF_KULA01",
+       "name": "Kula's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_KOF_IORI",
+       "name": "Iori Yagami's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KOF_TERRY",
+       "name": "Terry Bogard's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KOF_MAI",
+       "name": "Mai Shiranui's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_KOF_KULA",
+       "name": "Kula Diamond's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_WOR_AX",
+       "name": "Gigant Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MAGICALLAMP",
+       "name": "Magical Lamp Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_JAMADHAR",
+       "name": "Jamadhar Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Extra 1",
+     "name": "Extra Stage 1",
+     "iname": "QE_EV_ADVANCE_KOF_01_EX_01",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 1
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Extra 2",
+     "name": "Extra Stage 2",
+     "iname": "QE_EV_ADVANCE_KOF_01_EX_02",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 1
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Extra 3",
+     "name": "Extra Stage 3",
+     "iname": "QE_EV_ADVANCE_KOF_01_EX_03",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 1
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Extra 4",
+     "name": "Extra Stage 4",
+     "iname": "QE_EV_ADVANCE_KOF_01_EX_04",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 1
+    },
+    {
+     "title": "What Dwells in the Fist Is for Whom - Extra 5",
+     "name": "Extra Stage 5",
+     "iname": "QE_EV_ADVANCE_KOF_01_EX_05",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_KOF_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 1
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_KOF_01",
+   "list": "archive",
+   "main": [
+    "Iori Yagami",
+    "Terry Bogard",
+    "Mai Shiranui",
+    "Kula Diamond"
+   ],
+   "id": "ADVANCE_KOF_01",
+   "added": "2026-12-25"
   }
  },
  "scripts": {},
