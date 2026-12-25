@@ -10568,6 +10568,524 @@
    ],
    "id": "ADVANCE_KOF_01",
    "added": "2026-12-25"
+  },
+  "ADVANCE_ALSO_SPRACH_03": {
+   "name": "Roaring Rain in May",
+   "quests": [
+    {
+     "title": "Roaring Rain in May Hard 1",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_03_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_IKAS01",
+       "name": "Aster Spear Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_FURY_AMULET",
+       "name": "Mikahayahi's Talisman Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_GROVE",
+       "name": "Gloves Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_LUK_KEY",
+       "name": "Traveler's Key",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SABER",
+       "name": "Saber Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_LEAFA",
+       "name": "Leafah Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_IKASA",
+       "name": "Ikasa Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Roaring Rain in May Hard 2",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_03_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_IKAS01",
+       "name": "Aster Spear Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_FURY_AMULET",
+       "name": "Mikahayahi's Talisman Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_CRI_NEEDLE",
+       "name": "Needle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_MND_MUFFLER",
+       "name": "Wool Scarf",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GOGGLES",
+       "name": "Goggles Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHOULDER",
+       "name": "Laboratory Flasks Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_LEAFA",
+       "name": "Leafah Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_IKASA",
+       "name": "Ikasa Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Roaring Rain in May Hard 3",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_03_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_IKAS01",
+       "name": "Aster Spear Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_FURY_AMULET",
+       "name": "Mikahayahi's Talisman Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_SPD_FEATHER",
+       "name": "Blue Feather",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_HP_PILOTHAT",
+       "name": "Pilot Helmet",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHELM",
+       "name": "Cross Helmet Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_HOOK",
+       "name": "Steel Hook Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_LEAFA",
+       "name": "Leafah Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_IKASA",
+       "name": "Ikasa Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Roaring Rain in May Hard 4",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_03_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_IKAS01",
+       "name": "Aster Spear Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_FURY_AMULET",
+       "name": "Mikahayahi's Talisman Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_VEST",
+       "name": "Vest Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_WAND",
+       "name": "Wand",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_JACKET",
+       "name": "Cloth Jacket Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MFEN_SWORD",
+       "name": "White Serpent Blade Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_FURY",
+       "name": "Füry Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_LEAFA",
+       "name": "Leafah Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_IKASA",
+       "name": "Ikasa Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_THOL",
+       "name": "Sol Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Roaring Rain in May Hard 5",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_ALSO_SPRACH_03_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_IKAS01",
+       "name": "Aster Spear Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_FURY_AMULET",
+       "name": "Mikahayahi's Talisman Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_WHISTLE",
+       "name": "Whistle",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DEF_MANTLE",
+       "name": "Leather Cape",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_LUK_TRUMP",
+       "name": "Arcana Card",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ONM_SOUBI",
+       "name": "Hidden Scroll Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_ALSO_SPRACH_03_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_IKASA",
+       "name": "Ikasa Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROBE",
+       "name": "Saint's Robe Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_COAT",
+       "name": "Noble Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_KATAR",
+       "name": "Platinum Katar Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_ALSO_SPRACH_03",
+   "list": "archive",
+   "main": [
+    "Ikasa"
+   ],
+   "id": "ADVANCE_ALSO_SPRACH_03",
+   "added": "2026-12-25"
   }
  },
  "scripts": {},
