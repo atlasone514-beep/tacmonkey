@@ -6,6 +6,7 @@ import re
 import sys
 import time
 
+import stats
 from app_config import WINDOW_TITLE, cv2
 from gamewin import capture, find_window, mod_send
 from script_store import _write_settings, script_dir, script_settings
@@ -559,6 +560,7 @@ class GoalWatch:
                 update_goal(self.script, g["id"], name=name)
             label = g["name"] or "goal item"
             xn = f" x{got}" if got else ""
+            stats.event("item_run", item=label, got=got, owned=owned, goal=g["count"])
             if owned is not None:
                 self.say(f"Item goal: {label}{xn} (owned {owned:,} / {g['count']:,})")
                 update_goal(self.script, g["id"], owned=owned, got=got, seen=time.time())

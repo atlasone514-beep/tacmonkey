@@ -13,7 +13,7 @@ KEEP = 30
 # why a task ended (api._q_run), in words
 WHY = {"done": "done", "you": "stopped by you", "time": "its time limit was up",
        "reset": "cut short by the daily reset", "popup": "a popup it didn't know",
-       "server": "server errors kept coming", "failed": "couldn't do it",
+       "server": "server errors kept coming", "game": "the game closed", "failed": "couldn't do it",
        "error": "an error in TACMonkey"}
 MARK = {"done": "OK", "stopped": "--", "out": "!!", "later": "  "}
 

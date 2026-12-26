@@ -27,7 +27,7 @@ async function call(name, ...args) {
 // 2.5.3: Settings is the gear at the top left (Leaves and Buttons are its tabs), Ex Genesis is on
 // the Box events page, and VCR is gone
 const PAGES = [["today", "My Day"], ["scripts", "Scripts"], ["box", "Box events"], ["shops", "Shops"], ["dev", "Dev"]];
-const SET_TABS = [["general", "General"], ["leaves", "Leaves"], ["buttons", "Buttons"]];
+const SET_TABS = [["general", "General"], ["leaves", "Leaves"], ["buttons", "Buttons"], ["health", "Health"]];
 const OLD_PAGES = {ex: "box", leaves: "settings", buttons: "settings", vcr: null};   // saved by 2.5.2 and before
 const S = {page: "scripts", seq: 0, poll: {state: "idle"}, data: {}, pics: null, search: "", shopSearch: "", shopShow: "all",
   info: {}, setTab: "general", fresh: new Set(), stale: false, busyLoad: false, boxOpen: new Set(), go: null};
@@ -75,7 +75,7 @@ const goBtn = (act, label, extra = "") => { const k = /data-k="([^"]*)"/.exec(ex
 /* ---------- loading ---------- */
 const LOAD = {today: async () => { const v = await call("today"); if (v && S.dly) S.data.daily = await LOAD.daily(); return v; }, scripts: k => call("scripts", k || null), box: async () => { const v = await call("box_view"); if (v) v.ex = await call("ex_view"); return v; },
   daily: async () => { const v = await call("daily_view"); if (v && S.picker) v.picker = await call("daily_picker", S.picker.bid); return v; }, shops: k => call("shops_view", k || null, S.shopShow),
-  settings: async () => { const v = await call("settings_view"); if (v && S.setTab === "buttons") v.btn = await call("buttons_view"); return v; }};   // + customize, dev: editor.js
+  settings: async () => { const v = await call("settings_view"); if (v && S.setTab === "buttons") v.btn = await call("buttons_view"); if (v && S.setTab === "health") v.health = await call("health"); return v; }};   // + customize, dev: editor.js
 
 async function load(page = S.page, arg) {
   S.busyLoad = true;
@@ -645,6 +645,7 @@ const R_general = d => `<main><section class="tower"><div class="th">About<span>
   `<div class="fr"><div><b>Skip the mercenary</b><small>scripts go straight to Go! without hiring</small></div>${tg("set", d.skip_merc, "", 'data-k="skip_merc"')}</div>` +
   `<div class="fr"><div><b>Finish the last run</b><small>with a run limit, let the last quest end, then go home</small></div>${tg("set", d.finish_home, "", 'data-k="finish_home"')}</div>` +
   `<div class="fr"><div><b>Check for updates</b><small>when TACMonkey starts</small></div><span style="display:flex;gap:10px;align-items:center;flex:none"><button class="btn sm" data-act="updcheck">Check now</button>${tg("set", d.check_updates, "", 'data-k="check_updates"')}</span></div>` +
+  `<div class="fr"><div><b>Share farm stats</b><small>stages, drops, timings and problems, under a random id, to help fix and improve TACMonkey</small></div>${tg("set", d.share_stats, "", 'data-k="share_stats"')}</div>` +
   `<div class="fr"><div><b>Step engine</b><small>finds its way around the game by looking at the screen first; off: the old way</small></div>${tg("set", d.engine, "", 'data-k="engine"')}</div>` +
   `<div class="fr"><div><b>The old window (1.9)</b><small>everything the old way; this window closes</small></div><button class="btn sm" data-act="classic">Open the old window</button></div>` +
   `<div class="fr"><div><b>Start in the old window</b><small>TACMonkey opens the 1.9 window until you turn this off</small></div>${tg("set", d.classic_window, "", 'data-k="classic_window"')}</div></div>` +
@@ -653,7 +654,16 @@ const R_general = d => `<main><section class="tower"><div class="th">About<span>
   `<div class="grow"></div></section><section class="rc"><h2>Keys</h2><div class="msg"><time>${esc(d.keys[0])}</time><span>Pause or continue, from any window</span></div><div class="msg"><time>${esc(d.keys[1])}</time><span>Stop, from any window</span></div></section></main>`;
 /* Settings (2.5.3: the gear at the top left): General, Leaves and Buttons as tabs */
 const setTabs = () => `<span class="seg tabs" role="tablist" aria-label="Settings">${SET_TABS.map(([k, n]) => `<button role="tab" data-act="settab" data-k="${k}" aria-pressed="${S.setTab === k}" aria-selected="${S.setTab === k}">${n}</button>`).join("")}</span>`;
-R.settings = d => S.setTab === "leaves" ? R_leaves(d) : S.setTab === "buttons" ? (d.btn ? R_buttons(d.btn) : "") : R_general(d);
+R.settings = d => S.setTab === "leaves" ? R_leaves(d) : S.setTab === "buttons" ? (d.btn ? R_buttons(d.btn) : "") : S.setTab === "health" ? (d.health ? R_health(d.health) : "") : R_general(d);
+/* 2.9: what TACMonkey needs, checked when the tab opens; Start the game; Send report */
+const R_health = h => { const bad = h.rows.filter(r => r.st === "bad").length, warn = h.rows.filter(r => r.st === "warn").length;
+  const closed = h.rows.some(r => r.fix === "start");
+  return `<main class="hl"><section class="col">${setTabs()}<div class="hero"><div class="lbl"><span class="badge">HEALTH</span>checked at ${esc(h.at)}</div><h1>${bad ? `${bad} thing${bad === 1 ? "" : "s"} to fix` : warn ? "Ready, with notes" : "All good"}</h1></div>` +
+    `<div class="hdo"><button class="btn ${closed ? "go" : ""}" data-act="hstart" ${h.idle ? "" : "disabled"} title="${closed ? "Opens the launcher, presses Play and goes to the home screen" : "From where the game is now, the title too"}">${closed ? "Start the game" : "Go to the home screen"}</button>` +
+    `<button class="btn" data-act="hreport" title="One zip with the last two days' log, errors, settings and pictures. Nothing is sent by itself.">Send report</button>` +
+    `<button class="btn" data-act="hcheck">Check again</button></div>` +
+    (S.report ? `<div class="msg good"><span>Saved ${esc(S.report.name)} (${esc(S.report.what)}). Its folder is open: send that file.</span></div>` : "") +
+    `<div class="form">${h.rows.map(r => `<div class="fr"><div><b>${esc(r.title)}</b><small>${esc(r.text)}</small></div><span class="hs ${r.st}">${r.st === "ok" ? "OK" : r.st === "warn" ? "Look" : "Fix"}</span></div>`).join("")}</div><div class="grow"></div></section></main>`; };
 const keySel = (k, v, names) => `<select class="inp" data-in="${k}" aria-label="${k === "key_pause" ? "Pause key" : "Stop key"}">${names.map(n => `<option ${n === v ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`;
 
 /* ---------- updates and the old window ---------- */
@@ -733,6 +743,10 @@ document.addEventListener("click", async e => {
     case "upics": { const r = await call("box_pic_size", k); if (r) { S.data.box = r; draw(); } return; }
     case "extick": { if (busy() || !d.ex) return; const r = k === "*" ? null : d.ex.rows.find(r => r.key === k); const v = await call("ex_tick", k, r ? !r.on : true); if (v) { d.ex = v; draw(); } return; }
     case "settab": S.setTab = k; return load("settings");
+    case "hcheck": return load("settings");
+    case "hstart": if (await call("start_game")) toast("Started"); else toast("Something is running already"); return poll();
+    case "hreport": { a.disabled = true; const r = await call("send_report"); a.disabled = false;
+      if (!r) return; if (r.error) return toast(r.error); S.report = r; return draw(); }
     case "fold": S.boxOpen.has(k) ? S.boxOpen.delete(k) : S.boxOpen.add(k); return draw();
     case "checkbtn": if (await call("check_buttons")) toast("Checking the buttons on the game's screen…"); else toast("Stop the farm first"); return;
     case "gstep": { const g = d.goals.find(g => String(g.id) === k); if (!g) return;

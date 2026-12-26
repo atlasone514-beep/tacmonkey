@@ -15,6 +15,7 @@ import re
 import time
 
 import app_config
+import stats
 import way_back
 
 POPUP_DIR = app_config.APP_DIR / "popups"
@@ -149,6 +150,7 @@ def handle(els, press, log, shot=mod_shot, known=None):
         return None
     if info["root"] not in seen:
         seen.add(info["root"])
+        stats.event("popup", popup=info["root"].replace("(Clone)", ""), known=False)
         base = save(info, shot)
         texts = ", ".join(t for t in info["texts"][:8]) or "no text"
         log(f"  Unknown popup {info['root'].replace('(Clone)', '')}: {texts}"

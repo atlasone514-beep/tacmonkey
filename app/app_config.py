@@ -35,6 +35,10 @@ np = _Lazy(_numpy)
 VERSION = "2.8.1"     # TACMonkey release (the setup and the window show it)
 MOD_VERSION = "1.3.5"  # TAC Auto Tap version shipped with this release (release/build.py checks it)
 WINDOW_TITLE = "The Alchemist Code"
+# 2.9: where the farm stats go (stats.py). A publishable key, made to sit in an app: it can add rows
+# and nothing else (docs/stats-supabase.sql).
+STATS_URL = "https://ybiloricyhzuxadnnjsj.supabase.co"
+STATS_KEY = "sb_publishable_ejHRWxSp508R2q8moJaztw_l7wW6qJ6"
 
 
 # APP_DIR holds your buttons, scripts and settings; RES_DIR the files shipped with the program.
@@ -75,7 +79,7 @@ def is_hire(name):
 
 # Screens that close on a tap anywhere: tap this empty spot (fraction of the window) first, and
 # alternate with the matched image if it's still up. The spot is pressable through the mod; the
-# matched image (e.g. the "Quest Missions" title) isn't, so tapping it needs a touch tap.
+# matched image (e.g. the "Quest Missions" title) often isn't: then the spot is tried again.
 TAP_ANYWHERE = {"08": (0.5, 0.93)}  # Quest Missions: black area below the panel
 STUCK_REPEAT = 4  # same button tapped this many times in a row -> log it and save a screenshot
 

@@ -27,6 +27,7 @@ import event_scan
 import gamewin
 import notify
 import popup_watch
+import stats
 import unattended
 import way_back
 from mod_client import LAG_MAX, POLL, ModClient, Stop
@@ -213,8 +214,23 @@ class GenesisFarm(ModClient):
         except TypeError:   # a plain log(text) callback
             self.log(text)
 
+    stage_from = None   # when the stage being farmed was started (stats)
+    MISS_CODES = {"no shards this time": "none", "couldn't skip": "cant_skip",
+                  "not found on the map": "not_found", "team screen didn't open": "team_screen",
+                  "stuck": "stuck", "not played": "not_played",
+                  "locked - clear it by hand once": "locked"}
+
+    def stat_stage(self, key, outcome, got=None):
+        """2.9: one stage for the stats file: how it went, how long it took, what it gave."""
+        now = time.time()
+        stats.event("stage", stage=key, source=self.source, mode=self.mode, outcome=outcome,
+                    got=got, runs=self.skips, auto=self.autoplay, lag=round(self.lag, 1),
+                    secs=round(now - self.stage_from, 1) if self.stage_from else None)
+        self.stage_from = now
+
     def miss(self, key, why, text=None):
         """A stage that gave no shards this run: its line in red, and counted for the report."""
+        self.stat_stage(key, self.MISS_CODES.get(why, "notice"))
         self.misses.append((key, why))
         self.say(text or f"  {key}: {why}", "bad")
 
@@ -224,6 +240,7 @@ class GenesisFarm(ModClient):
             self.miss(key, "no shards this time", f"  {key}: done - no shards this time")
             return
         self.gave += 1
+        self.stat_stage(key, "part" if key.endswith(" (part)") else "done", got)
         self.log(f"  {key}: done - " + ", ".join(f"{u} x{n}" for u, n in got.items()))
         for u, n in got.items():
             self.shards[u] = self.shards.get(u, 0) + n
@@ -360,6 +377,7 @@ class GenesisFarm(ModClient):
             return self.server_retry(btn)
         self.press(btn)
         self.log(f"  {name} popped up - {answer}")
+        stats.event("popup", popup=name)
         self.gone(btn, 3)
         self.sleep(SETTLE)
         return True
@@ -637,6 +655,7 @@ class GenesisFarm(ModClient):
         if self.leaves_left is not None:
             self.leaves_left -= got
         self.log(f"  AP refilled with {got} {AP_ITEM} ({self.leaf_summary()})")
+        stats.event("refill", item="drops", used=got, left=self.leaves_left)
         self.sleep(1.5)
 
     mini_used = 0   # mini leaves used this session (they don't count towards the leaf limits)
@@ -679,6 +698,7 @@ class GenesisFarm(ModClient):
         self.mini_used += got
         self.log(f"  AP refilled with {got} {mini[2]} ({self.mini_used} used this session, "
                  f"{mini[1] - got} left)")
+        stats.event("refill", item="mini", used=got, left=mini[1] - got)
         self.sleep(1.5)
         return True
 
@@ -1034,6 +1054,8 @@ class GenesisFarm(ModClient):
         spend twice: the stage's attempts are read again, and a used-up stage is skipped."""
         key = st["stage"] if self.mode == "hard" else f"EX {st['stage']}"
         self.recoveries += 1
+        stats.event("grace", stage=key, cause=stats.where(err), n=self.recoveries,
+                    lag=round(self.lag, 1))
         err = str(err)
         err = err[len(key) + 2:] if err.startswith(f"{key}: ") else err
         app_config.log_error(f"{self.label} Genesis farm, {key} (grace period {self.recoveries})")
@@ -1118,6 +1140,7 @@ class GenesisFarm(ModClient):
                         if self.mind_reset():
                             chapter = None
                         self.source = f"Genesis · {st['chapter_name']}"   # titled by the page
+                        self.stage_from = time.time()
                         if st["chapter"] != chapter:
                             chapter = None
                             self.log(f"ch{st['chapter']} {st['chapter_name']}")
@@ -1146,6 +1169,7 @@ class GenesisFarm(ModClient):
             self.skip_report()
             return str(e)
         except BattleLost as e:
+            self.stat_stage(e.stage, "lost")
             self.misses.append((e.stage, "lost on auto"))
             self.say(f"  {e}", "bad")
             self.log(f"{name} stopped. {self.shard_summary()}")

@@ -39,6 +39,31 @@ updated too. Running the new setup by hand works the same way.
 
 If the game has a different mod version than the app expects, the log says so.
 
+### Health, Send report, Start the game (2.9)
+Settings > **Health** looks at what TACMonkey needs: the game and its picture, the mod's version and
+speed, the picked script, disk, memory, and errors of the last 24 hours.
+
+- **Start the game** opens Tagatame Launcher, presses its Play, waits for the mod and goes to the home
+  screen. If the launcher shows an update instead of Play, press that yourself; it carries on once
+  the game opens. My Day does the same when the game is closed, also when it closes in the middle
+  of a task (a task is taken up again twice at most). A frozen game isn't closed for you.
+- **Send report** makes one zip in the reports folder: the last two days' log, errors.log, settings,
+  end reports and the newest stuck and popup pictures. Nothing is uploaded. Tokens, chores and your
+  Windows user name are left out; the pictures show the game as it was on screen.
+
+### Farm stats (2.9)
+TACMonkey writes down what its farms do, one line per event, in the `stats` folder: which stages and
+scripts ran, how long they took, the drops and AP refills, popups, and where something got stuck.
+After a farm it uploads the new lines to the TACMonkey database, to find problems and work out drop
+rates. It's on by default; Settings > **Share farm stats** turns the upload off (the file on your PC
+stays).
+
+- In it: a random id made for your PC, the TACMonkey and mod versions, stage and item names, and the
+  names you gave your scripts and their steps.
+- Never in it: your Windows, PC or game name, folders, error texts, pictures, chores, party names.
+- The key inside TACMonkey can only add lines: it can't read, change or delete any
+  (`docs/stats-supabase.sql`).
+
 ## Layout
 
 | Folder | What's in it |
@@ -59,7 +84,7 @@ If the game has a different mod version than the app expects, the log says so.
    (any folder with a `buttons` and/or `scripts` folder). You can also do it later with
    **Customize > Import buttons**, or capture your own there.
 
-Without the mod, the farm uses touch taps (the game window must stay uncovered).
+Without the mod, the farm uses touch taps (the game window must stay uncovered). With it, a script only touches a button the mod could not press for 15 seconds.
 
 **Item goals:** under *Stop when*, a list of items, each with a number (1.8.4; a script made
 before has its one goal as the list's first entry). It shows 5 at a time; **Show all** (1.9.2)
