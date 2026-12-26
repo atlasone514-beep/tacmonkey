@@ -7,8 +7,12 @@ shipped like that with `const keys`).
 
 Run: python tests/web_globals_test.py
 """
+import json
+import os
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 WEB = Path(__file__).resolve().parent.parent / "app" / "web"
@@ -52,7 +56,46 @@ def doubles():
     return out
 
 
+def edge():
+    for root in ("ProgramFiles(x86)", "ProgramFiles"):
+        f = Path(os.environ.get(root, "")) / "Microsoft/Edge/Application/msedge.exe"
+        if f.exists():
+            return f
+    return None
+
+
+def broken(sources):
+    """[what's wrong] with the scripts' syntax, read by Edge without a window (2.8.1: a comment in
+    the middle of a line cut the rest off, and the whole window stayed blank). None: no Edge."""
+    exe = edge()
+    if not exe:
+        return None
+    page = """<meta charset="utf-8"><pre id="r"></pre><script>
+const src = @@, bad = [];
+for (const [name, code] of Object.entries(src)) try { new Function(code); } catch (e) { bad.push(name + ": " + e); }
+document.getElementById("r").textContent = "CHECKED " + Object.keys(src).length + "|" + bad.join("; ") + "|";
+</script>""".replace("@@", json.dumps(sources).replace("</", "<\\/"))
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
+        f = Path(d) / "check.html"
+        f.write_text(page, encoding="utf-8")
+        r = subprocess.run([str(exe), "--headless", "--disable-gpu", "--no-first-run",
+                            f"--user-data-dir={d}/profile", "--dump-dom", f.as_uri()],
+                           capture_output=True, timeout=60)
+    m = re.search(r"CHECKED (\d+)\|(.*?)\|</pre>", r.stdout.decode("utf-8", "replace"), re.S)
+    if not m or int(m.group(1)) != len(sources):
+        return ["Edge didn't answer: " + r.stderr.decode("utf-8", "replace")[-200:]]
+    return [m.group(2)] if m.group(2) else []
+
+
 def main():
+    sources = {f: (WEB / f).read_text(encoding="utf-8") for f in SCRIPTS}
+    wrong = broken(sources)
+    if wrong:
+        print(f"FAIL: the page's code doesn't load: {'; '.join(wrong)}")
+        return 1
+    if wrong is not None and not broken({"x.js": "const a = 1; if (a) { // cut off }"}):
+        print("FAIL: the check doesn't see a broken script")
+        return 1
     twice = doubles()
     if twice:
         print(f"FAIL: declared in two scripts: {', '.join(twice)}")

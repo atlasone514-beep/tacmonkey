@@ -264,6 +264,46 @@ def t_the_night_of_december_20():
     assert "title screen" in why and secs < 150, (why, secs)
 
 
+def t_a_stuck_script_says_what_the_game_does():
+    """2.8.1: 2026-12-26, six hours of nothing after the reset, and the log didn't say why."""
+    import types
+    clock, said, sent, answer = [1000.0], [], [], [None]
+    keep = farm.time, gamewin.mod_send, gamewin.mod_error, popup_watch.mod_shot
+    farm.time = types.SimpleNamespace(time=lambda: clock[0], strftime=lambda *a: "20261226-030200")
+    gamewin.mod_send = lambda c, **k: sent.append(c) or (answer[0] if c == "list" else "ok")
+    gamewin.mod_error, popup_watch.mod_shot = (lambda: "slow"), lambda: b"jpg"
+    try:
+        s = farm.Stuck(said.append)
+
+        def wait(secs):
+            for _ in range(int(secs // 10)):
+                clock[0] += 10
+                s.look()
+        wait(3700)
+        assert "doesn't answer" in said[0] and "stuck folder" in said[0], said
+        assert len(said) == 3 and "60 min" in said[-1], said          # not every minute
+        assert sent.count("list") <= 62
+        answer[0] = json.dumps([el("Movie(Clone)/screen", on=False)])
+        wait(180)
+        assert "nothing to press" in said[-1] and "tap 0.5000 0.5000" in sent, (said, sent[-4:])
+        n = len(sent)
+        answer[0] = json.dumps(TITLE)
+        wait(60)
+        assert said[-1].startswith("Still nothing recognised: the game shows SRPG_TITLE"), said
+        assert not any(c.startswith("tap") for c in sent[n:]), sent[n:]     # something to press: hands off
+    finally:
+        farm.time, gamewin.mod_send, gamewin.mod_error, popup_watch.mod_shot = keep
+
+
+def t_a_frozen_window_is_not_asked_to_draw():
+    real, gamewin.hung = gamewin.hung, lambda h: True
+    try:
+        assert gamewin.capture(1, (0, 0, 9, 9)) is None and "hung" in gamewin.NO_PICTURE
+    finally:
+        gamewin.hung = real
+    assert gamewin.hung(0) is False
+
+
 def t_short_of_memory_is_waited_out():
     """2.8: 2026-12-03, twice: one picture that couldn't be made ended the script."""
     import cv2
