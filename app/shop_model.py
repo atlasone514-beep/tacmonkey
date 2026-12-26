@@ -405,7 +405,8 @@ def shop_totals(shop):
     items = shop["items"]
     return {"items": len(items),
             "left_total": sum(rest_cost(i) or 0 for i in items),
-            "not_bought": sum(1 for i in items if not i["bought"] and not i["sold_out"]),
+            # 2.8.1: with stock left - also what was bought in part
+            "not_bought": sum(1 for i in items if not i["sold_out"]),
             "sold_out": sum(1 for i in items if i["sold_out"]),
             "daily": sum(1 for i in items if i.get("reset") == "daily")}
 
@@ -482,7 +483,7 @@ def shop_view(store, key, show="all"):
             sellers.setdefault(i["iname"], []).append((s["key"], i["sold_out"]))
     rows = []
     for i in shop["items"]:
-        if show == "not_bought" and (i["bought"] or i["sold_out"]):
+        if show == "not_bought" and i["sold_out"]:   # 2.8.1: bought in part: still some to buy
             continue
         if show == "sold_out" and not i["sold_out"]:
             continue

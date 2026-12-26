@@ -596,6 +596,39 @@ def t_a_skipped_stage_gets_a_second_go():
     assert f.tried == ["a", "b"] and reason.startswith("Stopped"), (f.tried, reason)
 
 
+def t_used_up_for_good_is_named():
+    """2.8.1: five Soul Shards stages at 7/7 on 2026-12-26: the report just said Finished."""
+    names = {"a": "Featuring Soul Shards - Celis", "b": "Featuring Soul Shards - Tamis", "c": "Orc"}
+
+    def go(seen, errors=()):
+        f = daily_farm.DailyFarm.__new__(daily_farm.DailyFarm)
+        daily_log.FILE.unlink(missing_ok=True)
+        f.rows = [{"key": k, "id": k, "name": n, "list": "daily", "runs": 1} for k, n in names.items()]
+        f.said, f.runlog, f.use_leaves, f.done_runs = [], daily_log.RunLog(), True, 0
+        f.log = f.say = lambda m, *a: f.said.append(m)
+        f.recover = f.wrap_up = lambda: None
+
+        def stage(r):
+            if r["key"] in errors:
+                raise daily_farm.StageGone(f"{r['name']}: not in Daily Quests")
+            if r["key"] in seen:
+                f.runlog.note(r["key"], *seen[r["key"]])
+        f.stage = stage
+        return f.run(), f.said
+    why, said = go({"a": (7, 7, False), "b": (7, 7, False), "c": (1, 1, True)})
+    assert why == "Finished, but used up for good: Featuring Soul Shards - Celis, Tamis.", why
+    assert any("Untick them" in m for m in said), said
+    why, _ = go({"a": (6, 7, False), "c": (3, 3, True)})        # one left / a daily limit
+    assert why == "Finished.", why
+    why, _ = go({"a": (7, 7, False)}, errors=("c",))
+    assert why == ("Finished, but 1 stage skipped: Orc; used up for good: "
+                   "Featuring Soul Shards - Celis."), why
+    import api
+    assert api.done_tag(why) == "warn" and not api.Api.FAILED_WORDS.search(why)
+    assert daily_farm.short_names(["A", "B - x", "B - y"]) == "A; B - x, y"
+    daily_log.FILE.unlink(missing_ok=True)
+
+
 def t_keep_current_is_the_party_from_before():
     """2.7.2: after a stage with a party of its own, "Keep current" was that party."""
     seen = []

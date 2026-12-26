@@ -228,6 +228,16 @@ def row_info(text):
     return info
 
 
+def short_names(names):
+    """"Featuring Soul Shards - Celis", "... - Tamis" -> "Featuring Soul Shards - Celis, Tamis"."""
+    groups = {}
+    for n in names:
+        head, sep, tail = n.rpartition(" - ")
+        groups.setdefault(head if sep else n, []).append(tail if sep else "")
+    return "; ".join(h + (" - " + ", ".join(t for t in ts if t) if any(ts) else "")
+                     for h, ts in groups.items())
+
+
 class StageGone(RuntimeError):
     """The stage's banner is in neither list."""
 
@@ -913,9 +923,17 @@ class DailyFarm(VcrFarm):
         finally:
             if reason != "Stopped.":
                 self.wrap_up()
-        if failed and reason == "Finished.":   # 2.7.3: My Day shows it yellow, not all done
-            n = len(failed)
-            reason = f"Finished, but {n} stage{'s' * (n != 1)} skipped: {', '.join(failed)}."
+        used_up = short_names(getattr(self, "used_up", []))
+        if used_up:                             # 2.8.1: said on the day of its last run already
+            self.say(f"Used up for good, no runs left in this event: {used_up}. Untick them on "
+                     "Daily, or add others", "warn")
+        if (failed or used_up) and reason == "Finished.":   # 2.7.3: yellow in My Day, not all done
+            n, parts = len(failed), []
+            if failed:
+                parts.append(f"{n} stage{'s' * (n != 1)} skipped: {', '.join(failed)}")
+            if used_up:
+                parts.append(f"used up for good: {used_up}")
+            reason = f"Finished, but {'; '.join(parts)}."
         if failed:
             self.say(f"Daily run: {len(failed)} stage{'s' * (len(failed) != 1)} skipped - "
                      + ", ".join(failed), "bad")
@@ -943,6 +961,14 @@ class DailyFarm(VcrFarm):
         if way_back.reset_due():
             raise Moved(f"{name}: the daily reset is close - no new run until it's over")
 
+    def note_used_up(self, r):
+        """2.8.1: a stage whose count over the whole event is full (Featuring Soul Shards: 7 of
+        7) never runs again. By the count last seen: the game itself only says "No attempts left
+        for today." then."""
+        s = self.runlog.seen(r.get("key"))
+        if s and s.get("limit") and not s.get("daily") and s["used"] >= s["limit"]:
+            self.used_up = [n for n in getattr(self, "used_up", []) if n != r["name"]] + [r["name"]]
+
     def try_stage(self, r, again=None):
         """One stage; False if it went wrong (said and logged, the game tidied up). One worth a
         second go is put on `again`: not a lost battle, nor a banner that's in neither list, nor
@@ -951,6 +977,7 @@ class DailyFarm(VcrFarm):
         before = self.runlog.mine(key)
         try:
             self.stage(r)
+            self.note_used_up(r)
             return True
         except RuntimeError as e:   # this stage went wrong: say so, go on to the next
             counted = r.get("runs") or (self.runlog.seen(key) or {}).get("limit")

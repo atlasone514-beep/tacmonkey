@@ -36,12 +36,14 @@ const S = {page: "scripts", seq: 0, poll: {state: "idle"}, data: {}, pics: null,
 const dayName = () => { const n = (S.data.today && S.data.today.name) || S.info.day || "My day"; return n === "My day" ? "My Day" : n; };
 const qBtn = html => S.info.queue ? html : "";   // the task queue is held out of 2.0 for now (api.QUEUE)
 const tg = (act, on, label, extra = "") => `<button class="opt" data-act="${act}" ${extra}><span class="tg" role="switch" aria-checked="${!!on}"></span>${label}</button>`;
+const runsStep = v => { const b = (d, t) => `<button data-act="runs" data-d="${d}" aria-label="${d > 0 ? d + " more" : -d + " fewer"}">${t}</button>`;
+  return `<span class="step">${b(-5, "−5")}${b(-1, "−1")}<input data-in="runs" inputmode="numeric" value="${v || "∞"}" aria-label="Runs">${b(1, "+1")}${b(5, "+5")}</span>`; };
 const stepper = (act, v, blank = "") => `<span class="step"><button data-act="${act}" data-d="-1" aria-label="Less">−</button><input data-in="${act}" inputmode="numeric" value="${v == null || v === "" ? blank : esc(v)}" aria-label="Value"><button data-act="${act}" data-d="1" aria-label="More">+</button></span>`;
 function row(o) {
   const tag = "div";   // a div even when clickable: rows can hold their own buttons (Retry, ↑ ↓)
   return `<${tag} class="row ${o.act ? "click" : ""} ${o.cls || ""}" ${o.act ? `role="button" tabindex="0" data-act="${o.act}" data-k="${esc(o.k)}"` : ""}>` +
     `<span class="pos">${o.pos}</span><i class="bar" style="background:var(--${o.c || "off"})"></i>` +
-    `<div style="min-width:0"><div class="t">${o.t}</div><div class="d">${o.d || ""}</div></div>` +
+    `<div style="min-width:0"><div class="t">${o.t}</div><div class="d"${o.tip ? ` title="${esc(o.tip)}"` : ""}>${o.d || ""}</div></div>` +
     `<div class="tm">${o.extra || ""}${o.tm != null || o.sm ? `<span class="stack">${o.tm ?? ""}${o.sm ? `<small>${o.sm}</small>` : ""}</span>` : ""}</div></${tag}>`;
 }
 function msgs(list, title) {
@@ -168,7 +170,7 @@ R.today = d => {
     const sm = t.st === "out" ? "" : t.start || (t.on ? "queued" : "off");
     const extra = t.st === "out" ? `<button class="btn sm red" data-act="retry" data-k="${t.id}" ${busy() ? "disabled" : ""}>Retry</button>`
       : d.running ? "" : `${t.kind === "chore" ? choreBtns(t) : ""}${oneBtn(t)}<span class="mv">${t.kind === "chore" ? `<button data-act="chsteps" data-k="${esc(t.chore)}" aria-label="Steps of ${esc(t.title)}" title="Its steps">≡</button>` : ""}${limBtn(t)}<button data-act="up" data-k="${t.id}" aria-label="Move up">↑</button><button data-act="down" data-k="${t.id}" aria-label="Move down">↓</button>${t.kind === "script" || t.kind === "chore" ? `<button data-act="rm" data-k="${t.id}" aria-label="Remove from My Day">×</button>` : ""}</span>`;
-    return row({act: d.running ? null : t.kind === "daily" ? "qdaily" : "qtick", k: t.id, pos, t: esc(t.title),
+    return row({act: d.running ? null : t.kind === "daily" ? "qdaily" : "qtick", k: t.id, pos, t: esc(t.title), tip: t.st === "out" || t.st === "stopped" || t.part ? t.note : "",
       d: esc(t.st === "out" || t.st === "stopped" || t.part ? t.note || t.detail : t.detail + (t.own_mins && !(t.kind === "script" && !t.runs) ? ` · stops after ${t.mins} min` : "")),
       tm, sm, c, extra, cls: (t.st === "run" ? "run " : "") + (t.st === "out" ? "out " : "") + (!ticked ? "skip" : "")});
   }).join("");
@@ -383,7 +385,7 @@ R.scripts = d => {
     `<button class="btn sm" data-act="gpic" ${lock} title="A goal from the item's picture, for playing without the mod">Picture…</button>` +
     `<button class="btn sm" data-act="gmove" ${lock || (d.goals.length ? "" : "disabled")}>Copy / move…</button></span></div>` +
     `<div class="scroll">${goals || '<div class="empty">No item goals. Open a results screen in the game and press Pick from results: the script stops once you own the number you set.</div>'}</div></section><div class="grow"></div>` +
-    `<div class="ctl">Runs ${stepper("runs", d.runs || "", "∞")}<span>0 or blank: until you stop it</span>${tg("set", d.act_switch, "Go to the next act", 'data-k="act_switch"')}` +
+    `<div class="ctl">Runs ${runsStep(d.runs)}<span>0 or blank: until you stop it</span>${tg("set", d.act_switch, "Go to the next act", 'data-k="act_switch"')}` +
     `<span class="way" title="At the daily reset or after a lost connection the game goes back to its title screen. A chore that walks from the home screen to this script's quest lets it carry on.">If thrown out <select class="inp" data-in="sway" aria-label="If the game goes back to its title screen" ${lock}><option value="">go home and stop</option>${d.ways.map(w => `<option value="${esc(w.id)}" ${w.id === d.way ? "selected" : ""} ${w.tried ? "" : "disabled"}>play ${esc(w.name)}${w.tried ? "" : " (not tried yet)"}</option>`).join("")}</select></span><span class="sp"></span>` +
     `<button class="btn" data-act="checkbtn" ${lock} title="Score every button picture on the game's screen now (into the messages)">Check buttons</button>` +
     `${qBtn('<button class="btn" data-act="qscript">Add to queue</button>')}${goBtn("runscript", "Run " + esc(cur))}</div></section>${msgs(d.messages)}</main>`;
@@ -819,7 +821,7 @@ document.addEventListener("keydown", e => {
 });
 async function stepBy(k, dir) {
   const d = S.data[S.page];
-  if (k === "runs") { const v = Math.max(0, (d.runs || 0) + dir * 5); d.runs = await call("set_runs", v); return draw(); }
+  if (k === "runs") { const v = Math.max(0, (d.runs || 0) + dir); d.runs = await call("set_runs", v); return draw(); }
   if (k === "threshold") { S.data[S.page] = await call("set", k, (d.threshold + dir * 0.01).toFixed(2)); return draw(); }
   const cur = d[k] || 0, nv = cur + dir * (k === "leaf_floor" ? 10 : 1);
   S.data[S.page] = await call("set", k, nv > 0 ? nv : ""); draw();

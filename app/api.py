@@ -77,7 +77,8 @@ def done_tag(reason):
     """The colour of a job's last line: finished green, finished with trouble yellow."""
     low = str(reason).lower()
     if low.startswith("finished"):
-        return "warn" if ("stopped" in low or "gave up" in low or "skipped" in low) else "good"
+        return "warn" if ("stopped" in low or "gave up" in low or "skipped" in low
+                         or "used up" in low) else "good"
     return tag_of(low) or "muted"
 
 

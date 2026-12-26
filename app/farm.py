@@ -63,6 +63,7 @@ window the same size between `grab` and `run` (it rescales if it changed, but sa
 matches best).
 """
 
+import json
 import sys
 import threading
 import time
@@ -70,6 +71,7 @@ import time
 import app_config
 import gamewin
 import notify
+import popup_watch
 import unattended
 import way_back
 from run_count import RunCounter
@@ -219,6 +221,68 @@ def steady(fn):
 
 capture, game_frame, find_button = steady(capture), steady(game_frame), steady(find_button)
 
+class Stuck:
+    """2.8.1: nothing of the script's on screen for a while: what the game is doing instead - said
+    when it changes, with its picture in the stuck folder. After the daily reset the game itself
+    has been seen to stop for hours (2026-12-08, -20, -26), and the log didn't say how."""
+    EVERY, AGAIN, PICTURES = 60, 1800, 20      # s between looks, s until it's said again
+
+    def __init__(self, say):
+        self.say, self.pictures = say, 0
+        self.clear()
+
+    def clear(self):
+        self.at = self.said = 0.0
+        self.last, self.since, self.empty = None, None, 0
+
+    def what(self):
+        """(what the game is doing, whether it answers with nothing to press)"""
+        reply = gamewin.mod_send("list", timeout=8.0)
+        if reply is None:
+            return ("the game doesn't answer (busy or frozen)" if gamewin.mod_error() == "slow" else
+                    "TAC Auto Tap can't be reached (is the game still running?)"), False
+        try:
+            els = [e for e in json.loads(reply) if isinstance(e, dict) and e.get("top")]
+        except (ValueError, TypeError):
+            return "the game's answer can't be read", False
+        if not any(e.get("on") for e in els):
+            return "the game answers, with nothing to press (loading, or a film)", True
+        roots = dict.fromkeys(str(e.get("path")).split("/")[0].replace("(Clone)", "") for e in els)
+        return "the game shows " + ", ".join(list(roots)[:4]), False
+
+    def look(self):
+        now = time.time()
+        if now - self.at < self.EVERY:
+            return
+        self.at = now
+        what, empty = self.what()
+        self.empty = self.empty + 1 if empty else 0
+        if self.empty > 1:           # nothing there to press by mistake: a tap skips a film
+            gamewin.mod_send("tap 0.5000 0.5000", timeout=5.0)
+        if what != self.last:
+            self.last, self.since, self.said = what, now, now
+            self.say(f"Still nothing recognised: {what}{self.picture()}")
+        elif now - self.said >= self.AGAIN:
+            self.said = now
+            self.say(f"Still nothing recognised for {round((now - self.since) / 60)} min: {what}")
+
+    def picture(self):
+        if self.pictures >= self.PICTURES:
+            return ""
+        shot = popup_watch.mod_shot()
+        if not shot:
+            return ""
+        self.pictures += 1
+        f = STUCK_DIR / f"{time.strftime('%Y%m%d-%H%M%S')}_nothing_recognised.jpg"
+        try:
+            STUCK_DIR.mkdir(exist_ok=True)
+            f.write_bytes(shot)
+        except OSError:
+            return ""
+        return f" (picture: {f.name} in the stuck folder)"
+
+
+HELD_UP = 300   # s one pass of the loop may take (an AP refill, a way back) before it's said
 WAYS_BACK = 5   # times a session a script is brought back to its quest
 
 
@@ -314,6 +378,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     else:
         log("TAC Auto Tap mod not running - using touch taps.")
     popup_checked = 0.0   # when the stuck-popup check last ran (popup_watch)
+    stuck, passed = Stuck(say), time.time()
     title_checked, backs = 0.0, 0   # 2.8: the title screen, and how often the way back was taken
     counting = RunCounter(script, bool(status), templates, gamewin.mod_send, say)
     log(counting.describe())
@@ -372,6 +437,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             show("Paused")
             held = True
             time.sleep(SCAN_INTERVAL)
+            passed = time.time()
             continue
         if held:                 # 2.8: a goal's number may have been changed while paused
             held = False
@@ -379,6 +445,10 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 for line in goals.describe():
                     log(line)
 
+        if time.time() - passed > HELD_UP:   # 2.8.1: the loop itself stood still
+            say(f"This script was held up for {round((time.time() - passed) / 60)} min (the game "
+                "or the PC wasn't answering)")
+        passed = time.time()
         hwnd, region = find_window()
         if region and time.time() < game_picture_until:
             frame = game_frame(region)   # Windows' picture failed a moment ago: the game's own
@@ -413,10 +483,12 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 else:
                     stale_wait = min(stale_wait * 2, STALE_BACKOFF_MAX)
         if frame is None:
-            why = "black" if region else window_state()
+            why = ("hung" if gamewin.hung(hwnd) else "black") if region else window_state()
             if why != no_picture:   # each new reason goes into the log once
                 say(NO_PICTURE[why])
                 no_picture = why
+            if region and status:
+                stuck.look()
             show(NO_PICTURE[why].split(" - ")[0])
             time.sleep(SCAN_INTERVAL)
             continue
@@ -627,8 +699,11 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                     say(f"nothing recognised for {STALL_WARNING}s - unknown screen/popup? "
                         "(Test buttons on screen / `python farm.py test` shows the scores)")
                     warned = True
+                if status:
+                    stuck.look()
                 show(f"Stuck: nothing recognised for {STALL_WARNING}s+")
             else:
+                stuck.clear()
                 show("Running")
         if finishing and not reason and time.time() - finishing > FINISH_WAIT:
             reason = (f"Reached {max_runs} runs - the last quest didn't finish within "

@@ -115,6 +115,19 @@ def t_rename_hide_and_sort():
     assert not st["hidden"]
 
 
+def t_bought_in_part_is_not_bought():
+    """2.8.1 (Asha): 5 of 30 bought showed only under All."""
+    st = m.empty()
+    m.put_shop(st, shop("Shop", "", "", 20, entry("A", "Apple", 5, 30, coin="C"),
+                        entry("B", "Bread", 5, 3, coin="C"),
+                        entry("D", "Dates", 5, 3, coin="C", soldout=True)))
+    part = next(i for i in st["shops"][0]["items"] if i["iname"] == "A")
+    part["bought"] = 5
+    names = lambda show: [r["name"] for r in m.shop_view(st, "C", show)["rows"]]
+    assert names("not_bought") == ["Apple", "Bread"] and names("sold_out") == ["Dates"]
+    assert m.shops_view(st)[0]["not_bought"] == 2
+
+
 def t_tick_everywhere():
     st = m.empty()
     m.put_shop(st, shop("One", "", "", 5, entry("APPLE", "Apple", 5, 3, coin="C1")))

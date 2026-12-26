@@ -81,6 +81,7 @@ NO_PICTURE = {
                  "nothing to look at. Restore it; to keep it out of the way, put other windows "
                  "over it instead.",
     "no size": "Waiting: the game window has no size yet (still opening?)",
+    "hung": "Waiting: the game has stopped answering (Windows says its window is frozen)",
     "black": "Waiting: the game's picture comes back black - Windows isn't drawing it right now "
              "(on some PCs, while it's covered). With TAC Auto Tap 1.3 the farm reads the game's "
              "own picture instead (update TACMonkey with the game closed); until then keep part "
@@ -139,11 +140,22 @@ class BITMAPINFOHEADER(ctypes.Structure):
                 ("biClrUsed", wintypes.DWORD), ("biClrImportant", wintypes.DWORD)]
 
 
+def hung(hwnd):
+    """2.8.1: Windows says the game's window has stopped answering. Asking such a window to draw
+    itself (PrintWindow) can block until it answers again - for hours."""
+    try:
+        return bool(user32.IsHungAppWindow(hwnd))
+    except (AttributeError, OSError):
+        return False
+
+
 def capture(hwnd, region):
     """Read the game window's own pixels (works while it's behind other windows).
 
     Returns None if the frame comes back black (e.g. the game isn't rendering).
     """
+    if hung(hwnd):
+        return None
     w, h = region[2], region[3]
     hdc = user32.GetDC(hwnd)
     mdc = gdi32.CreateCompatibleDC(hdc)
