@@ -304,6 +304,125 @@ def t_a_frozen_window_is_not_asked_to_draw():
     assert gamewin.hung(0) is False
 
 
+def _script(buttons, mod, secs, spots=()):
+    """farm.run with buttons = {name: shows(t)} (first = top priority) and the mod's answer to a
+    tap = mod(name or None for the empty area, t). -> (log, [(second, name, "mod"/"touch")])."""
+    import types
+    import numpy as np
+    clock, logs, stop, taps = [1000.0], [], threading.Event(), []
+    names = list(buttons)
+    at = {n: 10 + 10 * i for i, n in enumerate(names)}       # each at its own x
+    now = lambda: clock[0] - 1000
+    which = lambda x: next((n for n in names if abs(at[n] - x) < 2), None)
+
+    def sleep(s):
+        clock[0] += max(s, 0.05)
+        if now() > secs:
+            stop.set()
+
+    def find(frame, variants, top):
+        n = variants[0][0]
+        return (n, 0.98, at[n], 5) if buttons[n](now()) else None
+
+    def send(cmd, **k):
+        if cmd == "list":
+            return "[]"
+        if cmd.startswith("tap "):
+            n = which(float(cmd.split()[1]) * 100)
+            r = mod(n, now())
+            if r.startswith("ok"):
+                taps.append((now(), n, "mod"))
+            return r
+        return "ok"
+
+    class User:                                              # the game's window, never covered
+        def GetClientRect(self, h, r):
+            r._obj.right, r._obj.bottom = 100, 100
+
+        def InjectTouchInput(self, n, t):
+            i = t._obj.pointerInfo
+            if i.pointerFlags == gamewin.TOUCH_DOWN:
+                taps.append((now(), which(i.ptPixelLocation.x), "touch"))
+            return 1
+        GetAncestor = staticmethod(lambda *a: 1)
+        InitializeTouchInjection = staticmethod(lambda *a: 1)
+        GetForegroundWindow = staticmethod(lambda: 1)
+
+        def __getattr__(self, k):
+            return lambda *a: 0
+    tpl = np.zeros((4, 4, 3), np.uint8)
+    clk = types.SimpleNamespace(time=lambda: clock[0], sleep=sleep, strftime=lambda *a: "00:00:00")
+    fakes = {"time": clk, "load_templates": lambda s=None: [(n, tpl, None) for n in names],
+             "group_templates": lambda *a: {n: [(n, tpl, None)] for n in names},
+             "every_script_templates": lambda s=None: [], "find_button": find,
+             "press_point": lambda b, hit, *a: (hit[2], hit[3], ""),
+             "step_options": lambda s: {n: {"spot"} for n in spots},
+             "find_window": lambda: (1, (0, 0, 100, 100)), "key_down": lambda vk: False,
+             "capture": lambda *a: np.random.randint(0, 255, (100, 100, 3), np.uint8),
+             "mod_status": lambda: "pong 1.3.5 100x100", "press_known_popup": lambda: None,
+             "game_frame": lambda r: None}
+    real = {k: getattr(farm, k) for k in fakes}
+    keep = gamewin.mod_send, gamewin.user32, gamewin.time, popup_watch.save
+    gamewin.mod_send, gamewin.user32, gamewin.time = send, User(), clk
+    gamewin.last_mod_miss = 0.0
+    popup_watch.save = lambda *a: None
+    for k, v in fakes.items():
+        setattr(farm, k, v)
+    try:
+        _with_reset(0, lambda: farm.run(log=lambda m, *a: logs.append(str(m)), stop=stop,
+                                        script="WayBack"))
+    finally:
+        for k, v in real.items():
+            setattr(farm, k, v)
+        gamewin.mod_send, gamewin.user32, gamewin.time, popup_watch.save = keep
+    return logs, taps
+
+
+NOT_YET = "nohandler Results(Clone)/back takes no presses"
+
+
+def t_a_script_waits_for_the_mod_instead_of_touching():
+    """2.9: a friend's typing went to the game each time "back" showed before it took a press."""
+    script_store.script_dir("WayBack").mkdir(parents=True, exist_ok=True)
+    logs, taps = _script({"back": lambda t: t < 7}, lambda n, t: "ok x" if t > 6 else NOT_YET, 40)
+    assert [t[1:] for t in taps] == [("back", "mod")] and 6 < taps[0][0] < 7, taps
+    assert not any("touch]" in m or "right picture" in m for m in logs), logs
+    # its OK is on top of it, further down the list: not held up
+    up = [True]
+
+    def mod(n, t):
+        if n == "ok2":
+            up[0] = False
+            return "ok y"
+        return NOT_YET if up[0] else "ok x"
+    logs, taps = _script({"try again": lambda t: True, "ok2": lambda t: up[0]}, mod, 3)
+    assert [t[1:] for t in taps][:2] == [("ok2", "mod"), ("try again", "mod")], taps
+    assert taps[1][0] < 2, taps
+
+
+def t_a_button_only_touch_can_press_still_gets_it():
+    logs, taps = _script({"odd": lambda t: True}, lambda n, t: NOT_YET, 40)
+    assert [t[1:] for t in taps] == [("odd", "touch")] * 2 and 15 <= taps[0][0] < 17, taps
+    assert any("[touch - the mod couldn't press it for 15 s]" in m for m in logs), logs
+    # seen now and then (a screen fading out): each time counts from the start
+    logs, taps = _script({"go": lambda t: t % 20 < 2}, lambda n, t: NOT_YET, 100)
+    assert not taps, taps
+
+
+def t_an_empty_area_that_takes_no_press_is_not_retried_for_ever():
+    logs, taps = _script({"missions": lambda t: True},
+                         lambda n, t: "ok x" if n else NOT_YET, 3, spots=["missions"])
+    assert taps and taps[0][1:] == ("missions", "mod") and taps[0][0] < 1, taps
+    logs, taps = _script({"missions": lambda t: True},
+                         lambda n, t: NOT_YET if n else "ok x", 6, spots=["missions"])
+    assert len(taps) >= 2 and all(t[1:] == (None, "mod") for t in taps), taps
+
+
+def t_without_the_mod_it_touches_at_once():
+    logs, taps = _script({"back": lambda t: t < 1}, lambda n, t: "", 5)
+    assert [t[1:] for t in taps] == [("back", "touch")] and taps[0][0] < 1, (taps, logs)
+
+
 def t_short_of_memory_is_waited_out():
     """2.8: 2026-12-03, twice: one picture that couldn't be made ended the script."""
     import cv2

@@ -15,6 +15,7 @@ import time
 RESET_MARGIN = 150   # s before 00:00 GMT: the running task is stopped and nothing new starts
 RESET_AFTER = 90     # s after 00:00 GMT before going back in (the game's own new-day popups)
 TICK = 0.5           # how often the watch looks
+GONE_LOOK, GONE_FOR = 5, 30   # s between looks for the game's window; no window for so long: closed
 
 _on = threading.Event()
 
@@ -100,10 +101,13 @@ class TaskRun:
 
 
 class Watch:
-    """Ends one task (sets its Stop) when the routine is stopped, its time limit is up, or the
-    daily reset is near. `why` says which: "you", "time", "reset" or None."""
+    """Ends one task (sets its Stop) when the routine is stopped, its time limit is up, the
+    daily reset is near, or (2.9) the game has closed: gone() True for GONE_FOR s. `why` says
+    which: "you", "time", "reset", "game" or None."""
 
-    def __init__(self, stop, task, limit=None, clock=time.monotonic, now=None, tick=TICK):
+    def __init__(self, stop, task, limit=None, clock=time.monotonic, now=None, tick=TICK,
+                 gone=None):
+        self.gone, self._gone_since, self._gone_look = gone, None, clock()
         self.stop, self.task, self.limit = stop, task, limit
         self.clock, self.now, self.tick = clock, now, tick
         self.why = None
@@ -119,6 +123,14 @@ class Watch:
             return "time"
         if until_reset(self.now() if self.now else None) <= RESET_MARGIN:
             return "reset"
+        if self.gone and self.clock() - self._gone_look >= GONE_LOOK:
+            self._gone_look = self.clock()
+            if not self.gone():
+                self._gone_since = None
+            elif self._gone_since is None:
+                self._gone_since = self.clock()
+            elif self.clock() - self._gone_since >= GONE_FOR:
+                return "game"
         return None
 
     def _run(self):

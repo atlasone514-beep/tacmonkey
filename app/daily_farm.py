@@ -22,6 +22,7 @@ import engine
 import event_scan
 import flow as F
 from event_scan import QUEST_LIST
+import stats
 import way_back
 from genesis_farm import BattleLost, LeafLimit, Moved, Stop
 from party import KEEP
@@ -418,6 +419,8 @@ class DailyFarm(VcrFarm):
             used = min(self.runlog.mine(key), limit) if limit else 0
         self.reads[key] = {"daily": daily, "sure": sure}
         self.runlog.note(key, used, limit, daily)
+        stats.event("daily_row", stage=spec["name"], row=event_scan.clean(row["text"]), used=used,
+                    limit=limit, sure=sure, daily=daily)
         self.counts[key] = (used, limit)
         self.on_counts(dict(self.counts))
         return used, limit, row
@@ -974,12 +977,22 @@ class DailyFarm(VcrFarm):
         second go is put on `again`: not a lost battle, nor a banner that's in neither list, nor
         a stage without a daily number that was already played."""
         key = r.get("key")
-        before = self.runlog.mine(key)
+        before, at = self.runlog.mine(key), time.time()
+
+        def note(outcome, cause=None):
+            stats.event("daily_stage", stage=r["name"], outcome=outcome, cause=cause,
+                        runs=self.runlog.mine(key) - before, secs=round(time.time() - at, 1))
         try:
             self.stage(r)
+            note("done")
             self.note_used_up(r)
             return True
+        except BattleLost:
+            note("lost")
+            raise
         except RuntimeError as e:   # this stage went wrong: say so, go on to the next
+            note("gone" if isinstance(e, StageGone) else "lost" if isinstance(e, StageLost) else
+                 "failed", stats.where(e))
             counted = r.get("runs") or (self.runlog.seen(key) or {}).get("limit")
             retry = again is not None and not isinstance(e, (StageGone, StageLost)) and \
                 (counted or self.runlog.mine(key) == before)

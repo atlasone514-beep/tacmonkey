@@ -130,6 +130,7 @@ def main():
     run(pyi + ["--windowed", "--name", "TACMonkey", "--distpath", BUILD / "app",
                "--add-data", f"{REPO / 'app' / 'genesis_shards.json'};.",
                "--add-data", f"{REPO / 'app' / 'genesis_extra.json'};.",
+               "--add-data", f"{REPO / 'app' / 'launcher_play.png'};.",   # start_game: the launcher's Play
                "--add-data", f"{REPO / 'app' / 'portraits'};portraits",   # Box events tab pictures
                "--add-data", f"{REPO / 'app' / 'web'};web",   # the 2.0 window's pages and font
                "--add-data", f"{REPO / 'data' / 'screen_map.json'};.",   # the navigator's menu map

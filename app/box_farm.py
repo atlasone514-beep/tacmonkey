@@ -24,6 +24,7 @@ import box_play
 import genesis_farm
 import live_data
 import map_scan
+import stats
 from event_scan import EventScanner, clean, parse_quest_text, QUEST_LIST, EVENT_SCREEN
 
 DONE_FILE = app_config.APP_DIR / "box_done.json"
@@ -496,6 +497,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
                 self.mapper.no_unlock_note = why
                 while True:
                     try:
+                        self.stage_from = time.time()
                         if self.mind_reset():
                             self.here = None
                         self.farm_quest(eid, q)
@@ -507,6 +509,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
                     except map_scan.Unavailable as e:   # waiting won't open it
                         self.here = None
                         off[eid] = str(e)
+                        stats.event("event_closed", source=self.source)
                         left = [q2["title"] for e2, q2 in todo if e2 == eid]
                         self.say(f"  {e} - skipping its {len(left)} "
                                  f"quest{'s' if len(left) != 1 else ''} this run", "bad")
@@ -528,6 +531,7 @@ class BoxFarm(genesis_farm.GenesisFarm):
             self.skip_report()
             return str(e)
         except box_play.BattleLost as e:
+            self.stat_stage(e.stage, "lost")
             self.misses.append((e.stage, "lost on auto"))
             self.say(f"  {e}", "bad")
             self.log(f"Box farm stopped. {self.shard_summary()}")

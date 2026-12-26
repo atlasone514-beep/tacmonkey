@@ -10,6 +10,7 @@ import time
 from ctypes import wintypes
 
 import app_config
+import stats
 from app_config import MOD_VERSION, WINDOW_TITLE, cv2, np
 
 
@@ -244,6 +245,7 @@ def mod_send(command, timeout=3.0, force=False):
         _mod_down_until = time.time() + MOD_RETRY
         _mod_call.error = "down"
         return None
+    asked = time.time()
     try:
         with s:
             s.settimeout(timeout)
@@ -251,7 +253,9 @@ def mod_send(command, timeout=3.0, force=False):
             reply = s.makefile("r", encoding="utf-8").readline().strip() or None
     except OSError:
         _mod_call.error = "slow"
+        stats.reply(command, None, time.time() - asked)
         return None
+    stats.reply(command, reply, time.time() - asked)
     _mod_down_until = 0.0  # reachable again (e.g. a forced ping after the game started)
     _mod_call.error = None
     return reply
@@ -322,7 +326,7 @@ last_tap_why = None   # why the last tap() pressed nothing: "covered", "not pres
 
 def mod_tap(hwnd, x, y):
     """Ask the mod to press what's at screen point (x, y). Returns its 'ok ...' reply, or None if
-    the mod isn't running or found nothing pressable there (the caller then touch-taps)."""
+    the mod isn't running or found nothing pressable there (last_mod_miss says when)."""
     rect, origin = wintypes.RECT(), wintypes.POINT(0, 0)
     user32.GetClientRect(hwnd, ctypes.byref(rect))
     user32.ClientToScreen(hwnd, ctypes.byref(origin))
@@ -342,14 +346,16 @@ def mod_tap(hwnd, x, y):
     return None
 
 
-def tap(hwnd, x, y):
-    """Tap screen point (x, y) on the game. Through the TAC Auto Tap mod when it's running and
-    there is a UI button there (mouse and focus untouched); otherwise a touch tap that gives
-    focus and the cursor back afterwards.
+def tap(hwnd, x, y, touch=False):
+    """Tap screen point (x, y) on the game. Through the TAC Auto Tap mod when it's running (mouse
+    and focus untouched); without it a touch tap, that gives focus and the cursor back afterwards.
 
-    Returns False (and taps nothing) if the touch tap is needed but another window covers the point.
+    Returns False and taps nothing (last_tap_why) when the touch tap is needed but another window
+    covers the point, or when the mod answers that nothing there takes a press yet. 2.9: that
+    used to be a touch tap too. It took the keyboard from whatever you were typing in, and 785 of
+    839 of them had to be pressed again anyway. touch=True: touch all the same.
     """
-    global _touch_ready, last_tap, last_tap_path, last_tap_why
+    global last_tap, last_tap_path, last_tap_why
     x, y = int(x), int(y)
     asked = time.time()
     reply = mod_tap(hwnd, x, y) if USE_MOD else None
@@ -359,12 +365,21 @@ def tap(hwnd, x, y):
         if reply.startswith("ok "):
             last_tap_path = reply[3:].split(" (", 1)[0].strip() or None
         return True
-    if user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
-        # the mod answered "nothing there takes presses": the screen isn't ready for it yet (a
-        # results screen still animating) - not a window in the way
-        last_tap_why = "not pressable" if last_mod_miss >= asked else "covered"
+    # the mod answered "nothing there takes presses": the screen isn't ready for it yet (a results
+    # screen still animating) - not a window in the way
+    unready = USE_MOD and last_mod_miss >= asked
+    if (unready and not touch) or \
+            user32.GetAncestor(user32.WindowFromPoint(wintypes.POINT(x, y)), 2) != hwnd:
+        last_tap_why = "not pressable" if unready else "covered"
         return False
     last_tap = "touch"
+    touch_tap(hwnd, x, y)
+    return True
+
+
+def touch_tap(hwnd, x, y):
+    """A finger's tap at screen point (x, y) on the window hwnd; focus and cursor go back."""
+    global _touch_ready
     if not _touch_ready:
         _touch_ready = bool(user32.InitializeTouchInjection(1, 3))  # 1 contact, no feedback
     prev = user32.GetForegroundWindow()
@@ -380,7 +395,6 @@ def tap(hwnd, x, y):
     if prev and prev != hwnd and user32.GetForegroundWindow() != prev:
         user32.SetForegroundWindow(prev)
     user32.SetCursorPos(cursor.x, cursor.y)
-    return True
 
 
 def key_down(vk):

@@ -72,6 +72,7 @@ import app_config
 import gamewin
 import notify
 import popup_watch
+import stats
 import unattended
 import way_back
 from run_count import RunCounter
@@ -189,7 +190,35 @@ def test(script=None):
     print(action)
 
 
-UNPRESSABLE_SAY = 15   # s a picture can show without the game taking the press before the log says
+UNPRESSABLE_SAY = 15   # s a picture can show without the game taking the press before it's touched
+UNPRESSABLE_GAP = 8    # s without seeing it: the next time counts from the start again
+
+
+class Unready:
+    """2.9: buttons that show while the game takes no press there yet, and since when."""
+
+    def __init__(self):
+        self.seen = {}   # name -> [first, last]
+        self.said = set()
+
+    def wait(self, name):
+        """The mod found nothing to press where name shows."""
+        now = time.time()
+        first, last = self.seen.get(name, (now, now))
+        self.seen[name] = [first if now - last <= UNPRESSABLE_GAP else now, now]
+
+    def long(self, name):
+        """It has waited so long that the button may be one only a touch can press."""
+        first, last = self.seen.get(name, (0, 0))
+        return last - first >= UNPRESSABLE_SAY and time.time() - last <= UNPRESSABLE_GAP
+
+    def waited(self, name):
+        """How long it has shown without taking a press (s), or None: it hasn't."""
+        first, last = self.seen.get(name, (0, 0))
+        return time.time() - first if first and time.time() - last <= UNPRESSABLE_GAP else None
+
+    def pressed(self, name):
+        self.seen.pop(name, None)
 POPUP_CHECK_EVERY = 10   # s between stuck-popup checks once nothing is recognised
 
 
@@ -261,6 +290,7 @@ class Stuck:
             gamewin.mod_send("tap 0.5000 0.5000", timeout=5.0)
         if what != self.last:
             self.last, self.since, self.said = what, now, now
+            stats.event("stuck", what=what)
             self.say(f"Still nothing recognised: {what}{self.picture()}")
         elif now - self.said >= self.AGAIN:
             self.said = now
@@ -286,11 +316,20 @@ HELD_UP = 300   # s one pass of the loop may take (an AP refill, a way back) bef
 WAYS_BACK = 5   # times a session a script is brought back to its quest
 
 
+def stat_run(since, n, step=None):
+    """2.9: a script's run for the stats file: how long since the one before. Returns now."""
+    now = time.time()
+    stats.event("script_run", n=n, step=step, secs=round(now - since, 1))
+    return now
+
+
 def thrown_out(way, say, show, stop, pause):
     """The game is at its title screen: wait out the daily reset, then the script's own way back
     (way(), a chore). Returns why the script stops, or None: it can carry on."""
     say("The game is back at its title screen")
-    if unattended.reset_window():
+    reset = bool(unattended.reset_window())
+    stats.event("title", way_back=bool(way), reset=reset)
+    if reset:
         show("Waiting for the daily reset")
         unattended.wait_reset(stop)
     if stop.is_set():
@@ -372,7 +411,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     status = mod_status() if USE_MOD else None
     if status:
         log(f"TAC Auto Tap mod is running ({status.split()[1]}): buttons are pressed inside the "
-            "game - your mouse is left alone (touch taps only where there's no UI button).")
+            "game - your mouse and keyboard are left alone.")
         if mod_mismatch(status):
             log("WARNING: " + mod_mismatch(status))
     else:
@@ -406,10 +445,11 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
     log(f"{kp} = pause/resume, {ks} = stop (from any window). Keep the game open and uncovered.")
     flow = FlowRecorder(script)  # learns the arrows the customizer draws
     last_click, runs, f8_prev = {}, 0, False
+    run_at = time.time()
     went_back = False  # tapped "back" for a finished act, no new quest found since
     last_action = time.time()
     warned = covered_warned = False
-    unpressable, unpressable_said = {}, set()   # picture up, the game takes no press there yet
+    unready = Unready()   # picture up, the game takes no press there yet
     last, shown, reason = "", None, None
     repeat_button, repeats = None, 0  # same button tapped how many times in a row
 
@@ -479,6 +519,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                     say("Windows' picture of the game is stale (the game shows something else) - "
                         "using the game's own picture from the mod instead")
                     frame, game_picture_until = own, time.time() + GAME_PICTURE_FOR
+                    stats.event("picture", why="stale")
                     stale_wait = STALE_CHECK
                 else:
                     stale_wait = min(stale_wait * 2, STALE_BACKOFF_MAX)
@@ -486,6 +527,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
             why = ("hung" if gamewin.hung(hwnd) else "black") if region else window_state()
             if why != no_picture:   # each new reason goes into the log once
                 say(NO_PICTURE[why])
+                stats.event("picture", why=why)
                 no_picture = why
             if region and status:
                 stuck.look()
@@ -571,6 +613,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
         if counting.poll():   # a new results screen (the mod's list): one run
             runs += 1
             log(f"  runs completed: {runs}")
+            run_at = stat_run(run_at, runs)
             show("Running")
             if max_runs and runs >= max_runs:
                 reason = f"Reached {max_runs} runs - stopped on the results screen."
@@ -582,17 +625,23 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 reason = ("The newest act is finished too - pick the next episode/chapter "
                           "yourself, then start again.")
                 break
-            if tap(hwnd, region[0] + back[2], region[1] + back[3]):
+            if tap(hwnd, region[0] + back[2], region[1] + back[3],
+                   touch=unready.long(BACK_MARKER)):
+                unready.pressed(BACK_MARKER)
                 say(f"act finished - click {BACK_MARKER} [{gamewin.last_tap}]")
                 last = BACK_MARKER
                 last_click[BACK_MARKER] = last_action = time.time()
                 went_back, warned = True, False
                 show("Running")
+            elif gamewin.last_tap_why == "not pressable":
+                unready.wait(BACK_MARKER)
+                show(f"Waiting: {BACK_MARKER} is showing, not pressable yet")
             else:
                 show(f"Waiting: {BACK_MARKER} is covered by another window")
             time.sleep(SCAN_INTERVAL)
             continue
 
+        not_yet = None   # a button that shows but takes no press yet: the ones below it still can
         for button, variants in groups.items():
             if time.time() - last_click.get(button, 0) < CLICK_COOLDOWN:
                 continue
@@ -619,33 +668,48 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                     say(f"{name} would start another run - not pressed")
                     break
                 streak = repeats + 1 if button == repeat_button else 1
-                if button in spot_steps and streak % 2 == 1:  # 1st, 3rd... tap: empty area
+                touch, tries = unready.long(name), [(cx, cy, where)]
+                if button in spot_steps:   # 1st, 3rd... tap: the empty area first
                     fx, fy = TAP_ANYWHERE.get(button, EMPTY_SPOT)
-                    cx, cy = int(region[2] * fx), int(region[3] * fy)
-                    where = " - tapping the empty area instead"
-                if not tap(hwnd, region[0] + cx, region[1] + cy):
+                    tries.insert(0 if streak % 2 == 1 else 1,
+                                 (int(region[2] * fx), int(region[3] * fy),
+                                  " - tapping the empty area instead"))
+                pressed = False
+                for i, (cx, cy, where) in enumerate(tries):   # one takes no press: the other
+                    pressed = tap(hwnd, region[0] + cx, region[1] + cy,
+                                  touch=touch and i == len(tries) - 1)
+                    if pressed or gamewin.last_tap_why != "not pressable":
+                        break
+                if not pressed:
                     if gamewin.last_tap_why == "not pressable":
                         # the picture is up but the game doesn't take presses there yet (a
-                        # results screen still animating): try again next look, quietly
-                        since = unpressable.setdefault(name, time.time())
-                        if time.time() - since > UNPRESSABLE_SAY and name not in unpressable_said:
-                            unpressable_said.add(name)
+                        # results screen still animating, a popup on top of it): try again next
+                        # look, quietly. The steps below it go on: that popup's OK may be one
+                        unready.wait(name)
+                        if unready.long(name) and name not in unready.said and touch:
+                            unready.said.add(name)
                             say(f"{name} has shown for {UNPRESSABLE_SAY} s but the game takes no "
                                 "press there - is it the right picture? (Test buttons on screen)")
-                        show(f"Waiting: {name} is showing, not pressable yet")
-                        break
-                    unpressable.pop(name, None)
+                        not_yet = not_yet or name
+                        continue
+                    unready.pressed(name)
                     if not covered_warned:
                         say(f"{name} is covered by another window - waiting until it's visible")
                         covered_warned = True
                     show(f"Waiting: {name} is covered by another window")
                     break
                 covered_warned = False
-                unpressable.pop(name, None)
-                unpressable_said.discard(name)
+                touch = touch and gamewin.last_tap == "touch"
+                if not touch:
+                    unready.said.discard(name)
+                waited = unready.waited(name)
+                if waited is not None or touch:   # it showed before the game took the press
+                    stats.event("late_press", step=name, secs=round(waited or 0, 1), touch=touch)
+                unready.pressed(name)
                 repeat_button, repeats = button, streak
                 say(f"click {name} ({score:.2f}){f' x{streak}' if streak > 1 else ''}{where}"
-                    f" [{gamewin.last_tap}]")
+                    f" [{gamewin.last_tap}"
+                    + (f" - the mod couldn't press it for {UNPRESSABLE_SAY} s]" if touch else "]"))
                 # the results screen (a run counter's step) takes extra taps: it plays its
                 # EXP / item motions first
                 if streak == STUCK_REPEAT_FOR.get(button, RESULTS_REPEAT if button in
@@ -658,8 +722,9 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 last = f"{name} ({score:.2f})"
                 if streak == 1 and not button.startswith(EVERY_PREFIX):
                     flow.press(name)
-                last_click[button] = last_action = time.time()
-                warned = False
+                last_click[button] = time.time()
+                if not touch:   # a last-resort touch isn't progress: the popup check may still run
+                    last_action, warned = time.time(), False
                 if button in quest_steps:
                     went_back = False
                 # every tap, repeats too: the counter knows one screen from the next
@@ -668,6 +733,7 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 if counted:
                     runs += counted
                     log(f"  runs completed: {runs}")
+                    run_at = stat_run(run_at, runs, name)
                     if max_runs and runs >= max_runs:
                         if finish_last and is_start_step(button):
                             finishing = time.time()
@@ -694,6 +760,8 @@ def run(max_runs=None, log=print, stop=None, pause=None, on_status=None, act_swi
                 reason = thrown_out(way if backs <= WAYS_BACK else None, say, show, stop, pause)
                 last_action = time.time()
                 repeat_button, warned = None, False
+            elif not_yet:
+                show(f"Waiting: {not_yet} is showing, not pressable yet")
             elif time.time() - last_action > STALL_WARNING:
                 if not warned:
                     say(f"nothing recognised for {STALL_WARNING}s - unknown screen/popup? "

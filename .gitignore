@@ -38,3 +38,6 @@ app/archive_names_found.json
 # the log, one file a day
 app/logs/
 app/errors.log
+
+# what the farms did (stats.py)
+app/stats/

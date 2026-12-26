@@ -33,6 +33,7 @@ import item_goal
 import live_data
 import script_store
 import shop_model
+import stats
 import unattended
 import web_models
 from web_dev import DevMixin
@@ -49,6 +50,7 @@ KEEP_EVENTS = 600
 TASK_NAMES = {"daily": "Daily stages", "box": "Box events", "ex": "Ex Genesis",
               "shops": "Shop scan", "wishlist": "Shops wish list",   # 2.5.3: VCR is gone
               "script": "Script", "chore": "Chore"}
+GAME_AGAIN = 2       # 2.9: how often one task is taken up again after the game closed in it
 DAY_NAME = "My day"
 END_ACTIONS = {"idle": "Stay where it is", "home": "Go to the home screen"}
 POPUPS = [("Peddler Shop", "View Later"), ("Vision Clear Reward", "OK"),
@@ -82,6 +84,26 @@ def done_tag(reason):
     return tag_of(low) or "muted"
 
 
+def outcome(reason):
+    """How a job ended, as a code for the stats file (never its sentence)."""
+    text = str(reason)
+    return ("leaf_limit" if text.lower().startswith("leaf limit") else
+            "lost" if "lost a battle" in text.lower() else
+            "you" if text == "Stopped." or text.startswith("Stopped (") else
+            "failed" if FAILED_WORDS.search(text) else "done")
+
+
+def stats_begin(kind, title, day=False):
+    """2.9: a job's session in the stats file. A chore's name is the player's own: left out."""
+    import gamewin
+    stats.begin(kind, job=None if kind == "chore" else title, day=day)
+    if stats.REAL:
+        gamewin.mod_status()     # (notes the mod's version)
+
+
+FAILED_WORDS = re.compile(r"\berror\b|given up|couldn't|can't|needs", re.I)
+
+
 class Failed(Exception):
     """A task that ended without doing its job (the queue marks it stopped and goes on)."""
 
@@ -102,7 +124,8 @@ class Runner:
     """Runs one job on a worker thread. Events (log lines, status, done) go into a numbered
     list the page reads with since(seq)."""
 
-    def __init__(self, on_done=None):
+    def __init__(self, on_done=None, on_stats=None):
+        self.on_stats = on_stats or (lambda: None)   # 2.9: a session's stats are written: send them
         self.events = collections.deque(maxlen=KEEP_EVENTS)
         self.seq = itertools.count(1)
         self.lock = threading.Lock()
@@ -169,19 +192,27 @@ class Runner:
 
         def job():
             keep_awake(True)
+            how = cause = None
+            if kind != "queue":     # (each task of My Day is a session of its own: _q_run)
+                stats_begin(kind, name)
             try:
                 reason = work(self)
             except Exception as e:
                 if type(e).__name__ == "Stop":
                     reason = "Stopped."
                 elif isinstance(e, Failed):   # it said why it couldn't: not a crash for errors.log
-                    reason = str(e)
+                    reason, how = str(e), "failed"
                 else:
+                    how, cause = "error", stats.where(e)
                     saved = app_config.log_error(name)
                     reason = f"{name} error: {e!r}"
                     self.log(reason + (f" (details saved in {saved})" if saved else ""), "bad")
             finally:
                 keep_awake(False)
+            if kind != "queue":
+                stats.end(how or ("you" if self.stop.is_set() else outcome(reason)), cause=cause,
+                          runs=self.runs)
+            self.on_stats()
             self.log(f"{name}: {reason}", done_tag(reason))
             self.put("done", name=name, reason=str(reason))
             if self.on_done:
@@ -297,7 +328,7 @@ class Api(EditorMixin, DevMixin):
         self._box = Box(self._s)
         self._daily = Daily(self._s)
         self._shops = shop_model.load()
-        self._runner = Runner(on_done=self._job_done)
+        self._runner = Runner(on_done=self._job_done, on_stats=self._send_stats)
         self._q_state = {}       # task id -> {"st", "start", "end", "note", "runs"}
         self._q_running = False
         self._q_started = None
@@ -325,8 +356,13 @@ class Api(EditorMixin, DevMixin):
         self._launch_after = None   # a program to start once the window has closed
         if settings is None:   # the real window (not tests): GitHub's latest release + box events
             threading.Thread(target=self._startup_checks, daemon=True).start()
+            self._send_stats(wait=stats.FIRST_UPLOAD)    # what an earlier day couldn't send
 
     # ----- shared -----
+    def _send_stats(self, wait=0):
+        """2.9: upload the farm stats, unless Settings says no."""
+        stats.upload_soon(lambda: self._s.flag("share_stats", True), self._runner.log, wait)
+
     def _job_done(self, name, reason):
         if self._s.flag("notify_done", True) and not self._q_running:
             try:
@@ -736,6 +772,17 @@ class Api(EditorMixin, DevMixin):
                     if r.stop.is_set():
                         break
                     st = self._q_state[t["id"]]
+                    cant = self._q_game(r)
+                    if r.stop.is_set():
+                        break
+                    if cant:      # 2.9: without the game nothing after it can run either
+                        st.update(st="out", start=time.time(), end=time.time(), note=cant,
+                                  why="game", runs=0)
+                        self._day_save()
+                        out += 1
+                        r.put("task", id=t["id"], st="out", note=cant, why="game")
+                        r.log(f"{cant}. The rest of {name} is left.", "bad")
+                        break
                     st.update(st="run", start=time.time())
                     self._day_save()
                     r.put("task", id=t["id"], st="run")
@@ -751,6 +798,18 @@ class Api(EditorMixin, DevMixin):
                             if t.get("kind") == "script":   # 2.8: first back to its quest
                                 self._script_way(r, t.get("script"))
                             reason, why = self._q_run(r, self._q_left(r, t))
+                    for _ in range(GAME_AGAIN):   # 2.9: the game closed (crashed) in the middle
+                        if why != "game" or r.stop.is_set():
+                            break
+                        r.log(f"The game closed during {self._task_title(t)}.", "bad")
+                        cant = self._q_game(r)
+                        if cant or r.stop.is_set():
+                            reason = cant or reason
+                            break
+                        r.log(f"Carrying on with {self._task_title(t)}.", "info")
+                        if t.get("kind") == "script":
+                            self._script_way(r, t.get("script"))
+                        reason, why = self._q_run(r, self._q_left(r, t))
                     st.update(end=time.time(), note=str(reason), why=why,
                               runs=int(r.runs or 0) if t.get("kind") == "script" else 0,
                               st="done" if why == "done" else
@@ -815,7 +874,7 @@ class Api(EditorMixin, DevMixin):
     # ----- 2.5: the routine runs on its own -----
     Q_SCRIPT_MINS = 60    # a script task with no run count stops after this long
     Q_TASK_MINS = 180     # any other task: a safety limit, so one stuck task can't hold the day
-    FAILED_WORDS = re.compile(r"\berror\b|given up|couldn't|can't|needs", re.I)
+    FAILED_WORDS = FAILED_WORDS
 
     def _q_limit(self, t):
         """A task's time limit in seconds: its own "mins", else the defaults above."""
@@ -834,8 +893,9 @@ class Api(EditorMixin, DevMixin):
         "failed" (it said it couldn't) or "error"."""
         tr = unattended.TaskRun(r)
         limit = self._q_limit(t)
-        watch = unattended.Watch(r.stop, tr, limit)
-        why = None
+        watch = unattended.Watch(r.stop, tr, limit, gone=self._game_closed)
+        why = cause = None
+        stats_begin(t.get("kind"), self._task_title(t), day=True)
         try:
             reason = self._task_work(t)(tr)
         except unattended.GiveUp as e:
@@ -847,6 +907,7 @@ class Api(EditorMixin, DevMixin):
                 reason = "Stopped."
             else:
                 app_config.log_error(f"queue {t.get('kind')}")
+                cause = stats.where(e)
                 reason, why = f"error: {e!r}", "error"
         finally:
             watch.done()
@@ -855,12 +916,16 @@ class Api(EditorMixin, DevMixin):
                 why = "you"
             elif watch.why == "time":
                 why, reason = "time", f"its time limit ({round(limit / 60)} min) was up"
+            elif watch.why == "game":
+                why, reason = "game", "the game closed"
             elif watch.why == "reset":
                 why, reason = "reset", "stopped for the daily reset"
             elif self.FAILED_WORDS.search(str(reason)):
                 why = "failed"   # the farms end with a sentence; these words mean it didn't work
             else:
                 why = "done"
+        stats.end(outcome(reason) if why == "done" else why, cause=cause, runs=r.runs)
+        r.on_stats()
         return reason, why
 
     def _q_left(self, r, t):
@@ -880,6 +945,65 @@ class Api(EditorMixin, DevMixin):
         unattended.wait_reset(r.stop)
         if not r.stop.is_set():
             self._q_home(r)
+
+    # ----- 2.9: starting the game, the health check, the report -----
+    @staticmethod
+    def _game_closed():
+        import start_game
+        return start_game.allowed() and start_game.closed()
+
+    def _q_game(self, r):
+        """My Day needs the game: start it when it isn't open. None, or why it couldn't."""
+        if not self._game_closed():
+            return None
+        import start_game
+        r.log("The game isn't open - starting it.", "info")
+        cant = start_game.start(r.log, r.stop, r.set_status)
+        return f"Couldn't start the game: {cant}" if cant else None
+
+    def start_game(self):
+        """Health check > Start the game: open it (when closed) and go to its home screen."""
+        def work(r):
+            import start_game
+            cant = start_game.start(r.log, r.stop, r.set_status)
+            if r.stop.is_set():
+                return "Stopped."
+            if cant:
+                raise Failed(cant)
+            return "Finished: the game is on its home screen."
+        return self._runner.start("game", "Start the game" if self._game_closed() else
+                                  "Go to the home screen", work)
+
+    def health(self):
+        """The health check's rows (health.check), looked up now."""
+        import health
+        up = self._update and self._update.get("version")
+        return {"rows": health.check(self._script_now(), up), "at": now_hm(time.time()),
+                "idle": not self._runner.busy()}
+
+    def _script_now(self):
+        s = self._s.get("script")
+        return s if isinstance(s, str) and s in script_store.list_scripts() else None
+
+    def send_report(self):
+        """Make the report zip and show it in its folder. {"name", "what"} or {"error"}."""
+        import send_report
+        try:
+            path, what = send_report.build(self.health()["rows"], script=self._script_now())
+        except Exception as e:
+            app_config.log_error("send report")
+            return {"error": f"Couldn't make the report: {e}"}
+        self._runner.log(f"Report saved: reports\\{path.name} ({what})", "info")
+        self._show_file(path)
+        return {"name": path.name, "what": what}
+
+    @staticmethod
+    def _show_file(path):
+        import subprocess
+        try:
+            subprocess.Popen(f'explorer /select,"{path}"')
+        except OSError:
+            pass
 
     def _q_home(self, r):
         """Walk the game to its home screen (from the title too). False if it couldn't."""
@@ -1306,6 +1430,9 @@ class Api(EditorMixin, DevMixin):
         skip = threading.Event()
         if self._s.flag("skip_merc"):
             skip.set()
+        stats.event("setup", script=script, limit=runs, skip_merc=skip.is_set(),
+                    act_switch=self._s.flag("act_switch", True),
+                    way_back=bool(script_store.way_back(script)))
 
         def status(state, runs_now, last):
             r.runs = runs_now
@@ -1355,6 +1482,8 @@ class Api(EditorMixin, DevMixin):
         common = self._common(r)
         used, failed = 0, []
         play = self._s.flag("box_play")
+        stats.event("setup", events=len(jobs), play=play, engine=self._s.flag("engine", True),
+                    leaves=leaf_settings(self._s))
         # 2.2: box events and Genesis Hard are one pass with the same switches: play on auto,
         # one party for all of them, today's shards recorded for the Shards popup
         extra = dict(play=play, party=self._box.party_for, on_parties=self._got_parties)
@@ -1406,6 +1535,7 @@ class Api(EditorMixin, DevMixin):
         picks = [p for p in self._s.get("ex_units") or []]
         if not picks:
             return "Nothing ticked for Ex Genesis."
+        stats.event("setup", picks=len(picks), leaves=leaf_settings(self._s))
         return genesis_farm.GenesisFarm(mode="extra", **self._common(r)).run(picks, None, False)
 
     def _daily_farm(self, r, rows, **kw):
@@ -1424,6 +1554,7 @@ class Api(EditorMixin, DevMixin):
         rows = self._daily.rows()
         if not rows:
             return "No stages ticked on Daily."
+        stats.event("setup", stages=len(rows), engine=self._s.flag("engine", True))
         return self._daily_farm(r, rows).run()
 
     def _shops_work(self, r):
@@ -2148,6 +2279,7 @@ class Api(EditorMixin, DevMixin):
         return {"threshold": float(s.get("threshold") or 0.85), "on_top": s.flag("on_top"),
                 "notify_done": s.flag("notify_done", True),
                 "check_updates": s.flag("check_updates", True),
+                "share_stats": s.flag("share_stats", True),
                 "finish_home": s.flag("finish_home"), "skip_merc": s.flag("skip_merc"),
                 "act_switch": s.flag("act_switch", True),
                 "archive_unlock": s.flag("archive_unlock", True),
@@ -2162,7 +2294,7 @@ class Api(EditorMixin, DevMixin):
                 "version": app_config.VERSION, "mod": app_config.MOD_VERSION,
                 "messages": self._runner.messages()}
 
-    SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window", "engine",
+    SETTABLE = {"threshold", "on_top", "notify_done", "check_updates", "finish_home", "classic_window", "engine", "share_stats",
                 "skip_merc", "act_switch", "archive_unlock", "archive_spend", "archive_spend_max",
                 "box_solo", "genesis_solo", "box_play", "box_main_only", "shop_buy", "leaf_per", "leaf_most", "leaf_floor",
                 "leaf_item",
@@ -2202,6 +2334,8 @@ class Api(EditorMixin, DevMixin):
             now = self._keys()
             if now[other] == value:   # never the same key for both: they swap
                 self._s["key_stop" if other else "key_pause"] = now[mine]
+        if key == "share_stats" and value and not self._s.flag("share_stats", True):
+            stats.skip_unsent()      # what was written while it was off stays here
         self._s[key] = value
         self._s.save()
         if key == "on_top" and self._window is not None:

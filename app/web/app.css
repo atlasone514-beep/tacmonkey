@@ -506,3 +506,7 @@ button.chip.all.on{background:#174d31;color:#bff5d6}
 .units.p-off .u{grid-template-columns:minmax(0,1fr) 18px;min-height:44px;padding:5px 12px}.units.p-off .u img,.units.p-off .u .noimg{display:none}.units.p-off .u .ck{grid-column:2}.units.p-off .u .uo{grid-column:1/3}
 .lbl.two{padding-right:165px}
 .way{display:inline-flex;align-items:center;gap:8px}.way select.inp{height:28px;max-width:230px}
+/* 2.9: Settings > Health */
+main.hl{grid-template-columns:minmax(0,1fr)}
+.hdo{display:flex;gap:10px;flex-wrap:wrap;flex:none}
+.hs{font-weight:700;font-size:13px}.hs.ok{color:var(--grn)}.hs.warn{color:var(--yel)}.hs.bad{color:var(--red)}

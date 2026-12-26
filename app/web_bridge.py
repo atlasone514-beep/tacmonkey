@@ -99,6 +99,10 @@ class FakeApi(api_mod.Api):
         return fake_work(self._task_title(t), 4 if t["kind"] != "box" else 6,
                          fail=t["kind"] == "shops")
 
+    @staticmethod
+    def _show_file(path):   # 2.9: no Explorer window from a preview
+        pass
+
     def _q_home(self, r):   # 2.5: the routine goes home between tasks - pretend, never the game
         r.log("(pretend) going to the home screen")
         return True
