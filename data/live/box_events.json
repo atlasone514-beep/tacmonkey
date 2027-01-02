@@ -13546,6 +13546,651 @@
    "list": "archive",
    "id": "ADVANCE_SB_01",
    "added": "2027-01-02"
+  },
+  "ADVANCE_RE0_01": {
+   "name": "Re:Zero - Starting Life in Another World, Overlapping",
+   "quests": [
+    {
+     "title": "Re:Zero - Starting Life in Another World (Hard Stage 1)",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_RE0_01_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_EMIL01",
+       "name": "Emilia's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_GEM_MARACAS",
+       "name": "Maracas",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AX",
+       "name": "Great Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_RE0_EMILIA",
+       "name": "Emilia's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Hard Stage 2)",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_RE0_01_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_RAM01",
+       "name": "Ram's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_EARRING",
+       "name": "Earrings Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_LUK_TRUMP",
+       "name": "Arcana Card",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_CHIKUONKI",
+       "name": "Gramophone Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_RE0_RAM",
+       "name": "Ram's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ONM_SOUBI",
+       "name": "Hidden Scroll Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KAM_MAGATAMA",
+       "name": "Jeweled Choker Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURCOAT",
+       "name": "Sacred Fur Coat Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Hard Stage 3)",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_RE0_01_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_REM01",
+       "name": "Rem's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_CRI_DAGGER",
+       "name": "Dagger",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_PIECE_FURO",
+       "name": "Stamp of Certain Delivery Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_RE0_REM",
+       "name": "Rem's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_WEDDING",
+       "name": "Marriage Letter Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_STRB",
+       "name": "Rakshasa's Faulds Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Hard Stage 4)",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_RE0_01_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_SUBARU01",
+       "name": "Subaru's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_EMIL01",
+       "name": "Emilia's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_MND_CHARM",
+       "name": "Charm",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_LOUPE",
+       "name": "Magnifying Glass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_RE0_EMILIA",
+       "name": "Emilia's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ANGELA",
+       "name": "Rod of Recovery Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SYO_HORN",
+       "name": "Earthdrake Horn Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ARMSWORD",
+       "name": "Brave Sword Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_NEC_STORNE",
+       "name": "Spirit Gravestone Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Hard Stage 5)",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_RE0_01_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_COIN",
+       "name": "[3-Title] Event Coin",
+       "type": "Other"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_RAM01",
+       "name": "Ram's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_RE0_REM01",
+       "name": "Rem's Clothes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_GETA",
+       "name": "Single-Tooth Geta Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_CAPE",
+       "name": "Magic Cape Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_RE0_RAM",
+       "name": "Ram's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RE0_REM",
+       "name": "Rem's Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_ONM_SOUBI",
+       "name": "Hidden Scroll Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_KAM_MAGATAMA",
+       "name": "Jeweled Choker Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_WEDDING",
+       "name": "Marriage Letter Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_STRB",
+       "name": "Rakshasa's Faulds Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROD",
+       "name": "Skull Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Extra Stage 1)",
+     "name": "Extra Stage 1",
+     "iname": "QE_EV_ADVANCE_RE0_01_EX_01",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ]
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Extra Stage 2)",
+     "name": "Extra Stage 2",
+     "iname": "QE_EV_ADVANCE_RE0_01_EX_02",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ]
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Extra Stage 3)",
+     "name": "Extra Stage 3",
+     "iname": "QE_EV_ADVANCE_RE0_01_EX_03",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      },
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ]
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Extra Stage 4)",
+     "name": "Extra Stage 4",
+     "iname": "QE_EV_ADVANCE_RE0_01_EX_04",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ]
+    },
+    {
+     "title": "Re:Zero - Starting Life in Another World (Extra Stage 5)",
+     "name": "Extra Stage 5",
+     "iname": "QE_EV_ADVANCE_RE0_01_EX_05",
+     "tab": "Extra",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_ADVANCE_RE0_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_COMMON_FIRE",
+       "name": "Fire Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WATER",
+       "name": "Water Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_THUNDER",
+       "name": "Thunder Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_WIND",
+       "name": "Wind Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_LIGHT",
+       "name": "Light Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_COMMON_DARK",
+       "name": "Dark Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_MAG_BRANCH",
+       "name": "Branch",
+       "type": "Equip"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ]
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_RE0_01",
+   "list": "archive",
+   "id": "ADVANCE_RE0_01",
+   "added": "2027-01-02"
   }
  },
  "scripts": {},
