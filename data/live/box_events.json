@@ -1,6 +1,6 @@
 {
  "format": 1,
- "updated": "2026-12-27 18:46",
+ "updated": "2027-01-02 11:23",
  "events": {
   "ADVANCE_ORION_CC": {
    "quests": [
@@ -12046,6 +12046,821 @@
    ],
    "id": "ADVANCE_TS_02",
    "added": "2026-12-25"
+  },
+  "ADVANCE_SETSUNA_NOVEL": {
+   "name": "A Lone Swordswoman and Her Siblings",
+   "quests": [
+    {
+     "title": "A Lone Swordswoman and Her Siblings - Ep 1 (Hard)",
+     "name": "Hard Stage 1",
+     "iname": "QE_EV_ADVANCE_SETSUNA_NOVEL_HA_01",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MASH01",
+       "name": "Crimson Sands Hooded Cloak Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_MASHULI_01",
+       "name": "Yune Spirit Staff Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SABER",
+       "name": "Saber Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROD",
+       "name": "Skull Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHELM",
+       "name": "Cross Helmet Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHINOBI",
+       "name": "Shinobi Shoes Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_LOUPE",
+       "name": "Magnifying Glass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_MAS",
+       "name": "Drunkard's Masu Cup Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_SETSUNA_NOVEL_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_SETSUNA",
+       "name": "Setsuna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MASHULI",
+       "name": "Macherie Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NEFERTY",
+       "name": "Nefertiti Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ANKH",
+       "name": "Ankh Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_CARLA",
+       "name": "Carla Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_UZUMA",
+       "name": "Uzuma Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ASUWADO",
+       "name": "Aswald Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RAMESES",
+       "name": "Ramses Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RYLE",
+       "name": "Ryle Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BALT",
+       "name": "Balt Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GLASSPEN",
+       "name": "Glass Pen Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHOULDER",
+       "name": "Laboratory Flasks Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MFEN_SWORD",
+       "name": "White Serpent Blade Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.18,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "A Lone Swordswoman and Her Siblings - Ep 2 (Hard)",
+     "name": "Hard Stage 2",
+     "iname": "QE_EV_ADVANCE_SETSUNA_NOVEL_HA_02",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MASH01",
+       "name": "Crimson Sands Hooded Cloak Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_MASHULI_01",
+       "name": "Yune Spirit Staff Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_STAFF",
+       "name": "Star Staff Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_DICE",
+       "name": "Dice of Fate Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AX",
+       "name": "Great Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GOGGLES",
+       "name": "Goggles Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MIRROR",
+       "name": "Crystal Mirror Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_JAVELIN",
+       "name": "Javelin Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_CAPE",
+       "name": "Magic Cape Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_JACKET",
+       "name": "Cloth Jacket Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_SETSUNA_NOVEL_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      },
+      {
+       "iname": "IT_PI_SETSUNA",
+       "name": "Setsuna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MASHULI",
+       "name": "Macherie Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NEFERTY",
+       "name": "Nefertiti Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ANKH",
+       "name": "Ankh Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_CARLA",
+       "name": "Carla Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_UZUMA",
+       "name": "Uzuma Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ASUWADO",
+       "name": "Aswald Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RAMESES",
+       "name": "Ramses Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RYLE",
+       "name": "Ryle Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BALT",
+       "name": "Balt Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GLASSPEN",
+       "name": "Glass Pen Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHOULDER",
+       "name": "Laboratory Flasks Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MFEN_SWORD",
+       "name": "White Serpent Blade Diagram Piece",
+       "type": "ItemPiecePiece"
+      }
+     ],
+     "spot": [
+      0.33,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "A Lone Swordswoman and Her Siblings - Ep 3 (Hard)",
+     "name": "Hard Stage 3",
+     "iname": "QE_EV_ADVANCE_SETSUNA_NOVEL_HA_03",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MASH01",
+       "name": "Crimson Sands Hooded Cloak Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_MASHULI_01",
+       "name": "Yune Spirit Staff Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHOULDER",
+       "name": "Laboratory Flasks Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_LANCE",
+       "name": "Great Lance Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_BELT",
+       "name": "Black Belt Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_STAFF",
+       "name": "Star Staff Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SABER",
+       "name": "Saber Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ROD",
+       "name": "Skull Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_HOURGLASS",
+       "name": "Rainbow Hourglass Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_SETSUNA",
+       "name": "Setsuna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MASHULI",
+       "name": "Macherie Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NEFERTY",
+       "name": "Nefertiti Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ANKH",
+       "name": "Ankh Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_CARLA",
+       "name": "Carla Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_UZUMA",
+       "name": "Uzuma Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ASUWADO",
+       "name": "Aswald Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RAMESES",
+       "name": "Ramses Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RYLE",
+       "name": "Ryle Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BALT",
+       "name": "Balt Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GLASSPEN",
+       "name": "Glass Pen Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MFEN_SWORD",
+       "name": "White Serpent Blade Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_SETSUNA_NOVEL_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.45,
+      0.39
+     ],
+     "max": 3
+    },
+    {
+     "title": "A Lone Swordswoman and Her Siblings - Ep 4 (Hard)",
+     "name": "Hard Stage 4",
+     "iname": "QE_EV_ADVANCE_SETSUNA_NOVEL_HA_04",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MASH01",
+       "name": "Crimson Sands Hooded Cloak Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_MASHULI_01",
+       "name": "Yune Spirit Staff Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GLASSPEN",
+       "name": "Glass Pen Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SHIELD",
+       "name": "Lion Monarch Shield Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_DICE",
+       "name": "Dice of Fate Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_AX",
+       "name": "Great Axe Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_CIRCLET",
+       "name": "Circlet Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAM_CHOKER",
+       "name": "Elemental Belt Diagram",
+       "type": "ItemPiece"
+      },
+      {
+       "iname": "IT_PI_SETSUNA",
+       "name": "Setsuna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MASHULI",
+       "name": "Macherie Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NEFERTY",
+       "name": "Nefertiti Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ANKH",
+       "name": "Ankh Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_CARLA",
+       "name": "Carla Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_UZUMA",
+       "name": "Uzuma Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ASUWADO",
+       "name": "Aswald Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RAMESES",
+       "name": "Ramses Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RYLE",
+       "name": "Ryle Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BALT",
+       "name": "Balt Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_RABBITDOLL",
+       "name": "Lucky Rabbit Figurine Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHOULDER",
+       "name": "Laboratory Flasks Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MFEN_SWORD",
+       "name": "White Serpent Blade Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_ADVANCE_SETSUNA_NOVEL_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.6,
+      0.564
+     ],
+     "max": 3
+    },
+    {
+     "title": "A Lone Swordswoman and Her Siblings - Ep 5 (Hard)",
+     "name": "Hard Stage 5",
+     "iname": "QE_EV_ADVANCE_SETSUNA_NOVEL_HA_05",
+     "tab": "Hard",
+     "kind": "map",
+     "loot": [
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MASH01",
+       "name": "Crimson Sands Hooded Cloak Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_AF_ARMS_MASHULI_01",
+       "name": "Yune Spirit Staff Shard",
+       "type": "ArtifactPiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_SWORD",
+       "name": "Sacred Lion Blade Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MFEN_SWORD",
+       "name": "White Serpent Blade Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_GEARROD",
+       "name": "Gear Rod Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_SHOULDER",
+       "name": "Laboratory Flasks Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_MOU_GAROMANTLE",
+       "name": "Hungry Wolf Cape Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_ARMOR",
+       "name": "Flame Emperor Armor Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_MACHINEWING",
+       "name": "Mechanical Wing Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_DIAGRAMPIECE_COMPASS",
+       "name": "Compass Diagram Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_NOTEBOOK",
+       "name": "Research Notebook Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_EQ_PIECE_STAFF",
+       "name": "Star Staff Piece",
+       "type": "ItemPiecePiece"
+      },
+      {
+       "iname": "IT_PI_SETSUNA",
+       "name": "Setsuna Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_MASHULI",
+       "name": "Macherie Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_NEFERTY",
+       "name": "Nefertiti Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ANKH",
+       "name": "Ankh Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_CARLA",
+       "name": "Carla Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_UZUMA",
+       "name": "Uzuma Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BASINI",
+       "name": "Basheeny Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_ASUWADO",
+       "name": "Aswald Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RAMESES",
+       "name": "Ramses Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_RYLE",
+       "name": "Ryle Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_PI_BALT",
+       "name": "Balt Soul Shard",
+       "type": "UnitPiece"
+      },
+      {
+       "iname": "IT_ADVANCE_SETSUNA_NOVEL_TICKET",
+       "name": "[3-Title] Boss Challenge Ticket",
+       "type": "Ticket"
+      }
+     ],
+     "spot": [
+      0.72,
+      0.39
+     ],
+     "max": 3
+    }
+   ],
+   "kind": "map",
+   "chapter": "ADVANCE_SETSUNA_NOVEL",
+   "list": "archive",
+   "id": "ADVANCE_SETSUNA_NOVEL",
+   "added": "2027-01-02"
   }
  },
  "scripts": {},
